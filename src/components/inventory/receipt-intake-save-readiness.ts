@@ -285,11 +285,25 @@ export function resolveScanFailureNotice(review: ReviewState) {
   return SCAN_FALLBACK_MESSAGE;
 }
 
-export function evaluateSaveReadiness(review: ReviewState): SaveReadiness {
+import { isReceiptDate, readReceiptFx } from "@/lib/receipt-currency";
+
+export function evaluateSaveReadiness(review: ReviewState, canManage = false): SaveReadiness {
   const reasons: string[] = [];
   const workflowChoice = resolveWorkflowChoiceFromReview(review);
   const effectiveCreateExpense = resolveCreateExpenseForPurpose(review);
   const inventoryLines = review.lines.filter((line) => line.mode !== "EXPENSE_ONLY");
+  if (workflowChoice !== "INTERNAL_TRANSFER" && review.currency !== "USD" && review.currency !== "TZS") {
+    reasons.push("Confirm the currency printed on the receipt.");
+  }
+  if (review.currency === "TZS" && workflowChoice !== "INTERNAL_TRANSFER") {
+    if (!isReceiptDate(review.receiptDate)) reasons.push("Enter the receipt date for TZS conversion.");
+    if (canManage && !readReceiptFx(review.fx, review.receiptDate)) {
+      reasons.push("Confirm the TZS to USD rate before posting.");
+    }
+    if (inventoryLines.some((line) => Number(line.unitPrice) <= 0 && Number(line.lineTotal) <= 0)) {
+      reasons.push("Enter the actual TZS prices for the stock lines.");
+    }
+  }
   if (!review.receiptNumber.trim()) {
     reasons.push("Add a receipt number before saving.");
   }
@@ -341,6 +355,9 @@ export function evaluateSaveReadiness(review: ReviewState): SaveReadiness {
 export function evaluateAutoSaveEligibility(review: ReviewState): SaveReadiness {
   const base = evaluateSaveReadiness(review);
   const reasons = [...base.reasons];
+  if (resolveWorkflowChoiceFromReview(review) !== "INTERNAL_TRANSFER") {
+    reasons.push("Review the receipt currency before posting.");
+  }
   if (!review.debugFlags.traParseSucceeded && review.qrLookupStatus !== "SUCCESS") {
     reasons.push("TRA/QR parse is still incomplete.");
   }

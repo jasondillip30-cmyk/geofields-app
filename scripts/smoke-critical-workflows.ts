@@ -246,6 +246,7 @@ async function main() {
         supplierName: supplier?.name || "Smoke Supplier",
         receiptNumber: `${runToken}-receipt`,
         receiptDate: new Date().toISOString().slice(0, 10),
+        currency: "USD",
         total: 1450
       },
       linkContext: {

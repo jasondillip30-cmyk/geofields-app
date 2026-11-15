@@ -199,16 +199,16 @@ export function ReceiptIntakeScanStep({
             onManual={() => handleReceiptCaptureModeChange("MANUAL")}
           />
           <p className="text-xs text-slate-600">You can also upload a receipt from your gallery or files.</p>
-          {canManage ? (
+          {canManage && activeWorkflowChoice === "INTERNAL_TRANSFER" ? (
             <label className="inline-flex items-center gap-2 text-xs text-slate-700">
               <input type="checkbox" checked={autoSaveEnabled} onChange={(event) => setAutoSaveEnabled(event.target.checked)} />
               Auto-save when confidence is high
             </label>
-          ) : (
+          ) : !canManage ? (
             <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
               Saved as pending review until manager/admin finalization.
             </p>
-          )}
+          ) : null}
           <details className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
             <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-slate-600">
               Advanced scan tools

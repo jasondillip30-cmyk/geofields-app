@@ -5,6 +5,7 @@ import type {
   ReviewState
 } from "@/components/inventory/receipt-intake-panel-types";
 import { formatCurrency } from "@/lib/utils";
+import { convertReceiptAmount, readReceiptFx } from "@/lib/receipt-currency";
 import { applyReceiptClassificationLineDefaults } from "@/components/inventory/receipt-intake-workflow-utils";
 import {
   asString,
@@ -77,11 +78,17 @@ export function evaluateRequisitionComparison(
     matchedThreshold: 0.84,
     closeThreshold: 0.62
   });
-  const totalComparison = compareNumericSimilarity(approvedTotalValue, scannedTotalValue, {
+  const fx = review.currency === "TZS" ? readReceiptFx(review.fx, review.receiptDate) : null;
+  const compareCosts = review.currency === "USD" || Boolean(fx);
+  const totalComparison = compareNumericSimilarity(approvedTotalValue, compareCosts ? convertReceiptAmount(scannedTotalValue, fx) : 0, {
     matchedToleranceRatio: 0.03,
     closeToleranceRatio: 0.1
   });
-  const lineComparison = evaluateLineComparison(approvedLines, scannedLines);
+  const lineComparison = evaluateLineComparison(approvedLines, scannedLines.map((line) => ({
+    ...line,
+    unitPrice: compareCosts ? String(convertReceiptAmount(Number(line.unitPrice), fx, 8)) : "",
+    lineTotal: compareCosts ? String(convertReceiptAmount(Number(line.lineTotal), fx)) : ""
+  })), compareCosts);
   const inferredTraToken = inferTraTokenFromRawQrValue(review.rawQrValue || review.verificationUrl);
   const inferredFields: string[] = [];
   if (!review.verificationCode && inferredTraToken?.verificationCode) {
@@ -91,7 +98,7 @@ export function evaluateRequisitionComparison(
     inferredFields.push("control / TRA number");
   }
   const scannedTotalDisplay = scannedTotalValue > 0
-    ? formatCurrency(scannedTotalValue)
+    ? `${scannedTotalValue.toLocaleString("en-US")} ${review.currency || "(currency unconfirmed)"}${fx ? ` (≈ ${formatCurrency(convertReceiptAmount(scannedTotalValue, fx))})` : ""}`
     : "-";
   const scannedControlDisplay = formatInferredScanField({
     scannedValue: review.traReceiptNumber,
@@ -306,7 +313,8 @@ function mapRequisitionSnapshotLines(
 
 function evaluateLineComparison(
   approvedLines: ReceiptSnapshotLine[],
-  scannedLines: ReceiptSnapshotLine[]
+  scannedLines: ReceiptSnapshotLine[],
+  compareCosts: boolean
 ) {
   if (approvedLines.length === 0 || scannedLines.length === 0) {
     return { level: "UNAVAILABLE" as ComparisonSignalLevel };
@@ -325,7 +333,7 @@ function evaluateLineComparison(
       if (usedScannedIndices.has(index)) {
         return;
       }
-      const score = evaluateLinePairScore(approved, scanned);
+      const score = evaluateLinePairScore(approved, scanned, compareCosts);
       if (score > bestScore) {
         bestScore = score;
         bestIndex = index;
@@ -365,7 +373,7 @@ function evaluateLineComparison(
   return { level: "UNAVAILABLE" as ComparisonSignalLevel };
 }
 
-function evaluateLinePairScore(approved: ReceiptSnapshotLine, scanned: ReceiptSnapshotLine) {
+function evaluateLinePairScore(approved: ReceiptSnapshotLine, scanned: ReceiptSnapshotLine, compareCosts: boolean) {
   const descriptionScore = lineDescriptionSimilarity(approved.description, scanned.description);
   const quantityScore = comparisonLevelWeight(
     compareNumericSimilarity(Number(approved.quantity || 0), Number(scanned.quantity || 0), {
@@ -386,7 +394,8 @@ function evaluateLinePairScore(approved: ReceiptSnapshotLine, scanned: ReceiptSn
     }).level
   );
 
-  return descriptionScore * 0.55 + quantityScore * 0.15 + unitPriceScore * 0.1 + totalScore * 0.2;
+  const identityScore = descriptionScore * 0.55 + quantityScore * 0.15;
+  return compareCosts ? identityScore + unitPriceScore * 0.1 + totalScore * 0.2 : identityScore / 0.7;
 }
 
 function compareTextSimilarity(

@@ -9,6 +9,8 @@ import {
 } from "@/lib/inventory-server";
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
+import { convertReceiptAmount, isReceiptDate, readReceiptFx, type ReceiptFxQuote } from "@/lib/receipt-currency";
+import { lookupBotUsdQuote } from "@/lib/receipt-bot-rates";
 import { parseReceiptSubmissionPayload, type ReceiptSubmissionStatus } from "@/lib/receipt-intake-submission";
 import {
   mapRequisitionToReceiptClassification,
@@ -60,6 +62,27 @@ export async function POST(request: NextRequest) {
   const { requisitionId, submissionId } = parseEntityIdentifiers(body);
   const lines = Array.isArray(body?.lines) ? body.lines : [];
   const receiptType = resolveReceiptType(body?.receiptType);
+  const currency = (typeof body?.receipt?.currency === "string" ? body.receipt.currency.trim().toUpperCase() : "") ||
+    (receiptType === "INTERNAL_TRANSFER" ? "USD" : "");
+  if (currency !== "USD" && currency !== "TZS") {
+    return NextResponse.json({ message: "Confirm the receipt currency: USD or TZS." }, { status: 400 });
+  }
+  if (receiptType === "INTERNAL_TRANSFER" && currency !== "USD") {
+    return NextResponse.json({ message: "Internal transfers use existing USD stock costs." }, { status: 400 });
+  }
+  let fx: ReceiptFxQuote | null = null;
+  if (currency === "TZS") {
+    const date = body?.receipt?.receiptDate;
+    if (!isReceiptDate(date)) {
+      return NextResponse.json({ message: "Enter the receipt date for TZS conversion." }, { status: 400 });
+    }
+    if (canManage || body?.receipt?.fx != null) {
+      fx = readReceiptFx(body?.receipt?.fx, date);
+      if (!fx || (!canManage && fx.source === "MANUAL")) {
+        return NextResponse.json({ message: "Confirm a rate for this receipt date. Only a manager or admin can enter a documented manual rate." }, { status: 400 });
+      }
+    }
+  }
   const receiptPurpose = resolveReceiptPurpose(body?.receiptPurpose);
   const requestedCreateExpense = Boolean(body?.createExpense);
   const createExpense = resolveCreateExpenseByPurpose({
@@ -457,9 +480,29 @@ export async function POST(request: NextRequest) {
   const computedLinesTotal = roundCurrency(
     normalizedLines.reduce((sum, line) => sum + line.lineTotal, 0)
   );
-  const candidateTotal = roundCurrency(
-    (receiptTotal && receiptTotal > 0 ? receiptTotal : computedLinesTotal) || 0
-  );
+  const originalTotal = roundCurrency(receiptTotal && receiptTotal > 0 ? receiptTotal : computedLinesTotal);
+  if (fx?.source === "BOT") {
+    const official = await lookupBotUsdQuote(fx.receiptDate).catch(() => null);
+    if (!official) {
+      return NextResponse.json({ message: "The Bank of Tanzania rate could not be verified. Retry or use a documented manual rate." }, { status: 503 });
+    }
+    if (official.rateDate !== fx.rateDate || official.tzsPerUsd !== fx.tzsPerUsd) {
+      return NextResponse.json({ message: "The rate does not match the Bank of Tanzania quote. Look up the rate again." }, { status: 409 });
+    }
+    fx = official;
+  }
+  const postedTotal = convertReceiptAmount(originalTotal, fx);
+  if (currency === "TZS" && (originalTotal <= 0 ||
+      (fx && postedTotal <= 0) ||
+      (skippedLines.length > 0 && normalizedInputLines.some((line) => line.mode !== "EXPENSE_ONLY")))) {
+    return NextResponse.json({ message: "Enter the actual TZS total and prices for all stock lines." }, { status: 400 });
+  }
+  const candidateTotal = currency === "TZS" && !fx ? 0 : postedTotal;
+  const toPostedLine = (line: (typeof normalizedLines)[number]) => ({
+    ...line,
+    unitPrice: convertReceiptAmount(line.unitPrice, fx, 8),
+    lineTotal: convertReceiptAmount(line.lineTotal, fx)
+  });
   const duplicateFingerprintRecord = {
     supplierName: receiptSupplierName,
     tin: receiptTin,
@@ -588,7 +631,8 @@ export async function POST(request: NextRequest) {
       paymentMethod: paymentMethod || null,
       taxOffice: taxOffice || null,
       ocrTextPreview: ocrTextPreview || null,
-      currency: typeof body?.receipt?.currency === "string" ? body.receipt.currency.trim() || "USD" : "USD",
+      currency,
+      ...(fx ? { fx, ...(canManage ? { postedUsdTotal: postedTotal } : {}) } : {}),
       subtotal: roundCurrency(receiptSubtotal || 0),
       tax: roundCurrency(receiptTax || 0),
       total: roundCurrency(
@@ -737,12 +781,13 @@ export async function POST(request: NextRequest) {
         : null,
       linkedSubmissionParsed,
       submissionDraft: submissionDraft as Record<string, unknown>,
+      recordFxSubmission: Boolean(fx),
       requisitionId,
       linkedRequisition: linkedRequisition ? { id: linkedRequisition.id } : null,
       parsedRequisition,
       existingSupplierId: existingSupplier?.id || null,
       receiptSupplierName,
-      inventoryActionLines,
+      inventoryActionLines: inventoryActionLines.map(toPostedLine),
       existingItemById,
       locationToId,
       receiptType,
@@ -750,8 +795,8 @@ export async function POST(request: NextRequest) {
       receiptPurpose,
       expenseOnlyCategory,
       workflowType,
-      receiptTotal: receiptTotal ?? 0,
-      computedLinesTotal,
+      receiptTotal: fx ? postedTotal : receiptTotal ?? 0,
+      computedLinesTotal: convertReceiptAmount(computedLinesTotal, fx),
       rigId,
       intakeDate,
       receiptNumber,
@@ -760,15 +805,17 @@ export async function POST(request: NextRequest) {
       receiptUrl,
       receiptFileName,
       receiptTin,
-      receiptMetadataNote,
+      receiptMetadataNote: fx
+        ? `${receiptMetadataNote}\nReceipt FX: TZS ${originalTotal}; USD ${postedTotal}; ${fx.tzsPerUsd} TZS/USD (${fx.source}, ${fx.rateDate}).`
+        : receiptMetadataNote,
       clientId,
       projectId,
       maintenanceRequestId,
       breakdownReportId,
       locationFromId,
-      evidenceOnlyLines,
+      evidenceOnlyLines: evidenceOnlyLines.map(toPostedLine),
       skippedLines,
-      normalizedLines
+      normalizedLines: normalizedLines.map(toPostedLine)
     });
   } catch (error) {
     if (error instanceof Error && error.message === "ReceiptSubmissionFinalizeConflict") {
@@ -828,7 +875,8 @@ export async function POST(request: NextRequest) {
         : outcomeReasons[0] || "Saved as receipt evidence only.",
     data: {
       submissionStatus: result.submissionStatus,
-      submissionId: submissionId || null,
+      submissionId: result.submissionId,
+      ...(fx ? { postedUsdTotal: postedTotal, fx } : {}),
       requisitionId,
       requisitionStatus: result.requisitionStatus,
       workflowType,

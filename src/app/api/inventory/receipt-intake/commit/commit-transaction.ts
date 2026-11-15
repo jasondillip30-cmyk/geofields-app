@@ -19,6 +19,7 @@ import {
   resolveIntakeItem,
   resolveSupplier
 } from "./commit-utils";
+import { RECEIPT_SUBMISSION_REPORT_TYPE } from "./commit-types";
 import type {
   NormalizedIntakeLine,
   ReceiptPurpose,
@@ -34,6 +35,7 @@ export interface RunReceiptCommitTransactionInput {
   linkedSubmission: { id: string; updatedAt: Date } | null;
   linkedSubmissionParsed: ParsedReceiptSubmissionPayload | null;
   submissionDraft: Record<string, unknown>;
+  recordFxSubmission?: boolean;
   requisitionId: string | null;
   linkedRequisition: { id: string } | null;
   parsedRequisition: ParsedPurchaseRequisition | null;
@@ -78,6 +80,7 @@ export interface ReceiptCommitTransactionResult {
   lineOutcomes: Array<Record<string, unknown>>;
   skippedReasons: string[];
   submissionStatus: "FINALIZED" | null;
+  submissionId: string | null;
   requisitionStatus: "PURCHASE_COMPLETED" | null;
 }
 
@@ -318,7 +321,8 @@ export async function runReceiptCommitTransaction(
     }
 
     let submissionStatus: "FINALIZED" | null = null;
-    if (input.submissionId && input.linkedSubmission) {
+    let finalizedSubmissionId = input.submissionId;
+    if ((input.submissionId && input.linkedSubmission) || input.recordFxSubmission) {
       const approvedAtIso = new Date().toISOString();
       const previousSubmittedBy =
         input.linkedSubmissionParsed?.submittedBy && input.linkedSubmissionParsed.submittedBy.userId
@@ -341,21 +345,30 @@ export async function runReceiptCommitTransaction(
         submissionDraft: input.submissionDraft
       });
 
-      await tx.summaryReport.update({
-        where: { id: input.submissionId },
-        data: {
-          payloadJson: JSON.stringify(approvedPayload),
-          reportDate: new Date()
-        }
-      });
+      const data = { payloadJson: JSON.stringify(approvedPayload), reportDate: new Date() };
+      if (input.submissionId) {
+        await tx.summaryReport.update({ where: { id: input.submissionId }, data });
+      } else {
+        const record = await tx.summaryReport.create({
+          data: {
+            ...data,
+            reportType: RECEIPT_SUBMISSION_REPORT_TYPE,
+            clientId: input.clientId,
+            projectId: input.projectId,
+            generatedById: input.session.userId
+          },
+          select: { id: true }
+        });
+        finalizedSubmissionId = record.id;
+      }
 
       await recordAuditLog({
         db: tx,
         module: "inventory",
         entityType: "receipt_intake_submission",
-        entityId: input.submissionId,
+        entityId: finalizedSubmissionId!,
         action: "approve",
-        description: `${input.session.name} approved and finalized receipt intake submission ${input.submissionId}.`,
+        description: `${input.session.name} finalized receipt intake ${finalizedSubmissionId}.`,
         before: {
           status: input.linkedSubmissionParsed?.status || "SUBMITTED"
         },
@@ -381,7 +394,7 @@ export async function runReceiptCommitTransaction(
       );
       const nextRequisitionPayload = buildCompletedRequisitionPayload({
         payload: parsedRequisition.payload,
-        submissionId: input.submissionId || null,
+        submissionId: finalizedSubmissionId,
         receiptNumber:
           input.receiptNumber || input.traReceiptNumber || input.invoiceReference || null,
         supplierName: supplier?.name || input.receiptSupplierName || null,
@@ -476,6 +489,7 @@ export async function runReceiptCommitTransaction(
       lineOutcomes,
       skippedReasons,
       submissionStatus,
+      submissionId: finalizedSubmissionId,
       requisitionStatus
     };
   });

@@ -181,11 +181,6 @@ export function ReceiptIntakeFinalizePosting({
                 value={review.total}
                 onChange={(value) => setReview((current) => (current ? { ...current, total: value } : current))}
               />
-              <InputField
-                label="Currency"
-                value={review.currency}
-                onChange={(value) => setReview((current) => (current ? { ...current, currency: value.toUpperCase() } : current))}
-              />
               <SelectField
                 label="Workflow Type"
                 value={activeWorkflowChoice}

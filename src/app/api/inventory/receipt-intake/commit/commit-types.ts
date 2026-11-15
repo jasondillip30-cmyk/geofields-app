@@ -43,6 +43,7 @@ export interface IntakeCommitPayload {
     taxOffice?: string;
     ocrTextPreview?: string;
     currency?: string;
+    fx?: unknown;
     subtotal?: number | string;
     tax?: number | string;
     total?: number | string;

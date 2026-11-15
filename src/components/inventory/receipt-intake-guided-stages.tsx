@@ -2,6 +2,7 @@
 
 import type { Dispatch, MutableRefObject, PointerEvent as ReactPointerEvent, SetStateAction } from "react";
 import Link from "next/link";
+import { ReceiptCurrencyReview } from "@/components/inventory/receipt-currency-review";
 
 import { ReceiptIntakeFinalizePosting } from "@/components/inventory/receipt-intake-finalize-posting";
 import { ReceiptIntakeFinalizeStep } from "@/components/inventory/receipt-intake-finalize-step";
@@ -243,6 +244,10 @@ export function ReceiptIntakeGuidedStages({
 
       {finalizeSuccess || !review ? null : (
         <div className="space-y-2.5 rounded-xl border border-slate-200/60 bg-white p-2.5">
+          {(followUpStage === "REVIEW" || followUpStage === "FINALIZE") &&
+            activeWorkflowChoice !== "INTERNAL_TRANSFER" && (
+              <ReceiptCurrencyReview review={review} setReview={setReview} canManage={canManage} />
+            )}
           {followUpStage === "REVIEW" && (
             <ReceiptIntakeReviewStep
               showMismatchInventoryHandling={showMismatchInventoryHandling}

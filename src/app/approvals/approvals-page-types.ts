@@ -90,6 +90,8 @@ export interface ReceiptSubmissionApprovalRow {
     serialNumber: string;
     receiptDate: string;
     total: number;
+    originalTotal?: number;
+    currency?: string;
     traReceiptNumber: string;
   };
   receiptType: ReceiptType;

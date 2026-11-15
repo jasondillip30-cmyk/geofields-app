@@ -77,7 +77,9 @@ export async function GET(request: NextRequest) {
           verificationCode: parsed.normalizedDraft.receipt.verificationCode || "",
           serialNumber: parsed.normalizedDraft.receipt.serialNumber || "",
           receiptDate: parsed.normalizedDraft.receipt.receiptDate || "",
-          total: parsed.normalizedDraft.receipt.total || 0,
+          total: parsed.normalizedDraft.receipt.usdTotal ?? 0,
+          originalTotal: parsed.normalizedDraft.receipt.total,
+          currency: parsed.normalizedDraft.receipt.currency,
           traReceiptNumber: parsed.normalizedDraft.receipt.traReceiptNumber || ""
         },
         classification: parsed.classification,

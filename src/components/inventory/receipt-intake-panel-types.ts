@@ -152,6 +152,7 @@ export interface ReceiptIntakePanelProps {
         taxOffice?: string | null;
         ocrTextPreview?: string | null;
         currency?: string | null;
+        fx?: unknown;
         subtotal?: number | null;
         tax?: number | null;
         total?: number | null;
@@ -296,6 +297,8 @@ export interface ReviewState {
   paymentMethod: string;
   taxOffice: string;
   currency: string;
+  fx?: import("@/lib/receipt-currency").ReceiptFxQuote | null;
+  estimatedLinePrices?: boolean;
   subtotal: string;
   tax: string;
   total: string;

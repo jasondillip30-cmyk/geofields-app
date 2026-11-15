@@ -108,7 +108,7 @@ async function main() {
   const receipt = {
     requisitionId, receiptType: "INVENTORY_PURCHASE", receiptPurpose: "INVENTORY_PURCHASE",
     workflowType: "STOCK_PURCHASE", createExpense: false,
-    receipt: { supplierId: "qa-supplier-industrial", supplierName: "QA Industrial Supplies", receiptNumber: tag, receiptDate: date, total: 250 },
+    receipt: { supplierId: "qa-supplier-industrial", supplierName: "QA Industrial Supplies", receiptNumber: tag, receiptDate: date, currency: "USD", total: 250 },
     linkContext: { locationToId: "qa-location-main" },
     lines: [{ description: item.data.name, mode: "MATCH", selectedItemId: itemId, quantity: 10, unitPrice: 25 }]
   };

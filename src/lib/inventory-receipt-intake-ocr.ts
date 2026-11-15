@@ -4,7 +4,7 @@ import { roundCurrency } from "@/lib/inventory-server";
 import {
   cleanupDescription,
   containsAny,
-  findCurrency,
+  resolveReceiptCurrencyHint,
   findDate,
   findItemCount,
   findLabeledAmount,
@@ -175,7 +175,7 @@ export function extractHeaderFields(text: string, fileName: string): HeaderExtra
   ]);
   const paymentMethod = findPaymentMethod(text);
   const taxOffice = findPattern(text, [/\b(?:tax office|office)\s*[:\-]?\s*([a-z0-9\s\-]{4,})/i]);
-  const currency = findCurrency(text);
+  const currency = resolveReceiptCurrencyHint("", text);
   const subtotal = findLabeledAmount(text, ["sub total", "subtotal"]);
   const tax = findLabeledAmount(text, ["vat", "tax"]);
   const total = findTotalAmount(text, subtotal + tax);

@@ -326,7 +326,9 @@ export function buildOldestPendingRows({
       reference: row.summary.receiptNumber || `Submission ${row.id.slice(-6)}`,
       pendingSince: pendingAt,
       ageHours: ageHours(pendingAt),
-      context: `${row.summary.supplierName || "Unknown Supplier"} • ${formatCurrency(Number(row.summary.total || 0))}`
+      context: `${row.summary.supplierName || "Unknown Supplier"} • ${row.summary.currency && row.summary.currency !== "USD"
+        ? `${(row.summary.originalTotal ?? 0).toLocaleString()} ${row.summary.currency}`
+        : formatCurrency(Number(row.summary.total || 0))}`
     });
   }
 

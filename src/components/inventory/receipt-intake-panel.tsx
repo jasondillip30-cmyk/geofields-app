@@ -680,7 +680,7 @@ export function ReceiptIntakePanel({
       }
       return;
     }
-    const readiness = evaluateSaveReadiness(nextReview);
+    const readiness = evaluateSaveReadiness(nextReview, canManage);
     if (!readiness.ready) {
       setError(readiness.reasons[0] || "Complete required receipt context before saving.");
       return;
@@ -746,6 +746,7 @@ export function ReceiptIntakePanel({
             taxOffice: nextReview.taxOffice,
             ocrTextPreview: nextReview.rawTextPreview,
             currency: nextReview.currency,
+            fx: nextReview.currency === "TZS" ? nextReview.fx ?? null : null,
             subtotal: Number(nextReview.subtotal || 0),
             tax: Number(nextReview.tax || 0),
             total: Number(nextReview.total || 0)
@@ -826,7 +827,10 @@ export function ReceiptIntakePanel({
         destination: isStockPurchase
           ? locations.find((location) => location.id === nextReview.locationToId)?.name || "Workshop inventory"
           : projects.find((project) => project.id === nextReview.projectId)?.name || "No linked project",
-        totalAmount: formatMoneyText(String(payload.data.totals?.total ?? nextReview.total), nextReview.currency)
+        totalAmount: [
+          formatMoneyText(String(payload.data.totals?.total ?? nextReview.total), nextReview.currency),
+          ...(typeof payload.data.postedUsdTotal === "number" ? [`${formatMoneyText(String(payload.data.postedUsdTotal), "USD")} equivalent`] : [])
+        ].join(" · ")
       };
       if (submissionStatus === "PENDING_REVIEW") {
         setNoticeTone("SUCCESS");

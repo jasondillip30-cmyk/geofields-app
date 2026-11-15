@@ -1,3 +1,4 @@
+import { convertReceiptAmount, readReceiptFx } from "@/lib/receipt-currency";
 import {
   deriveReceiptApprovalClassification,
   normalizeReceiptPurpose,
@@ -34,6 +35,8 @@ interface NormalizedDraftReceipt {
   serialNumber: string;
   receiptDate: string;
   total: number;
+  currency: string;
+  usdTotal: number | null;
   traReceiptNumber: string;
 }
 
@@ -110,6 +113,10 @@ export function parseReceiptSubmissionPayload(payloadJson: string | null): Parse
         receiptPurpose,
         maintenanceRequestId: linkContext.maintenanceRequestId
       });
+      const currency = asString(draftReceipt.currency).toUpperCase() || "USD";
+      const total = asNumber(draftReceipt.total);
+      const postedUsdTotal = asNumber(draftReceipt.postedUsdTotal);
+      const fx = currency === "TZS" ? readReceiptFx(draftReceipt.fx, asString(draftReceipt.receiptDate)) : null;
 
       normalizedDraft = {
         receiptType,
@@ -121,7 +128,9 @@ export function parseReceiptSubmissionPayload(payloadJson: string | null): Parse
           verificationCode: asString(draftReceipt.verificationCode),
           serialNumber: asString(draftReceipt.serialNumber),
           receiptDate: asString(draftReceipt.receiptDate),
-          total: asNumber(draftReceipt.total),
+          total,
+          currency,
+          usdTotal: currency === "USD" ? total : postedUsdTotal > 0 ? postedUsdTotal : fx ? convertReceiptAmount(total, fx) : null,
           traReceiptNumber: asString(draftReceipt.traReceiptNumber)
         },
         linkContext

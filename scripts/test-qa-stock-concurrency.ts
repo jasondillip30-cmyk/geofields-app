@@ -153,7 +153,7 @@ async function main() {
     receiptPurpose: "INVENTORY_PURCHASE",
     workflowType: "STOCK_PURCHASE",
     createExpense: false,
-    receipt: { supplierId: "qa-supplier-industrial", supplierName: "QA Industrial Supplies", receiptNumber: sku, total: 25 },
+    receipt: { supplierId: "qa-supplier-industrial", supplierName: "QA Industrial Supplies", receiptNumber: sku, currency: "USD", total: 25 },
     linkContext: { locationToId: "qa-location-main" },
     lines: [2, 3].map((quantity) => ({ description: sku, mode: "MATCH", selectedItemId: itemId, quantity, unitPrice: 5 }))
   };

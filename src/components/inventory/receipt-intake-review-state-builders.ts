@@ -55,6 +55,8 @@ const RECEIPT_INTAKE_DEBUG_ENABLED =
   process.env.NEXT_PUBLIC_RECEIPT_INTAKE_DEBUG_UI === "1" &&
   process.env.NODE_ENV !== "production";
 
+import { readReceiptFx, suggestReceiptCurrency } from "@/lib/receipt-currency";
+
 export function buildReviewStateFromSubmission({
   submission,
   defaultClientId,
@@ -196,7 +198,8 @@ export function buildReviewStateFromSubmission({
     invoiceReference: asString(receipt.invoiceReference),
     paymentMethod: asString(receipt.paymentMethod),
     taxOffice: asString(receipt.taxOffice),
-    currency: asString(receipt.currency) || "USD",
+    currency: asString(receipt.currency).trim().toUpperCase(),
+    fx: readReceiptFx(receipt.fx, asString(receipt.receiptDate)),
     subtotal: toNumericString(receipt.subtotal),
     tax: toNumericString(receipt.tax),
     total: toNumericString(receipt.total),
@@ -501,12 +504,12 @@ export function buildReviewStateFromPayload({
       qrParsedFields,
       keys: ["taxOffice", "office"]
     }),
-    currency:
+    currency: suggestReceiptCurrency(
       readStringFieldValue({
         header: extractedHeader,
         qrParsedFields,
         keys: ["currency"]
-      }) || "USD",
+      }), asString(extracted.rawTextPreview)),
     subtotal: effectiveScannedSubtotal,
     tax: effectiveScannedTax,
     total: effectiveScannedTotal,
@@ -634,9 +637,16 @@ export function buildManualAssistReview({
       };
   const extractedLines = mapExtractedLines(extracted?.lines);
   const useApprovedStockDetails = initialRequisition?.type === "INVENTORY_STOCK_UP";
+  const currency = suggestReceiptCurrency(
+    readStringFieldValue({ header: extractedHeader, qrParsedFields, keys: ["currency"] }),
+    asString(extracted?.rawTextPreview)
+  );
+  const estimatedLinePrices = !extractedLines.length && useApprovedStockDetails && currency !== "TZS";
   const lines = extractedLines.length || !useApprovedStockDetails
     ? extractedLines
-    : mapRequisitionLineItems(initialRequisition, effectiveClassification, items);
+    : mapRequisitionLineItems(initialRequisition, effectiveClassification, items).map((line) =>
+      currency === "TZS" ? { ...line, unitPrice: "", lineTotal: "" } : line
+    );
   const scannedReceiptNumber = readStringFieldValue({
     header: extractedHeader,
     qrParsedFields,
@@ -746,7 +756,7 @@ export function buildManualAssistReview({
         header: extractedHeader,
         qrParsedFields,
         keys: ["receiptDate", "date"]
-      }) || new Date().toISOString().slice(0, 10),
+      }) || (currency === "TZS" ? "" : new Date().toISOString().slice(0, 10)),
     receiptTime: readStringFieldValue({
       header: extractedHeader,
       qrParsedFields,
@@ -772,12 +782,8 @@ export function buildManualAssistReview({
       qrParsedFields,
       keys: ["taxOffice", "office"]
     }),
-    currency:
-      readStringFieldValue({
-        header: extractedHeader,
-        qrParsedFields,
-        keys: ["currency"]
-      }) || "USD",
+    currency,
+    estimatedLinePrices,
     subtotal: effectiveScannedSubtotal,
     tax: effectiveScannedTax,
     total: effectiveScannedTotal,

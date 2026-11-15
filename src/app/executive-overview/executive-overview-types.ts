@@ -78,6 +78,8 @@ export interface ReceiptPendingRow {
     supplierName: string;
     receiptNumber: string;
     total: number;
+    originalTotal?: number;
+    currency?: string;
   };
 }
 

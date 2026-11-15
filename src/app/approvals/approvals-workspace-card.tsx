@@ -226,7 +226,11 @@ export function ApprovalsWorkspaceCard({
                       ) : null}
                     </div>,
                     <div key={`total-${row.id}`} className="flex items-center justify-end gap-1">
-                      <span className="font-semibold text-ink-900">{formatCurrency(row.summary.total || 0)}</span>
+                      <span className="font-semibold text-ink-900">
+                        {row.summary.currency && row.summary.currency !== "USD"
+                          ? `${(row.summary.originalTotal ?? 0).toLocaleString()} ${row.summary.currency}${row.summary.total > 0 ? ` (≈ ${formatCurrency(row.summary.total)})` : " · USD rate pending"}`
+                          : formatCurrency(row.summary.total || 0)}
+                      </span>
                       {isHighValue ? <StatusBadge label="High value" tone="amber" /> : null}
                     </div>,
                     pendingMeta ? <StatusBadge key={`age-${row.id}`} label={pendingMeta.label} tone={pendingMeta.badgeTone} /> : "-",
