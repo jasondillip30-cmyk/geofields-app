@@ -18,6 +18,7 @@ import {
   type AnalyticsScopeIntent
 } from "@/lib/analytics-scope";
 import { canAccess } from "@/lib/auth/permissions";
+import { advanceLaunchWheelGesture, EMPTY_LAUNCH_WHEEL_GESTURE, launchWheelPixels } from "@/lib/workspace-launch-gesture";
 import {
   buildWorkshopScopedHref,
   canUseWorkshopFromLaunch,
@@ -71,8 +72,7 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
   const suppressMarkerClicksUntilRef = useRef(0);
   const touchStartedOnInteractiveControlRef = useRef(false);
   const touchGestureArmedRef = useRef(false);
-  const lastPointerYRef = useRef<number | null>(null);
-  const wheelUnlockDirectionRef = useRef<1 | -1 | 0>(0);
+  const wheelGestureRef = useRef(EMPTY_LAUNCH_WHEEL_GESTURE);
 
   useEffect(() => {
     progressRef.current = progress;
@@ -84,7 +84,7 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
       setIsInteracting(false);
       setProgress(0);
       progressRef.current = 0;
-      wheelUnlockDirectionRef.current = 0;
+      wheelGestureRef.current = EMPTY_LAUNCH_WHEEL_GESTURE;
       touchGestureArmedRef.current = false;
       touchStartYRef.current = null;
       touchMovedRef.current = false;
@@ -95,7 +95,7 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
     setIsInteracting(false);
     setProgress(1);
     progressRef.current = 1;
-    wheelUnlockDirectionRef.current = 0;
+    wheelGestureRef.current = EMPTY_LAUNCH_WHEEL_GESTURE;
     touchGestureArmedRef.current = false;
     touchStartYRef.current = null;
     touchMovedRef.current = false;
@@ -198,7 +198,7 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
       setIsInteracting(false);
       setProgress(1);
       progressRef.current = 1;
-      wheelUnlockDirectionRef.current = 0;
+      wheelGestureRef.current = EMPTY_LAUNCH_WHEEL_GESTURE;
       window.setTimeout(() => {
         onRequestClose();
         router.push(href);
@@ -289,7 +289,7 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
     if (!canUnlockAllProjects) {
       setProgress(0);
       progressRef.current = 0;
-      wheelUnlockDirectionRef.current = 0;
+      wheelGestureRef.current = EMPTY_LAUNCH_WHEEL_GESTURE;
       return;
     }
     if (progressRef.current >= UNLOCK_THRESHOLD) {
@@ -298,7 +298,7 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
     }
     setProgress(0);
     progressRef.current = 0;
-    wheelUnlockDirectionRef.current = 0;
+    wheelGestureRef.current = EMPTY_LAUNCH_WHEEL_GESTURE;
   }, [canUnlockAllProjects, handleUnlockToAllProjects, open]);
 
   const scheduleFinalizeGesture = useCallback(() => {
@@ -308,7 +308,7 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
     finalizeTimerRef.current = window.setTimeout(() => {
       finalizeTimerRef.current = null;
       finalizeGesture();
-    }, 140);
+    }, 240);
   }, [finalizeGesture]);
 
   const adjustProgress = useCallback((nextValue: number) => {
@@ -318,35 +318,26 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
   }, []);
 
   const processWheelIntent = useCallback(
-    (deltaY: number, clientY: number, target: EventTarget | null, preventDefault?: () => void) => {
+    (event: WheelEvent) => {
       if (!open || commitInFlightRef.current) {
         return;
       }
       if (!canUnlockAllProjects) {
         return;
       }
-      if (isInteractiveGestureTarget(target)) {
+      if (isInteractiveGestureTarget(event.target)) {
         return;
       }
-      const effectiveClientY = resolveGestureClientY(clientY, lastPointerYRef.current);
-      if (requiresBottomZoneForWheelUnlock() && !isWithinBottomEdgeGestureZone(effectiveClientY)) {
+      const pixels = launchWheelPixels(event, window.innerHeight);
+      if (!pixels) {
         return;
       }
-      if (Math.abs(deltaY) < 0.5) {
-        return;
-      }
-      preventDefault?.();
+      event.preventDefault();
       setIsInteracting(true);
-      if (wheelUnlockDirectionRef.current === 0) {
-        wheelUnlockDirectionRef.current = deltaY >= 0 ? 1 : -1;
-      }
-      const normalizedDelta = deltaY * wheelUnlockDirectionRef.current;
-      if (progressRef.current <= 0.02 && normalizedDelta < 0) {
-        wheelUnlockDirectionRef.current = deltaY >= 0 ? 1 : -1;
-      }
-      const nextProgress = clamp(progressRef.current + normalizedDelta * PROGRESS_PER_WHEEL_PIXEL, 0, 1);
+      wheelGestureRef.current = advanceLaunchWheelGesture(wheelGestureRef.current, pixels, Date.now());
+      const nextProgress = clamp(wheelGestureRef.current.distance * PROGRESS_PER_WHEEL_PIXEL, 0, 1);
       adjustProgress(nextProgress);
-      if (nextProgress >= UNLOCK_THRESHOLD && wheelUnlockDirectionRef.current === 1) {
+      if (nextProgress >= UNLOCK_THRESHOLD) {
         handleUnlockToAllProjects();
         return;
       }
@@ -369,7 +360,6 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
     touchLastYRef.current = touchStartY;
     touchStartYRef.current = touchStartY;
     touchMovedRef.current = false;
-    lastPointerYRef.current = touchStartY;
     touchGestureArmedRef.current = false;
     if (
       touchStartedOnInteractiveControlRef.current ||
@@ -499,27 +489,11 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
       return;
     }
     const handleWindowWheel = (event: WheelEvent) => {
-      processWheelIntent(event.deltaY, event.clientY, event.target, () => event.preventDefault());
-    };
-    const handleWindowPointerMove = (event: PointerEvent) => {
-      if (!Number.isFinite(event.clientY) || event.clientY <= 0) {
-        return;
-      }
-      lastPointerYRef.current = event.clientY;
-    };
-    const handleWindowMouseMove = (event: MouseEvent) => {
-      if (!Number.isFinite(event.clientY) || event.clientY <= 0) {
-        return;
-      }
-      lastPointerYRef.current = event.clientY;
+      processWheelIntent(event);
     };
     window.addEventListener("wheel", handleWindowWheel, { passive: false });
-    window.addEventListener("pointermove", handleWindowPointerMove, { passive: true });
-    window.addEventListener("mousemove", handleWindowMouseMove, { passive: true });
     return () => {
       window.removeEventListener("wheel", handleWindowWheel);
-      window.removeEventListener("pointermove", handleWindowPointerMove);
-      window.removeEventListener("mousemove", handleWindowMouseMove);
     };
   }, [open, processWheelIntent]);
 
@@ -556,8 +530,15 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
             isMarkerClickSuppressed={isMarkerClickSuppressed}
             onWorkshopClick={canUseWorkshopEntry ? handleOpenWorkshop : undefined}
             onMarkerSelect={handleOpenProjectOperations}
-            className="mx-auto"
+            className="mx-auto !max-w-[min(640px,calc(100svh-190px))]"
           />
+          {canUnlockAllProjects && (
+            <div className="relative z-50 mt-3 flex justify-center">
+              <button type="button" className="gf-btn-secondary min-h-11" onClick={handleUnlockToAllProjects}>
+                All projects
+              </button>
+            </div>
+          )}
         </div>
       </main>
       {canUnlockAllProjects ? (
@@ -607,16 +588,6 @@ function isWithinBottomEdgeGestureZone(clientY: number) {
   return clientY >= Math.max(0, startY);
 }
 
-function requiresBottomZoneForWheelUnlock() {
-  if (typeof window === "undefined") {
-    return false;
-  }
-  return (
-    window.matchMedia("(pointer: coarse)").matches ||
-    window.matchMedia("(max-width: 1023px)").matches
-  );
-}
-
 function readSafeAreaInsetBottom() {
   if (typeof window === "undefined" || typeof document === "undefined" || !document.body) {
     return 0;
@@ -635,16 +606,6 @@ function readSafeAreaInsetBottom() {
   const computed = window.getComputedStyle(safeAreaProbeElement);
   const parsed = Number.parseFloat(computed.paddingBottom || "0");
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function resolveGestureClientY(clientY: number, fallbackY: number | null) {
-  if (Number.isFinite(clientY) && clientY > 0) {
-    return clientY;
-  }
-  if (typeof fallbackY === "number" && Number.isFinite(fallbackY) && fallbackY > 0) {
-    return fallbackY;
-  }
-  return Number.NaN;
 }
 
 function clamp(value: number, min: number, max: number) {

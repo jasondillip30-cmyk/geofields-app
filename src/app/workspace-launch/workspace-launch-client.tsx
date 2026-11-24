@@ -16,6 +16,7 @@ import {
 import { useRole } from "@/components/layout/role-provider";
 import { navigateWithSheetTransition } from "@/lib/sheet-transition";
 import { applyScopeIntentToSession } from "@/lib/analytics-scope";
+import { advanceLaunchWheelGesture, EMPTY_LAUNCH_WHEEL_GESTURE, launchWheelPixels } from "@/lib/workspace-launch-gesture";
 import {
   buildDeterministicProjectMarkers,
   FALLBACK_WORKSPACE_MARKERS,
@@ -38,16 +39,13 @@ export function WorkspaceLaunchClient() {
   const [markers, setMarkers] = useState<WorkspaceLaunchMarker[]>(FALLBACK_WORKSPACE_MARKERS);
   const [hasLiveProjectMarkers, setHasLiveProjectMarkers] = useState(false);
   const hasTriggeredWheelNavigation = useRef(false);
-  const wheelIntentAccumulator = useRef(0);
-  const wheelAccumulatorResetTimeout = useRef<number | null>(null);
-  const wheelUnlockDirectionRef = useRef<1 | -1 | 0>(0);
+  const wheelGestureRef = useRef(EMPTY_LAUNCH_WHEEL_GESTURE);
   const touchStartY = useRef<number | null>(null);
   const touchLastY = useRef<number | null>(null);
   const touchMoved = useRef(false);
   const suppressMarkerClicksUntilRef = useRef(0);
   const touchStartedOnInteractiveControl = useRef(false);
   const touchGestureArmed = useRef(false);
-  const lastPointerY = useRef<number | null>(null);
 
   const from = searchParams.get("from") || "";
   const to = searchParams.get("to") || "";
@@ -206,52 +204,29 @@ export function WorkspaceLaunchClient() {
   );
 
   const processWheelUnlock = useCallback(
-    (deltaY: number, clientY: number, target: EventTarget | null) => {
+    (event: WheelEvent) => {
       if (!canUnlockAllProjects) {
         return;
       }
-      if (hasTriggeredWheelNavigation.current || isInteractiveGestureTarget(target)) {
+      if (hasTriggeredWheelNavigation.current || isInteractiveGestureTarget(event.target)) {
         return;
       }
-      const effectiveClientY = resolveGestureClientY(clientY, lastPointerY.current);
-      if (requiresBottomZoneForWheelUnlock() && !isWithinBottomEdgeGestureZone(effectiveClientY)) {
+      const pixels = launchWheelPixels(event, window.innerHeight);
+      if (!pixels) {
         return;
       }
-      if (Math.abs(deltaY) < 0.5) {
-        return;
-      }
-      if (wheelUnlockDirectionRef.current === 0) {
-        wheelUnlockDirectionRef.current = deltaY >= 0 ? 1 : -1;
-      }
-      const normalizedDelta = deltaY * wheelUnlockDirectionRef.current;
-      if (normalizedDelta <= 0) {
-        wheelIntentAccumulator.current = 0;
-        if (wheelAccumulatorResetTimeout.current !== null) {
-          window.clearTimeout(wheelAccumulatorResetTimeout.current);
-          wheelAccumulatorResetTimeout.current = null;
-        }
+      event.preventDefault();
+      wheelGestureRef.current = advanceLaunchWheelGesture(wheelGestureRef.current, pixels, Date.now());
+      if (wheelGestureRef.current.distance < 90) {
         return;
       }
 
-      wheelIntentAccumulator.current += normalizedDelta;
-      if (wheelAccumulatorResetTimeout.current !== null) {
-        window.clearTimeout(wheelAccumulatorResetTimeout.current);
-      }
-      wheelAccumulatorResetTimeout.current = window.setTimeout(() => {
-        wheelIntentAccumulator.current = 0;
-        wheelAccumulatorResetTimeout.current = null;
-      }, 240);
-
-      if (wheelIntentAccumulator.current < 90) {
-        return;
-      }
-
-      wheelIntentAccumulator.current = 0;
+      wheelGestureRef.current = EMPTY_LAUNCH_WHEEL_GESTURE;
       hasTriggeredWheelNavigation.current = true;
       handleOpenAllProjectsWithTransition();
       window.setTimeout(() => {
         hasTriggeredWheelNavigation.current = false;
-        wheelUnlockDirectionRef.current = 0;
+        wheelGestureRef.current = EMPTY_LAUNCH_WHEEL_GESTURE;
       }, 600);
     },
     [canUnlockAllProjects, handleOpenAllProjectsWithTransition]
@@ -270,7 +245,6 @@ export function WorkspaceLaunchClient() {
     touchStartY.current = startY;
     touchLastY.current = startY;
     touchMoved.current = false;
-    lastPointerY.current = startY;
     touchStartedOnInteractiveControl.current = isInteractiveGestureTarget(event.target);
     touchGestureArmed.current = false;
     if (
@@ -292,7 +266,6 @@ export function WorkspaceLaunchClient() {
     if (touchStartY.current !== null && Math.abs(currentY - touchStartY.current) > 2) {
       touchMoved.current = true;
     }
-    lastPointerY.current = currentY;
   }, []);
 
   const finalizeTouchUnlock = useCallback(
@@ -332,7 +305,7 @@ export function WorkspaceLaunchClient() {
       handleOpenAllProjectsWithTransition();
       window.setTimeout(() => {
         hasTriggeredWheelNavigation.current = false;
-        wheelUnlockDirectionRef.current = 0;
+        wheelGestureRef.current = EMPTY_LAUNCH_WHEEL_GESTURE;
       }, 700);
     },
     [canUnlockAllProjects, handleOpenAllProjectsWithTransition]
@@ -359,15 +332,6 @@ export function WorkspaceLaunchClient() {
   );
 
   useEffect(() => {
-    return () => {
-      if (wheelAccumulatorResetTimeout.current !== null) {
-        window.clearTimeout(wheelAccumulatorResetTimeout.current);
-      }
-      wheelUnlockDirectionRef.current = 0;
-    };
-  }, []);
-
-  useEffect(() => {
     const handleWindowTouchEnd = (event: TouchEvent) => {
       finalizeTouchUnlock(event.changedTouches[0]?.clientY ?? null);
     };
@@ -388,27 +352,11 @@ export function WorkspaceLaunchClient() {
 
   useEffect(() => {
     const handleWindowWheel = (event: WheelEvent) => {
-      processWheelUnlock(event.deltaY, event.clientY, event.target);
-    };
-    const handleWindowPointerMove = (event: PointerEvent) => {
-      if (!Number.isFinite(event.clientY) || event.clientY <= 0) {
-        return;
-      }
-      lastPointerY.current = event.clientY;
-    };
-    const handleWindowMouseMove = (event: MouseEvent) => {
-      if (!Number.isFinite(event.clientY) || event.clientY <= 0) {
-        return;
-      }
-      lastPointerY.current = event.clientY;
+      processWheelUnlock(event);
     };
     window.addEventListener("wheel", handleWindowWheel, { passive: false });
-    window.addEventListener("pointermove", handleWindowPointerMove, { passive: true });
-    window.addEventListener("mousemove", handleWindowMouseMove, { passive: true });
     return () => {
       window.removeEventListener("wheel", handleWindowWheel);
-      window.removeEventListener("pointermove", handleWindowPointerMove);
-      window.removeEventListener("mousemove", handleWindowMouseMove);
     };
   }, [processWheelUnlock]);
 
@@ -431,8 +379,15 @@ export function WorkspaceLaunchClient() {
             isMarkerClickSuppressed={isMarkerClickSuppressed}
             onWorkshopClick={canUseWorkshopEntry ? handleOpenWorkshop : undefined}
             onMarkerSelect={handleProjectMarkerSelect}
-            className="mx-auto"
+            className="mx-auto !max-w-[min(640px,calc(100svh-190px))]"
           />
+          {canUnlockAllProjects && (
+            <div className="relative z-50 mt-3 flex justify-center">
+              <button type="button" className="gf-btn-secondary min-h-11" onClick={handleOpenAllProjectsWithTransition}>
+                All projects
+              </button>
+            </div>
+          )}
         </div>
         {canUnlockAllProjects ? (
           <>
@@ -482,16 +437,6 @@ function isWithinBottomEdgeGestureZone(clientY: number) {
   return clientY >= Math.max(0, startY);
 }
 
-function requiresBottomZoneForWheelUnlock() {
-  if (typeof window === "undefined") {
-    return false;
-  }
-  return (
-    window.matchMedia("(pointer: coarse)").matches ||
-    window.matchMedia("(max-width: 1023px)").matches
-  );
-}
-
 function readSafeAreaInsetBottom() {
   if (typeof window === "undefined" || typeof document === "undefined" || !document.body) {
     return 0;
@@ -510,14 +455,4 @@ function readSafeAreaInsetBottom() {
   const computed = window.getComputedStyle(safeAreaProbeElement);
   const parsed = Number.parseFloat(computed.paddingBottom || "0");
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function resolveGestureClientY(clientY: number, fallbackY: number | null) {
-  if (Number.isFinite(clientY) && clientY > 0) {
-    return clientY;
-  }
-  if (typeof fallbackY === "number" && Number.isFinite(fallbackY) && fallbackY > 0) {
-    return fallbackY;
-  }
-  return Number.NaN;
 }
