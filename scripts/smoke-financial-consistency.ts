@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { purgeDanglingSmokeArtifacts } from "./smoke-isolation";
+import { requireQaEnv } from "./lib/qa-credentials";
 
 const prisma = new PrismaClient();
 
@@ -127,7 +128,7 @@ async function main() {
 
   const baseUrl = (process.env.SMOKE_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, "");
   const adminEmail = process.env.SMOKE_ADMIN_EMAIL || "admin@geofields.co.tz";
-  const adminPassword = process.env.SMOKE_ADMIN_PASSWORD || "Admin123!";
+  const adminPassword = requireQaEnv("SMOKE_ADMIN_PASSWORD");
 
   await purgeDanglingSmokeArtifacts(prisma);
   await ensureServerReachable(baseUrl);

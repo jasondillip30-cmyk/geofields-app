@@ -2,6 +2,7 @@ import { ProjectStatus, PrismaClient, RigStatus } from "@prisma/client";
 
 import { buildRecognizedSpendContext } from "../src/lib/recognized-spend-context";
 import { purgeDanglingSmokeArtifacts } from "./smoke-isolation";
+import { requireQaEnv } from "./lib/qa-credentials";
 
 const prisma = new PrismaClient();
 
@@ -44,9 +45,9 @@ async function main() {
 
   const baseUrl = (process.env.SMOKE_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, "");
   const adminEmail = process.env.SMOKE_ADMIN_EMAIL || "admin@geofields.co.tz";
-  const adminPassword = process.env.SMOKE_ADMIN_PASSWORD || "Admin123!";
+  const adminPassword = requireQaEnv("SMOKE_ADMIN_PASSWORD");
   const mechanicEmail = process.env.SMOKE_MECHANIC_EMAIL || "mechanic@geofields.co.tz";
-  const mechanicPassword = process.env.SMOKE_MECHANIC_PASSWORD || "Mechanic123!";
+  const mechanicPassword = requireQaEnv("SMOKE_MECHANIC_PASSWORD");
   const runToken = `ops-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
   const created: CreatedState = {
@@ -77,7 +78,7 @@ async function main() {
     const officeCookie = await loginAndGetCookie(
       baseUrl,
       process.env.SMOKE_OFFICE_EMAIL || "office@geofields.co.tz",
-      process.env.SMOKE_OFFICE_PASSWORD || "Office123!"
+      requireQaEnv("SMOKE_OFFICE_PASSWORD")
     );
     const mechanicCookie = await loginAndGetCookie(baseUrl, mechanicEmail, mechanicPassword);
 

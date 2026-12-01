@@ -5,6 +5,7 @@ import {
   PURCHASE_REQUISITION_REPORT_TYPE
 } from "../src/lib/requisition-workflow";
 import { purgeDanglingSmokeArtifacts } from "./smoke-isolation";
+import { requireQaEnv } from "./lib/qa-credentials";
 
 const prisma = new PrismaClient();
 
@@ -104,7 +105,7 @@ async function main() {
 
   const baseUrl = (process.env.SMOKE_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, "");
   const adminEmail = process.env.SMOKE_ADMIN_EMAIL || "admin@geofields.co.tz";
-  const adminPassword = process.env.SMOKE_ADMIN_PASSWORD || "Admin123!";
+  const adminPassword = requireQaEnv("SMOKE_ADMIN_PASSWORD");
   const runToken = `mut-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
   const created: CreatedState = {
@@ -120,7 +121,7 @@ async function main() {
     const managerCookie = await loginAndGetCookie(
       baseUrl,
       process.env.SMOKE_MANAGER_EMAIL || "manager@geofields.co.tz",
-      process.env.SMOKE_MANAGER_PASSWORD || "Manager123!"
+      requireQaEnv("SMOKE_MANAGER_PASSWORD")
     );
     const [adminUser, project] = await Promise.all([
       prisma.user.findUnique({
