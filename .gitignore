@@ -40,3 +40,8 @@ pnpm-debug.log*
 
 # TypeScript incremental cache
 tsconfig.tsbuildinfo
+
+# local SQLite leftovers (the app uses PostgreSQL)
+/dev.db
+/dev.db-journal
+*.db
