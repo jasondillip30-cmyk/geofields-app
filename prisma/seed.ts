@@ -20,6 +20,11 @@ import type { PurchaseRequisitionSetupPayload } from "../src/lib/requisition-mas
 import { PURCHASE_REQUISITION_SETUP_REPORT_TYPE } from "../src/lib/requisition-master-data";
 import { calculateDrillReportBillableAmount } from "../src/lib/drill-report-billable-amount";
 import { buildRecognizedSpendContext } from "../src/lib/recognized-spend-context";
+import {
+  assertNoForeignUsers,
+  assertSafeSeedTarget,
+  requireSeedPassword
+} from "../scripts/lib/seed-safety";
 
 const prisma = new PrismaClient();
 const SEED_PROFILE_ID = "project_first_operational_v3_clean";
@@ -40,7 +45,6 @@ const USER_SEEDS = [
     id: "usr-admin-001",
     fullName: "Admin User",
     email: "admin@geofields.co.tz",
-    password: "Admin123!",
     role: UserRole.ADMIN,
     title: "Operations Admin",
     phone: "+255700100001",
@@ -50,7 +54,6 @@ const USER_SEEDS = [
     id: "usr-manager-001",
     fullName: "Manager User",
     email: "manager@geofields.co.tz",
-    password: "Manager123!",
     role: UserRole.MANAGER,
     title: "Finance Manager",
     phone: "+255700100002",
@@ -60,7 +63,6 @@ const USER_SEEDS = [
     id: "usr-office-001",
     fullName: "Office User",
     email: "office@geofields.co.tz",
-    password: "Office123!",
     role: UserRole.OFFICE,
     title: "Office Coordinator",
     phone: "+255700100003",
@@ -70,7 +72,6 @@ const USER_SEEDS = [
     id: "usr-mechanic-001",
     fullName: "Mechanic User",
     email: "mechanic@geofields.co.tz",
-    password: "Mechanic123!",
     role: UserRole.MECHANIC,
     title: "Lead Mechanic",
     phone: "+255700100004",
@@ -80,7 +81,6 @@ const USER_SEEDS = [
     id: "usr-field-001",
     fullName: "Field User",
     email: "field@geofields.co.tz",
-    password: "Field123!",
     role: UserRole.FIELD,
     title: "Field Supervisor",
     phone: "+255700100005",
@@ -1683,13 +1683,13 @@ async function resetDatabase() {
   await prisma.rig.deleteMany();
 }
 
-async function seedRolesAndUsers() {
+async function seedRolesAndUsers(seedPassword: string) {
   await prisma.role.createMany({ data: ROLE_SEEDS.map((entry) => ({ ...entry })), skipDuplicates: true });
 
   const roleByName = new Map(ROLE_SEEDS.map((entry) => [entry.name, entry.id]));
 
   for (const user of USER_SEEDS) {
-    const passwordHash = await hash(user.password, 10);
+    const passwordHash = await hash(seedPassword, 10);
     await prisma.user.create({
       data: {
         id: user.id,
@@ -2475,8 +2475,16 @@ function iso(date: Date) {
 }
 
 async function main() {
+  // The seed deletes users, projects, inventory, expenses and reports. Verify the target first.
+  const target = assertSafeSeedTarget();
+  const seedPassword = requireSeedPassword();
+  assertNoForeignUsers(
+    (await prisma.user.findMany({ select: { id: true } })).map((user) => user.id),
+    USER_SEEDS.map((user) => user.id)
+  );
+  console.info(`[seed] target ${target.host}/${target.database} (isolated/synthetic only)`);
   await resetDatabase();
-  await seedRolesAndUsers();
+  await seedRolesAndUsers(seedPassword);
   await seedCoreReferences();
   await seedOperationalCases();
   await seedFinanceAndInventory();

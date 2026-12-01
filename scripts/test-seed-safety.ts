@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+
+import {
+  assertNoForeignUsers,
+  assertSafeSeedTarget,
+  requireSeedPassword
+} from "./lib/seed-safety";
+import { requireQaEnv } from "./lib/qa-credentials";
+
+function refuses(env: Record<string, string | undefined>, pattern: RegExp) {
+  assert.throws(() => assertSafeSeedTarget(env), pattern);
+}
+
+// Refused targets
+refuses({ NODE_ENV: "production", DATABASE_URL: "postgresql://u:p@localhost:5432/geofields_qa" }, /NODE_ENV=production/);
+refuses({ VERCEL: "1", DATABASE_URL: "postgresql://u:p@localhost:5432/geofields_qa" }, /Vercel/);
+refuses({ VERCEL_ENV: "production", DATABASE_URL: "postgresql://u:p@localhost:5432/geofields_qa" }, /Vercel/);
+refuses({}, /DATABASE_URL is not set/);
+refuses({ DATABASE_URL: "file:./dev.db" }, /PostgreSQL|parseable/);
+refuses({ DATABASE_URL: "postgresql://u:p@localhost:5432/geofields_production" }, /production target/);
+refuses({ DATABASE_URL: "postgresql://u:p@ep-live-db.example.neon.tech/neondb" }, /production target|not a local host/);
+refuses({ DATABASE_URL: "postgresql://u:p@ep-1.example.neon.tech/neondb" }, /not a local host/);
+refuses(
+  { DATABASE_URL: "postgresql://u:p@ep-1.example.neon.tech/neondb", GEOFIELDS_SEED_ALLOW_REMOTE: "ep-1.example.neon.tech/neondb" },
+  /does not look disposable/
+);
+refuses(
+  { DATABASE_URL: "postgresql://u:p@ep-1.example.neon.tech/geofields_qa", GEOFIELDS_SEED_ALLOW_REMOTE: "other-host/geofields_qa" },
+  /not a local host/
+);
+
+// Allowed targets
+assert.equal(assertSafeSeedTarget({ DATABASE_URL: "postgresql://u:p@127.0.0.1:5432/geofields_seed_test" }).isLocal, true);
+assert.equal(assertSafeSeedTarget({ DATABASE_URL: "postgresql://u:p@localhost/geofields" }).database, "geofields");
+assert.equal(
+  assertSafeSeedTarget({
+    DATABASE_URL: "postgresql://u:p@ep-1.example.neon.tech/geofields_qa",
+    GEOFIELDS_SEED_ALLOW_REMOTE: "ep-1.example.neon.tech/geofields_qa"
+  }).isLocal,
+  false
+);
+
+// Seed password comes from the environment only
+assert.throws(() => requireSeedPassword({}), /SEED_DEFAULT_PASSWORD/);
+assert.throws(() => requireSeedPassword({ SEED_DEFAULT_PASSWORD: "short" }), /at least 12/);
+assert.equal(requireSeedPassword({ SEED_DEFAULT_PASSWORD: "synthetic-qa-pass-123" }), "synthetic-qa-pass-123");
+
+// Real-looking data blocks the seed
+assert.doesNotThrow(() => assertNoForeignUsers(["usr-admin-001"], ["usr-admin-001", "usr-manager-001"], {}));
+assert.throws(() => assertNoForeignUsers(["usr-admin-001", "cl123realuser"], ["usr-admin-001"], {}), /real data/);
+assert.doesNotThrow(() =>
+  assertNoForeignUsers(["cl123"], ["usr-admin-001"], { GEOFIELDS_SEED_ALLOW_NON_EMPTY: "1" })
+);
+
+// Smoke scripts fail fast without credentials
+delete process.env.SMOKE_ADMIN_PASSWORD;
+assert.throws(() => requireQaEnv("SMOKE_ADMIN_PASSWORD"), /Missing required environment variable/);
+
+console.log("Seed safety checks passed.");
