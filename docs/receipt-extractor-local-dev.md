@@ -92,7 +92,7 @@ LOGIN_HEADERS="$(mktemp)"
 curl -sS -D "$LOGIN_HEADERS" -o /tmp/login.json \
   -X POST "${BASE_URL}/api/auth/login" \
   -H "Content-Type: application/json" \
-  -d '{"email":"admin@geofields.co.tz","password":"Admin123!"}'
+  -d "{\"email\":\"${SMOKE_ADMIN_EMAIL:-admin@geofields.co.tz}\",\"password\":\"${SMOKE_ADMIN_PASSWORD:?set SMOKE_ADMIN_PASSWORD for a synthetic QA account}\"}"
 COOKIE="$(grep -i '^set-cookie:' "$LOGIN_HEADERS" | sed -n 's/.*\(gf_session=[^;]*\).*/\1/p' | head -n 1)"
 FILE="$(find public/uploads/inventory-receipts -type f \( -name '*.jpg' -o -name '*.JPG' -o -name '*.jpeg' -o -name '*.png' \) | head -n 1)"
 curl -i -X POST "${BASE_URL}/api/inventory/receipt-intake/extract" \
