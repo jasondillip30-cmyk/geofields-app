@@ -148,12 +148,19 @@ async function main() {
   }, mechanic);
   assert.equal(submittedBatch.status, 201, submittedBatch.payload.message);
   const batch = submittedBatch.payload.data;
+  // A4: an inventory receipt must be linked to an approved requisition.
+  const cats = await (await fetch(base + "/api/requisitions/setup", { headers: { Cookie: office } })).json();
+  const reqRes = await post("/api/requisitions", { type: "INVENTORY_STOCK_UP", categoryId: cats.data.categories[0].id, stockLocationId: "qa-location-main", notes: sku,
+    lineItems: [{ description: sku, quantity: 5, estimatedUnitCost: 5 }] }, office);
+  assert.equal(reqRes.status, 201, "A4: create requisition");
+  assert.equal((await post(`/api/requisitions/${reqRes.payload.data.id}/status`, { action: "approve" }, manager)).status, 200, "A4: approve requisition");
   const receipt = {
+    requisitionId: reqRes.payload.data.id,
     receiptType: "INVENTORY_PURCHASE",
     receiptPurpose: "INVENTORY_PURCHASE",
     workflowType: "STOCK_PURCHASE",
     createExpense: false,
-    receipt: { supplierId: "qa-supplier-industrial", supplierName: "QA Industrial Supplies", receiptNumber: sku, currency: "USD", total: 25 },
+    receipt: { supplierId: "qa-supplier-industrial", supplierName: "QA Industrial Supplies", receiptNumber: sku, receiptDate: "2026-12-02", currency: "USD", total: 25 },
     linkContext: { locationToId: "qa-location-main" },
     lines: [2, 3].map((quantity) => ({ description: sku, mode: "MATCH", selectedItemId: itemId, quantity, unitPrice: 5 }))
   };
