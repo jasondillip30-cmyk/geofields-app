@@ -406,6 +406,43 @@ export function buildCategoryTotals(rows: ClassifiedApprovedSpendRow[]) {
   return output;
 }
 
+export type LinkedRequestCost = {
+  key: string;
+  type: "MAINTENANCE" | "BREAKDOWN";
+  id: string;
+  totalLinkedCost: number;
+  linkedPurchaseCount: number;
+  rigId: string | null;
+};
+
+/**
+ * Cost per maintenance request or breakdown, from classified rows. Q10 / C3: a stock-IN purchase is
+ * stock replenishment even when it carries a maintenance or breakdown link; only the later issue
+ * (and direct maintenance purchases) is cost, so STOCK_REPLENISHMENT rows are never added here.
+ * Every per-request cost view must use this helper so it cannot drift from the project totals.
+ */
+export function buildLinkedCostByRequest(
+  rows: Array<Pick<ClassifiedApprovedSpendRow, "amount" | "purposeBucket" | "breakdownReportId" | "maintenanceRequestId" | "linkedRigId">>
+): LinkedRequestCost[] {
+  const byKey = new Map<string, LinkedRequestCost>();
+  for (const row of rows) {
+    if (row.purposeBucket === "STOCK_REPLENISHMENT") continue;
+    const link = row.breakdownReportId
+      ? ({ type: "BREAKDOWN", id: row.breakdownReportId } as const)
+      : row.maintenanceRequestId
+        ? ({ type: "MAINTENANCE", id: row.maintenanceRequestId } as const)
+        : null;
+    if (!link) continue;
+    const key = `${link.type === "BREAKDOWN" ? "breakdown" : "maintenance"}:${link.id}`;
+    const entry = byKey.get(key) || { key, type: link.type, id: link.id, totalLinkedCost: 0, linkedPurchaseCount: 0, rigId: row.linkedRigId || null };
+    entry.totalLinkedCost += row.amount;
+    entry.linkedPurchaseCount += 1;
+    if (!entry.rigId && row.linkedRigId) entry.rigId = row.linkedRigId;
+    byKey.set(key, entry);
+  }
+  return Array.from(byKey.values());
+}
+
 export function buildClassificationAuditSummary(rows: ClassifiedApprovedSpendRow[]) {
   const purposeTotals = buildPurposeTotals(rows);
   const categoryTotals = buildCategoryTotals(rows);

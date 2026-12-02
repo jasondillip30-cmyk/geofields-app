@@ -19,6 +19,7 @@ import {
 } from "@/lib/cost-tracking";
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
+import { buildLinkedCostByRequest } from "@/lib/approved-spend-classification";
 import { buildRecognizedSpendContext } from "@/lib/recognized-spend-context";
 
 const UNASSIGNED_RIG_ID = "__unassigned_rig__";
@@ -42,15 +43,6 @@ interface ProjectAccumulator {
   maintenanceLinkedCost: number;
   inventoryPurchaseCost: number;
   expenseOnlyCost: number;
-}
-
-interface MaintenanceBreakdownAccumulator {
-  key: string;
-  type: "MAINTENANCE" | "BREAKDOWN";
-  id: string;
-  totalLinkedCost: number;
-  linkedPurchaseCount: number;
-  rigId: string | null;
 }
 
 interface TrendAccumulator {
@@ -144,7 +136,6 @@ async function getHandler(request: NextRequest) {
 
   const rigMap = new Map<string, RigAccumulator>();
   const projectMap = new Map<string, ProjectAccumulator>();
-  const maintenanceBreakdownMap = new Map<string, MaintenanceBreakdownAccumulator>();
   const trendMap = new Map<string, TrendAccumulator>();
 
   const trendGranularity = resolveTrendGranularity({
@@ -197,40 +188,6 @@ async function getHandler(request: NextRequest) {
       projectEntry.expenseOnlyCost += row.amount;
     }
     projectMap.set(projectKey, projectEntry);
-
-    if (row.breakdownReportId) {
-      const key = `breakdown:${row.breakdownReportId}`;
-      const existing = maintenanceBreakdownMap.get(key) || {
-        key,
-        type: "BREAKDOWN" as const,
-        id: row.breakdownReportId,
-        totalLinkedCost: 0,
-        linkedPurchaseCount: 0,
-        rigId: row.linkedRigId || null
-      };
-      existing.totalLinkedCost += row.amount;
-      existing.linkedPurchaseCount += 1;
-      if (!existing.rigId && row.linkedRigId) {
-        existing.rigId = row.linkedRigId;
-      }
-      maintenanceBreakdownMap.set(key, existing);
-    } else if (row.maintenanceRequestId) {
-      const key = `maintenance:${row.maintenanceRequestId}`;
-      const existing = maintenanceBreakdownMap.get(key) || {
-        key,
-        type: "MAINTENANCE" as const,
-        id: row.maintenanceRequestId,
-        totalLinkedCost: 0,
-        linkedPurchaseCount: 0,
-        rigId: row.linkedRigId || null
-      };
-      existing.totalLinkedCost += row.amount;
-      existing.linkedPurchaseCount += 1;
-      if (!existing.rigId && row.linkedRigId) {
-        existing.rigId = row.linkedRigId;
-      }
-      maintenanceBreakdownMap.set(key, existing);
-    }
 
     const parsedDate = new Date(row.date);
     if (!Number.isNaN(parsedDate.getTime())) {
@@ -287,9 +244,8 @@ async function getHandler(request: NextRequest) {
     }))
     .sort((a, b) => b.totalRecognizedCost - a.totalRecognizedCost);
 
-  const costByMaintenanceRequest: CostByMaintenanceRequestRow[] = Array.from(
-    maintenanceBreakdownMap.values()
-  )
+  // Q10 / C3: shared helper, so linked stock-IN purchases are never counted next to the issue.
+  const costByMaintenanceRequest: CostByMaintenanceRequestRow[] = buildLinkedCostByRequest(classifiedRows)
     .map((entry) => {
       if (entry.type === "BREAKDOWN") {
         const breakdown = breakdownById.get(entry.id);
