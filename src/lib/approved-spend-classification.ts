@@ -266,7 +266,14 @@ export function classifyApprovedSpendRows({
     let sourceType: ClassifiedApprovedSpendRow["sourceType"];
     let traceability: string;
 
-    if (breakdownIds.size > 0 || legacyBreakdownMarker) {
+    // Bore C3: buying stock in is stock replenishment even when the IN carries a maintenance or
+    // breakdown link. The cost reaches the project, rig, maintenance or breakdown only when the
+    // stock is issued (the OUT), otherwise the same parts are counted twice.
+    if (hasStockLinkage) {
+      purposeBucket = "STOCK_REPLENISHMENT";
+      sourceType = "STOCK_LINKAGE";
+      traceability = "Stock replenishment linkage detected from inventory/requisition path.";
+    } else if (breakdownIds.size > 0 || legacyBreakdownMarker) {
       purposeBucket = "BREAKDOWN_COST";
       sourceType = breakdownIds.size > 0 ? "EXPLICIT_BREAKDOWN" : "LEGACY_HINT";
       traceability =
@@ -277,10 +284,6 @@ export function classifyApprovedSpendRows({
       purposeBucket = "MAINTENANCE_COST";
       sourceType = "EXPLICIT_MAINTENANCE";
       traceability = "Maintenance-linked recognized spend (direct linkage).";
-    } else if (hasStockLinkage) {
-      purposeBucket = "STOCK_REPLENISHMENT";
-      sourceType = "STOCK_LINKAGE";
-      traceability = "Stock replenishment linkage detected from inventory/requisition path.";
     } else if (hasProjectLink) {
       purposeBucket = "OPERATING_COST";
       sourceType = maintenanceLikeWithoutLink ? "LEGACY_HINT" : "PROJECT_LINKAGE";
