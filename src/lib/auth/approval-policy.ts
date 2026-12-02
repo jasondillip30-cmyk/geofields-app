@@ -13,6 +13,21 @@ export function canManageExpenseApprovalActions(role: string | null | undefined)
   return role === "ADMIN" || role === "MANAGER";
 }
 
+export function canManageRequisitionApprovalActions(role: string | null | undefined) {
+  return canManageExpenseApprovalActions(role);
+}
+
+export function canReviewRequisition(
+  role: string | null | undefined,
+  reviewerId: string | null | undefined,
+  requisition: { type: string; submittedBy: { userId: string } }
+) {
+  if (requisition.type === "INVENTORY_STOCK_UP") {
+    return role === "MANAGER" && Boolean(reviewerId) && reviewerId !== requisition.submittedBy.userId;
+  }
+  return canManageRequisitionApprovalActions(role);
+}
+
 export function canViewApprovalWorkspace(role: string | null | undefined) {
   return canRoleAccess(role, "reports:view");
 }
@@ -30,7 +45,7 @@ export function canManageMaintenanceApprovalActions(role: string | null | undefi
 }
 
 export function canManageInventoryApprovalActions(role: string | null | undefined) {
-  return canRoleAccess(role, "inventory:manage");
+  return canRoleAccess(role, "inventory:approve");
 }
 
 function canRoleAccess(role: string | null | undefined, permission: Parameters<typeof canAccess>[1]) {

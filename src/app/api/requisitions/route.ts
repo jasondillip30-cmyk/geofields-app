@@ -1,9 +1,16 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { canAccess } from "@/lib/auth/permissions";
+import {
+  getAllowedRequisitionTypesForRole,
+  isRequisitionTypeCreatableForRole
+} from "@/lib/auth/requisition-access";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { roundCurrency } from "@/lib/inventory-server";
+import { canCreateShortageReplenishment } from "@/lib/inventory-shortage-workflow";
 import { prisma } from "@/lib/prisma";
+import { unclosedProjectWhere } from "@/lib/project-status-policy";
 import {
   buildRequisitionCode,
   parseLiveProjectSpendType,
@@ -38,7 +45,9 @@ interface RequisitionRowOutput {
   subcategoryId: string | null;
   requestedVendorId: string | null;
   requestedVendorName: string | null;
+  stockLocationId: string | null;
   notes: string | null;
+  sourceUsageRequestId: string | null;
   submittedAt: string;
   submittedBy: {
     userId: string;
@@ -95,10 +104,11 @@ interface RequisitionRowOutput {
 }
 
 export async function GET(request: NextRequest) {
-  const auth = await requireApiPermission(request, "expenses:manual");
+  const auth = await requireApiPermission(request, "requisitions:view");
   if (!auth.ok) {
     return auth.response;
   }
+  const allowedTypes = new Set(getAllowedRequisitionTypesForRole(auth.session.role));
 
   const from = parseDateOrNull(request.nextUrl.searchParams.get("from"), false);
   const to = parseDateOrNull(request.nextUrl.searchParams.get("to"), true);
@@ -139,6 +149,9 @@ export async function GET(request: NextRequest) {
       Boolean(entry)
     )
     .filter((entry) => {
+      if (!allowedTypes.has(entry.payload.type)) {
+        return false;
+      }
       if (type && entry.payload.type !== type) {
         return false;
       }
@@ -301,7 +314,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await requireApiPermission(request, "expenses:manual");
+  const auth = await requireApiPermission(request, "requisitions:view");
   if (!auth.ok) {
     return auth.response;
   }
@@ -315,6 +328,16 @@ export async function POST(request: NextRequest) {
           "Requisition type is required (LIVE_PROJECT_PURCHASE, INVENTORY_STOCK_UP, MAINTENANCE_PURCHASE)."
       },
       { status: 400 }
+    );
+  }
+
+  if (!isRequisitionTypeCreatableForRole(auth.session.role, type)) {
+    return NextResponse.json(
+      {
+        message:
+          "New purchase requests are workshop inventory stock-up requests. Project and maintenance material needs must use inventory usage requests."
+      },
+      { status: 403 }
     );
   }
 
@@ -341,6 +364,91 @@ export async function POST(request: NextRequest) {
   };
   const requestedVendorIdInput = normalizeNullableId(body?.requestedVendorId);
   const requestedVendorNameInput = normalizeNullableText(body?.requestedVendorName);
+  const sourceUsageRequestId = normalizeNullableId(body?.sourceUsageRequestId);
+  const stockLocationId = type === "INVENTORY_STOCK_UP"
+    ? normalizeNullableId(body?.stockLocationId)
+    : null;
+  if (stockLocationId && !await prisma.inventoryLocation.findUnique({
+    where: { id: stockLocationId },
+    select: { id: true }
+  })) {
+    return NextResponse.json({ message: "Selected stock location was not found." }, { status: 404 });
+  }
+
+  if (sourceUsageRequestId && type !== "INVENTORY_STOCK_UP") {
+    return NextResponse.json(
+      { message: "Shortage replenishment must use an inventory stock-up requisition." },
+      { status: 400 }
+    );
+  }
+
+  const sourceUsageRequest = sourceUsageRequestId
+    ? await prisma.inventoryUsageRequest.findUnique({
+        where: { id: sourceUsageRequestId },
+        select: {
+          id: true,
+          status: true,
+          requestedById: true,
+          replenishmentRequisitionId: true,
+          item: { select: { id: true, name: true } }
+        }
+      })
+    : null;
+  if (sourceUsageRequestId && !sourceUsageRequest) {
+    return NextResponse.json({ message: "Linked shortage request was not found." }, { status: 404 });
+  }
+  if (sourceUsageRequest && sourceUsageRequest.status !== "WAITING_FOR_STOCK") {
+    return NextResponse.json(
+      { message: "Only requests waiting for stock can create a replenishment requisition." },
+      { status: 409 }
+    );
+  }
+  if (
+    sourceUsageRequest &&
+    !canAccess(auth.session.role, "inventory:manage") &&
+    !canAccess(auth.session.role, "inventory:approve") &&
+    sourceUsageRequest.requestedById !== auth.session.userId
+  ) {
+    return NextResponse.json(
+      { message: "You can only replenish shortage requests you submitted." },
+      { status: 403 }
+    );
+  }
+  const previousReplenishmentId = sourceUsageRequest?.replenishmentRequisitionId ?? null;
+  const previousReplenishment = previousReplenishmentId
+    ? await prisma.summaryReport.findFirst({
+        where: { id: previousReplenishmentId, reportType: PURCHASE_REQUISITION_REPORT_TYPE },
+        select: { payloadJson: true }
+      })
+    : null;
+  const previousPayload = previousReplenishment
+    ? parsePurchaseRequisitionPayload(previousReplenishment.payloadJson)?.payload
+    : null;
+  const previousStatus =
+    previousPayload?.type === "INVENTORY_STOCK_UP" &&
+    previousPayload.sourceUsageRequestId === sourceUsageRequestId
+      ? previousPayload.status
+      : null;
+  if (!canCreateShortageReplenishment({
+    replenishmentRequisitionId: previousReplenishmentId,
+    replenishmentStatus: previousStatus
+  })) {
+    return NextResponse.json(
+      { message: "This shortage already has a linked replenishment requisition." },
+      { status: 409 }
+    );
+  }
+  if (
+    sourceUsageRequest &&
+    !lineItems.some(
+      (line) => normalizeMasterDataKey(line.description) === normalizeMasterDataKey(sourceUsageRequest.item.name)
+    )
+  ) {
+    return NextResponse.json(
+      { message: "The replenishment requisition must include the shortage item." },
+      { status: 400 }
+    );
+  }
 
   if (type !== "MAINTENANCE_PURCHASE" && providedContext.maintenanceRequestId) {
     return NextResponse.json(
@@ -458,7 +566,8 @@ export async function POST(request: NextRequest) {
     const activeProjectForRig = await prisma.project.findFirst({
       where: {
         assignedRigId: rigId,
-        status: "ACTIVE"
+        status: "ACTIVE",
+        ...unclosedProjectWhere()
       },
       select: {
         id: true,
@@ -669,7 +778,9 @@ export async function POST(request: NextRequest) {
     subcategoryId,
     requestedVendorId,
     requestedVendorName,
+    stockLocationId,
     notes: normalizeNullableText(body?.notes),
+    sourceUsageRequestId,
     submittedAt: submittedAt.toISOString(),
     submittedBy: {
       userId: auth.session.userId,
@@ -719,6 +830,20 @@ export async function POST(request: NextRequest) {
       }
     });
 
+    if (sourceUsageRequestId) {
+      const linked = await tx.inventoryUsageRequest.updateMany({
+        where: {
+          id: sourceUsageRequestId,
+          status: "WAITING_FOR_STOCK",
+          replenishmentRequisitionId: previousReplenishmentId
+        },
+        data: { replenishmentRequisitionId: createdRow.id }
+      });
+      if (linked.count !== 1) {
+        throw new Error("ShortageRequisitionAlreadyLinked");
+      }
+    }
+
     await recordAuditLog({
       db: tx,
       module: "expenses",
@@ -733,13 +858,26 @@ export async function POST(request: NextRequest) {
         estimatedTotalCost: payload.totals.estimatedTotalCost,
         projectId: payload.context.projectId,
         rigId: payload.context.rigId,
-        breakdownReportId: payload.context.breakdownReportId || null
+        breakdownReportId: payload.context.breakdownReportId || null,
+        ...(previousReplenishmentId ? { replacesRequisitionId: previousReplenishmentId } : {})
       },
       actor: auditActorFromSession(auth.session)
     });
 
     return createdRow;
+  }).catch((error: unknown) => {
+    if (error instanceof Error && error.message === "ShortageRequisitionAlreadyLinked") {
+      return null;
+    }
+    throw error;
   });
+
+  if (!created) {
+    return NextResponse.json(
+      { message: "The shortage changed while you were submitting. Refresh and check its latest status." },
+      { status: 409 }
+    );
+  }
 
   return NextResponse.json(
     {
@@ -777,7 +915,9 @@ function serializeRequisitionRow(
     subcategoryId: payload.subcategoryId,
     requestedVendorId: payload.requestedVendorId,
     requestedVendorName: payload.requestedVendorName,
+    stockLocationId: payload.stockLocationId ?? null,
     notes: payload.notes,
+    sourceUsageRequestId: payload.sourceUsageRequestId || null,
     submittedAt: payload.submittedAt,
     submittedBy: payload.submittedBy,
     context: {

@@ -1,6 +1,7 @@
 "use client";
 
 import { Card } from "@/components/ui/card";
+import { useState } from "react";
 import { DataTable } from "@/components/ui/table";
 import type {
   DrillOperationalKpiSummary,
@@ -28,11 +29,14 @@ interface DrillingReportsBrowserSectionProps {
   canCreateReport: boolean;
   onCreateReport: () => void;
   selectedReport: DrillReportRecord | null;
+  canViewFinance: boolean;
   selectedReportDirectCostSummary: DrillReportDirectCostSummary | null;
   selectedReportOperationalKpis: DrillOperationalKpiSummary | null;
   buildInventoryMovementHref: (movementId: string) => string;
   canEditReport: (report: DrillReportRecord) => boolean;
   onEditReport: (report: DrillReportRecord) => void;
+  canReopenReport: boolean;
+  onReopenReport: (reportId: string) => Promise<void>;
 }
 
 export function DrillingReportsBrowserSection({
@@ -47,12 +51,18 @@ export function DrillingReportsBrowserSection({
   canCreateReport,
   onCreateReport,
   selectedReport,
+  canViewFinance,
   selectedReportDirectCostSummary,
   selectedReportOperationalKpis,
   buildInventoryMovementHref,
   canEditReport,
-  onEditReport
+  onEditReport,
+  canReopenReport,
+  onReopenReport
 }: DrillingReportsBrowserSectionProps) {
+  const [confirmReopenId, setConfirmReopenId] = useState<string | null>(null);
+  const [reopening, setReopening] = useState(false);
+  const [reopenError, setReopenError] = useState("");
   return (
     <>
       <div
@@ -89,7 +99,7 @@ export function DrillingReportsBrowserSection({
             <div className="overflow-hidden rounded-xl border border-slate-200">
               <div className="max-h-[560px] overflow-auto">
                 <DataTable
-                  columns={["Date", "Hole Number", "Rig", "Meters", "Work Hrs", "Delay Hrs", "Rig Moves", "Crew"]}
+                  columns={["Date", "Hole Number", "Rig", "Meters", "Work Hrs", "Delay Hrs", "Rig Moves", "Crew", "Status"]}
                   rows={reports.map((report) => [
                     toIsoDate(report.date),
                     report.holeNumber,
@@ -106,7 +116,8 @@ export function DrillingReportsBrowserSection({
                     <span key={`${report.id}-moves`} className="inline-block w-full text-right">
                       {report.rigMoves}
                     </span>,
-                    formatCrewSummary(report)
+                    formatCrewSummary(report),
+                    formatApprovalStatus(report.approvalStatus)
                   ])}
                   rowIds={reports.map((report) => `ai-focus-${report.id}`)}
                   rowClassNames={reports.map((report) =>
@@ -174,7 +185,14 @@ export function DrillingReportsBrowserSection({
                   value={String(Math.max(0, Math.round(Number(selectedReport.assistantCount || 0))))}
                 />
                 <DetailRow label="Crew" value={formatCrewSummary(selectedReport)} />
-                <DetailRow label="Revenue" value={formatCurrency(selectedReport.billableAmount)} />
+                <DetailRow label="Approval status" value={formatApprovalStatus(selectedReport.approvalStatus)} />
+                {selectedReport.rejectionReason && <DetailRow label="Rejection reason" value={selectedReport.rejectionReason} />}
+                {canViewFinance && (
+                  <DetailRow
+                    label={selectedReport.approvalStatus === "APPROVED" ? "Revenue" : "Estimated revenue"}
+                    value={formatCurrency(selectedReport.billableAmount)}
+                  />
+                )}
                 <DetailRow label="Comments" value={selectedReport.comments || "-"} />
                 <DetailRow label="Recorded by" value={selectedReport.submittedBy?.fullName || "-"} />
                 <DetailRow
@@ -185,7 +203,7 @@ export function DrillingReportsBrowserSection({
                 <DetailRow label="Updated At" value={formatDateTime(selectedReport.updatedAt)} />
               </div>
 
-              {selectedReportDirectCostSummary ? (
+              {canViewFinance && selectedReport.approvalStatus === "APPROVED" && selectedReportDirectCostSummary ? (
                 <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                     Basic financial summary
@@ -223,18 +241,18 @@ export function DrillingReportsBrowserSection({
                           : formatNumber(selectedReportOperationalKpis.metersPerHour)
                       }
                     />
-                    <DetailRow
+                    {canViewFinance && <DetailRow
                       label="Consumables cost used"
                       value={formatCurrency(selectedReportOperationalKpis.consumablesCostUsed)}
-                    />
-                    <DetailRow
+                    />}
+                    {canViewFinance && <DetailRow
                       label="Consumables cost per meter"
                       value={
                         selectedReportOperationalKpis.consumablesCostPerMeter === null
                           ? "—"
                           : formatCurrency(selectedReportOperationalKpis.consumablesCostPerMeter)
                       }
-                    />
+                    />}
                   </div>
                   <p className="mt-2 text-xs text-slate-600">
                     Operational KPIs only: based on drilling activity and consumables used. This is not full project margin.
@@ -260,7 +278,7 @@ export function DrillingReportsBrowserSection({
                         <p className="truncate">
                           {formatNumber(movementRow.quantity)} x {movementRow.item?.name || "Item"}
                         </p>
-                        <p className="font-medium">{formatCurrency(movementRow.totalCost || 0)}</p>
+                        {canViewFinance && <p className="font-medium">{formatCurrency(movementRow.totalCost || 0)}</p>}
                         {movementRow.id ? (
                           <a
                             href={buildInventoryMovementHref(movementRow.id)}
@@ -287,6 +305,34 @@ export function DrillingReportsBrowserSection({
                     Edit Report
                   </button>
                 )}
+                {canReopenReport && selectedReport.approvalStatus === "APPROVED" && (
+                  confirmReopenId === selectedReport.id ? (
+                    <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs">
+                      <p>Reopening removes this report from approved revenue until it is reviewed again.</p>
+                      {reopenError && <p role="alert" className="text-red-700">{reopenError}</p>}
+                      <div className="flex gap-2">
+                        <button type="button" className="gf-btn-primary" disabled={reopening} onClick={async () => {
+                          setReopening(true);
+                          setReopenError("");
+                          try {
+                            await onReopenReport(selectedReport.id);
+                            setConfirmReopenId(null);
+                          } catch (error) {
+                            setReopenError(error instanceof Error ? error.message : "Could not reopen the report.");
+                          } finally {
+                            setReopening(false);
+                          }
+                        }}>Confirm reopen</button>
+                        <button type="button" className="gf-btn-secondary" disabled={reopening} onClick={() => setConfirmReopenId(null)}>Cancel</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button type="button" className="gf-btn-secondary" onClick={() => {
+                      setReopenError("");
+                      setConfirmReopenId(selectedReport.id);
+                    }}>Reopen for correction</button>
+                  )
+                )}
               </div>
             </div>
           )}
@@ -294,4 +340,9 @@ export function DrillingReportsBrowserSection({
       </div>
     </>
   );
+}
+
+function formatApprovalStatus(status: DrillReportRecord["approvalStatus"]) {
+  if (status === "SUBMITTED") return "Pending approval";
+  return status[0] + status.slice(1).toLowerCase();
 }

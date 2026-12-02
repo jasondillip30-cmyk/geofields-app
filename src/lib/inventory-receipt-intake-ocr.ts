@@ -4,7 +4,7 @@ import { roundCurrency } from "@/lib/inventory-server";
 import {
   cleanupDescription,
   containsAny,
-  findCurrency,
+  resolveReceiptCurrencyHint,
   findDate,
   findItemCount,
   findLabeledAmount,
@@ -25,7 +25,7 @@ import type {
   ReceiptLineCandidate
 } from "@/lib/inventory-receipt-intake";
 
-export async function buildImageOcrVariants(fileBuffer: Buffer) {
+export async function buildImageOcrVariants(fileBuffer: Buffer, enhancedFileBuffer: Buffer | null = null) {
   try {
     const source = sharp(fileBuffer, { failOn: "none" }).rotate();
     const metadata = await source.metadata();
@@ -89,6 +89,14 @@ export async function buildImageOcrVariants(fileBuffer: Buffer) {
       } catch {
         // Skip failed preprocessing variants and continue with others.
       }
+    }
+
+    if (enhancedFileBuffer && enhancedFileBuffer.length > 0) {
+      resolved.push({
+        label: "mobile-enhanced",
+        buffer: enhancedFileBuffer,
+        preprocessingApplied: ["grayscale", "normalize", "contrast-boost", "sharpen"]
+      });
     }
 
     return resolved;
@@ -167,7 +175,7 @@ export function extractHeaderFields(text: string, fileName: string): HeaderExtra
   ]);
   const paymentMethod = findPaymentMethod(text);
   const taxOffice = findPattern(text, [/\b(?:tax office|office)\s*[:\-]?\s*([a-z0-9\s\-]{4,})/i]);
-  const currency = findCurrency(text);
+  const currency = resolveReceiptCurrencyHint("", text);
   const subtotal = findLabeledAmount(text, ["sub total", "subtotal"]);
   const tax = findLabeledAmount(text, ["vat", "tax"]);
   const total = findTotalAmount(text, subtotal + tax);

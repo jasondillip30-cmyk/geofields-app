@@ -1,5 +1,6 @@
 import { DRILL_DELAY_REASON_OPTIONS, type DrillDelayReasonCategory } from "@/lib/drill-report-delay-reasons";
 import { formatCurrency, formatNumber } from "@/lib/utils";
+import { drillingWorkDate } from "@/lib/drilling-shifts";
 
 import type {
   DrillReportFormState,
@@ -32,19 +33,23 @@ export function InputField({
   type = "text",
   value,
   onChange,
-  required = false
+  required = false,
+  decimal = false
 }: {
   label: string;
   type?: string;
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
+  decimal?: boolean;
 }) {
   return (
     <label className="text-sm text-ink-700">
       <span className="mb-1 block">{label}</span>
       <input
         type={type}
+        inputMode={type === "number" ? decimal ? "decimal" : "numeric" : undefined}
+        step={type === "number" && decimal ? "any" : undefined}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         required={required}
@@ -98,7 +103,8 @@ export function ReadOnlyField({ label, value }: { label: string; value: string }
 
 export function createEmptyForm(projectId = "", rigId = ""): DrillReportFormState {
   return {
-    date: new Date().toISOString().slice(0, 10),
+    date: drillingWorkDate(),
+    shift: "",
     projectId,
     rigId,
     holeMode: "CONTINUE",

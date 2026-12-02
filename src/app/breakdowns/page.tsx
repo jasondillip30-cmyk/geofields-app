@@ -31,6 +31,7 @@ import { BreakdownsPageView } from "@/app/breakdowns/breakdowns-page-view";
 import type { CopilotPageContext } from "@/lib/ai/contextual-copilot";
 import { isBreakdownOpenStatus, normalizeBreakdownStatus } from "@/lib/breakdown-lifecycle";
 import { buildScopedHref } from "@/lib/drilldown";
+import { buildBreakdownMaintenanceHref } from "@/lib/maintenance-workflow";
 
 export default function BreakdownsPage() {
   const router = useRouter();
@@ -431,17 +432,10 @@ export default function BreakdownsPage() {
           reason: "Create and manage repair work linked to breakdowns.",
           pageKey: "maintenance",
           sectionId: "maintenance-log-section"
-        },
-        {
-          label: "Open Purchase Requests",
-          href: buildHref("/expenses"),
-          reason: "Create breakdown-linked procurement requests.",
-          pageKey: "expenses",
-          sectionId: "expenses-requisition-workflow"
         }
       ],
       notes: [
-        "Breakdowns are operational events; maintenance and purchasing should link back to the event."
+        "Breakdowns are operational events; maintenance and inventory usage should link back to the event."
       ]
     }),
     [
@@ -724,25 +718,15 @@ export default function BreakdownsPage() {
     }
   }
 
-  function goToBreakdownPartsRequest(record: BreakdownRecord) {
-    const query = new URLSearchParams({
-      section: "items",
-      usageReason: "BREAKDOWN",
-      breakdownId: record.id
-    });
+  function goToBreakdownMaintenance(record: BreakdownRecord) {
+    const linkedMaintenance = linkedMaintenanceRows[0] || null;
     closeBreakdownDetail();
-    router.push(`/inventory?${query.toString()}`);
-  }
-
-  function goToBreakdownPurchaseRequest(record: BreakdownRecord) {
-    const query = new URLSearchParams({
-      breakdownId: record.id
-    });
-    if (record.project?.id) {
-      query.set("projectId", record.project.id);
-    }
-    closeBreakdownDetail();
-    router.push(`/expenses?${query.toString()}`);
+    router.push(
+      buildBreakdownMaintenanceHref({
+        breakdownReportId: record.id,
+        maintenanceRequestId: linkedMaintenance?.id
+      })
+    );
   }
 
   const selectedRecordIsOpen = selectedRecord
@@ -800,8 +784,7 @@ export default function BreakdownsPage() {
       detailLoading={detailLoading}
       detailError={detailError}
       closeBreakdownDetail={closeBreakdownDetail}
-      goToBreakdownPartsRequest={goToBreakdownPartsRequest}
-      goToBreakdownPurchaseRequest={goToBreakdownPurchaseRequest}
+      goToBreakdownMaintenance={goToBreakdownMaintenance}
       resolveBreakdown={resolveBreakdown}
     />
   );

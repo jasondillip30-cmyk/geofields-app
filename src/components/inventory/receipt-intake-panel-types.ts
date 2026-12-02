@@ -11,6 +11,7 @@ export type QrParseStatus = "PARSED" | "PARTIAL" | "UNPARSED";
 export type QrLookupStatus = "NOT_ATTEMPTED" | "SUCCESS" | "FAILED";
 export type QrParseDetailStatus = "NOT_ATTEMPTED" | "SUCCESS" | "PARTIAL" | "FAILED";
 export type ExtractState = "IDLE" | "UPLOADING" | "PROCESSING" | "SUCCESS" | "FAILED";
+export type CameraSessionState = "idle" | "requesting" | "ready" | "detected" | "error";
 export type NoticeTone = "SUCCESS" | "WARNING";
 export type RequisitionComparisonStatus =
   | "MATCHED"
@@ -37,6 +38,10 @@ export type ReceiptWorkflowChoice =
 export type ReceiptInputMethod = "SCAN" | "MANUAL";
 export type ReceiptFollowUpStage = "SCAN" | "REVIEW" | "FINALIZE";
 export type ReceiptCaptureMode = "SCAN" | "MANUAL";
+export interface CameraScanConfirmPayload {
+  rawPayload: string;
+  capturedFrameFile?: File | null;
+}
 export type ScanFailureStage =
   | "NONE"
   | "QR_NOT_DETECTED"
@@ -45,6 +50,12 @@ export type ScanFailureStage =
   | "TRA_LOOKUP_FAILED"
   | "FRONTEND_MAPPING_EMPTY";
 export type IntakeAllocationStatus = "ALLOCATED" | "PARTIALLY_ALLOCATED" | "UNALLOCATED";
+
+export interface ReceiptCompletionDetails {
+  destinationLabel: string;
+  destination: string;
+  totalAmount: string;
+}
 
 export const RECEIPT_INTAKE_DEBUG_ENABLED =
   process.env.NEXT_PUBLIC_RECEIPT_INTAKE_DEBUG_UI === "1" &&
@@ -60,6 +71,7 @@ export interface ReceiptIntakePanelProps {
     sku: string;
     category: string;
     minimumStockLevel: number;
+    locationId?: string | null;
   }>;
   suppliers: Array<{ id: string; name: string }>;
   locations: Array<{ id: string; name: string }>;
@@ -77,6 +89,8 @@ export interface ReceiptIntakePanelProps {
     category?: string | null;
     subcategory?: string | null;
     requestedVendorName?: string | null;
+    requestedVendorId?: string | null;
+    stockLocationId?: string | null;
     clientId?: string | null;
     projectId?: string | null;
     rigId?: string | null;
@@ -138,6 +152,7 @@ export interface ReceiptIntakePanelProps {
         taxOffice?: string | null;
         ocrTextPreview?: string | null;
         currency?: string | null;
+        fx?: unknown;
         subtotal?: number | null;
         tax?: number | null;
         total?: number | null;
@@ -282,6 +297,8 @@ export interface ReviewState {
   paymentMethod: string;
   taxOffice: string;
   currency: string;
+  fx?: import("@/lib/receipt-currency").ReceiptFxQuote | null;
+  estimatedLinePrices?: boolean;
   subtotal: string;
   tax: string;
   total: string;

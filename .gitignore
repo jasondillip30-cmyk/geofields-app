@@ -36,6 +36,12 @@ pnpm-debug.log*
 
 # uploads
 /public/uploads
+/tmp/private-receipts
 
 # TypeScript incremental cache
 tsconfig.tsbuildinfo
+
+# local SQLite leftovers (the app uses PostgreSQL)
+/dev.db
+/dev.db-journal
+*.db

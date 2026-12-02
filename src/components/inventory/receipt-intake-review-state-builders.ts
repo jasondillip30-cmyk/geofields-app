@@ -40,7 +40,6 @@ import {
 import {
   asRecord,
   asString,
-  readNumericFieldValue,
   readNumericFieldValueOptional,
   readStringFieldValue,
   toNumericString
@@ -49,14 +48,14 @@ import { mapExtractedLines } from "@/components/inventory/receipt-intake-review-
 import {
   mapRequisitionLineItems,
   normalizeSupplierName,
-  resolveRequisitionEstimatedTotal,
-  resolveRequisitionLink,
-  resolveReviewLinesWithRequisitionFallback
+  resolveRequisitionLink
 } from "@/components/inventory/receipt-intake-review-state-domain";
 
 const RECEIPT_INTAKE_DEBUG_ENABLED =
   process.env.NEXT_PUBLIC_RECEIPT_INTAKE_DEBUG_UI === "1" &&
   process.env.NODE_ENV !== "production";
+
+import { readReceiptFx, suggestReceiptCurrency } from "@/lib/receipt-currency";
 
 export function buildReviewStateFromSubmission({
   submission,
@@ -199,7 +198,8 @@ export function buildReviewStateFromSubmission({
     invoiceReference: asString(receipt.invoiceReference),
     paymentMethod: asString(receipt.paymentMethod),
     taxOffice: asString(receipt.taxOffice),
-    currency: asString(receipt.currency) || "USD",
+    currency: asString(receipt.currency).trim().toUpperCase(),
+    fx: readReceiptFx(receipt.fx, asString(receipt.receiptDate)),
     subtotal: toNumericString(receipt.subtotal),
     tax: toNumericString(receipt.tax),
     total: toNumericString(receipt.total),
@@ -307,6 +307,9 @@ export function buildReviewStateFromPayload({
   const qrParsedFields = asRecord(qr?.parsedFields);
   const qrStages = asRecord(qr?.stages);
   const qrLookup = asRecord(qrStages?.verificationLookup);
+  const qrLookupStatus = normalizeQrLookupStatus(qrLookup?.status);
+  const qrFieldsParseStatus = normalizeQrParseDetailStatus(qrLookup?.fieldsParseStatus);
+  const qrLineItemsParseStatus = normalizeQrParseDetailStatus(qrLookup?.lineItemsParseStatus);
   const fromQrParsedSupplier = asString(qrParsedFields?.supplierName);
   const payloadSupplierName = asString(payload.supplierName);
   const payloadSupplierConfidence = toReadability(payload.supplierConfidence);
@@ -360,16 +363,8 @@ export function buildReviewStateFromPayload({
         receiptPurpose: workflowConfig.receiptPurpose,
         createExpense: workflowConfig.createExpense
       };
-  const requisitionFallbackLines = mapRequisitionLineItems(
-    initialRequisition,
-    effectiveClassification
-  );
   const extractedLines = mapExtractedLines(extracted.lines);
-  const lines = resolveReviewLinesWithRequisitionFallback({
-    extractedLines,
-    initialRequisition,
-    classification: effectiveClassification
-  });
+  const lines = extractedLines;
   const scannedReceiptNumber = readStringFieldValue({
     header: extractedHeader,
     qrParsedFields,
@@ -395,13 +390,17 @@ export function buildReviewStateFromPayload({
     qrParsedFields,
     keys: ["total", "amount", "grossTotal"]
   });
-  const scannedSnapshotLines = extractedLines.map((line) => ({
+  const scannedSnapshotLinesFromExtraction = extractedLines.map((line) => ({
     id: line.id,
     description: line.description,
     quantity: line.quantity,
     unitPrice: line.unitPrice,
     lineTotal: line.lineTotal
   }));
+  const scannedSnapshotLines = scannedSnapshotLinesFromExtraction;
+  const effectiveScannedTotal = scannedTotal;
+  const effectiveScannedSubtotal = scannedSubtotal;
+  const effectiveScannedTax = scannedTax;
 
   const defaultClientForWorkflow =
     workflowChoice === "PROJECT_PURCHASE" || workflowChoice === "MAINTENANCE_PURCHASE"
@@ -412,14 +411,39 @@ export function buildReviewStateFromPayload({
       ? defaultRigId
       : "";
 
+  const warnings = Array.isArray(extracted.warnings)
+    ? Array.from(
+        new Set(
+          [
+            ...extracted.warnings.map((warning) => calmMessage(asString(warning))).filter(Boolean),
+            ...(extractedLines.length === 0
+              ? ["No scanned receipt line items were extracted. Add scanned line items manually if needed."]
+              : [])
+          ].filter(Boolean)
+        )
+      )
+    : Array.from(
+        new Set(
+          [
+            ...(extractedLines.length === 0
+              ? ["No scanned receipt line items were extracted. Add scanned line items manually if needed."]
+              : [])
+          ].filter(Boolean)
+        )
+      );
+
   return {
     requisitionId: requisitionLink.id,
     requisitionCode: requisitionLink.code,
     requisitionType: requisitionLink.type,
     receiptUrl: payload.receipt?.url || "",
     receiptFileName: payload.receipt?.fileName || receiptFileName,
-    supplierId: asString(supplierSuggestion.supplierId),
-    supplierName: resolvedSupplierName,
+    supplierId: asString(supplierSuggestion.supplierId) ||
+      (!resolvedSupplierName && initialRequisition?.type === "INVENTORY_STOCK_UP"
+        ? initialRequisition.requestedVendorId || ""
+        : ""),
+    supplierName: resolvedSupplierName ||
+      (initialRequisition?.type === "INVENTORY_STOCK_UP" ? initialRequisition.requestedVendorName || "" : ""),
     tin: readStringFieldValue({
       header: extractedHeader,
       qrParsedFields,
@@ -450,10 +474,10 @@ export function buildReviewStateFromPayload({
     qrDecodePass: asString(qr?.decodePass),
     qrParseStatus: normalizeQrParseStatus(qr?.parseStatus),
     qrFailureReason: asString(qr?.failureReason),
-    qrLookupStatus: normalizeQrLookupStatus(qrLookup?.status),
+    qrLookupStatus,
     qrLookupReason: asString(qrLookup?.reason),
-    qrFieldsParseStatus: normalizeQrParseDetailStatus(qrLookup?.fieldsParseStatus),
-    qrLineItemsParseStatus: normalizeQrParseDetailStatus(qrLookup?.lineItemsParseStatus),
+    qrFieldsParseStatus,
+    qrLineItemsParseStatus,
     receiptDate: scannedReceiptDate,
     receiptTime: readStringFieldValue({
       header: extractedHeader,
@@ -480,40 +504,27 @@ export function buildReviewStateFromPayload({
       qrParsedFields,
       keys: ["taxOffice", "office"]
     }),
-    currency:
+    currency: suggestReceiptCurrency(
       readStringFieldValue({
         header: extractedHeader,
         qrParsedFields,
         keys: ["currency"]
-      }) || "USD",
-    subtotal: scannedSubtotal,
-    tax: scannedTax,
-    total: scannedTotal,
+      }), asString(extracted.rawTextPreview)),
+    subtotal: effectiveScannedSubtotal,
+    tax: effectiveScannedTax,
+    total: effectiveScannedTotal,
     clientId: requisitionLink.clientId || defaultClientForWorkflow,
     projectId: requisitionLink.projectId || "",
     rigId: requisitionLink.rigId || defaultRigForWorkflow,
     maintenanceRequestId: requisitionLink.maintenanceRequestId || "",
     locationFromId: "",
-    locationToId: "",
+    locationToId: initialRequisition?.type === "INVENTORY_STOCK_UP" ? initialRequisition.stockLocationId || "" : "",
     expenseOnlyCategory: "",
     createExpense: receiptConfig.createExpense,
     receiptPurpose: receiptConfig.receiptPurpose,
     receiptWorkflowChoice: workflowChoice,
     receiptClassification: effectiveClassification,
-    warnings: Array.isArray(extracted.warnings)
-      ? Array.from(
-          new Set(
-            [
-              ...extracted.warnings.map((warning) => calmMessage(asString(warning))).filter(Boolean),
-              ...(extractedLines.length === 0 && requisitionFallbackLines.length > 0
-                ? ["No receipt line items were extracted. Prefilled requisition line items for manual review."]
-                : [])
-            ].filter(Boolean)
-          )
-        )
-      : extractedLines.length === 0 && requisitionFallbackLines.length > 0
-        ? ["No receipt line items were extracted. Prefilled requisition line items for manual review."]
-        : [],
+    warnings,
     extractionMethod: asString(extracted.extractionMethod) || "UNKNOWN",
     scanStatus: normalizeScanStatus(extracted.scanStatus),
     receiptType: normalizeReceiptType(extracted.receiptType),
@@ -526,7 +537,7 @@ export function buildReviewStateFromPayload({
       supplierName: resolvedSupplierName,
       receiptNumber: scannedReceiptNumber,
       receiptDate: scannedReceiptDate,
-      total: scannedTotal,
+      total: effectiveScannedTotal,
       lines: scannedSnapshotLines
     },
     scanDiagnostics: readScanDiagnostics(payload, extracted),
@@ -544,7 +555,8 @@ export function buildManualAssistReview({
   fallbackMode,
   receiptClassification,
   receiptWorkflowChoice,
-  initialRequisition
+  initialRequisition,
+  items = []
 }: {
   payload: unknown;
   receiptFileName: string;
@@ -555,6 +567,7 @@ export function buildManualAssistReview({
   receiptClassification: ReceiptClassification;
   receiptWorkflowChoice: ReceiptWorkflowChoice | "";
   initialRequisition: ReceiptIntakePanelProps["initialRequisition"];
+  items?: ReceiptIntakePanelProps["items"];
 }): ReviewState {
   const root = asRecord(payload);
   const extracted = asRecord(root?.extracted);
@@ -565,6 +578,9 @@ export function buildManualAssistReview({
   const qrParsedFields = asRecord(qr?.parsedFields);
   const qrStages = asRecord(qr?.stages);
   const qrLookup = asRecord(qrStages?.verificationLookup);
+  const qrLookupStatus = normalizeQrLookupStatus(qrLookup?.status);
+  const qrFieldsParseStatus = normalizeQrParseDetailStatus(qrLookup?.fieldsParseStatus);
+  const qrLineItemsParseStatus = normalizeQrParseDetailStatus(qrLookup?.lineItemsParseStatus);
   const scanStatus = extracted ? normalizeScanStatus(extracted?.scanStatus) : "UNREADABLE";
   const fromQrParsedSupplier = asString(qrParsedFields?.supplierName);
   const payloadSupplierName = asString(root?.supplierName);
@@ -619,20 +635,18 @@ export function buildManualAssistReview({
         receiptPurpose: workflowConfig.receiptPurpose,
         createExpense: workflowConfig.createExpense
       };
-  const requisitionEstimatedTotal = resolveRequisitionEstimatedTotal(initialRequisition);
-  const requisitionFallbackLines = mapRequisitionLineItems(
-    initialRequisition,
-    effectiveClassification
-  );
   const extractedLines = mapExtractedLines(extracted?.lines);
-  const lines = resolveReviewLinesWithRequisitionFallback({
-    extractedLines,
-    initialRequisition,
-    classification: effectiveClassification
-  });
-  const fallbackSupplierName = normalizeSupplierName(
-    asString(initialRequisition?.requestedVendorName)
+  const useApprovedStockDetails = initialRequisition?.type === "INVENTORY_STOCK_UP";
+  const currency = suggestReceiptCurrency(
+    readStringFieldValue({ header: extractedHeader, qrParsedFields, keys: ["currency"] }),
+    asString(extracted?.rawTextPreview)
   );
+  const estimatedLinePrices = !extractedLines.length && useApprovedStockDetails && currency !== "TZS";
+  const lines = extractedLines.length || !useApprovedStockDetails
+    ? extractedLines
+    : mapRequisitionLineItems(initialRequisition, effectiveClassification, items).map((line) =>
+      currency === "TZS" ? { ...line, unitPrice: "", lineTotal: "" } : line
+    );
   const scannedReceiptNumber = readStringFieldValue({
     header: extractedHeader,
     qrParsedFields,
@@ -643,18 +657,32 @@ export function buildManualAssistReview({
     qrParsedFields,
     keys: ["receiptDate", "date"]
   });
+  const scannedSubtotal = readNumericFieldValueOptional({
+    header: extractedHeader,
+    qrParsedFields,
+    keys: ["subtotal", "subTotal", "amountBeforeTax"]
+  });
+  const scannedTax = readNumericFieldValueOptional({
+    header: extractedHeader,
+    qrParsedFields,
+    keys: ["tax", "vat"]
+  });
   const scannedTotal = readNumericFieldValueOptional({
     header: extractedHeader,
     qrParsedFields,
     keys: ["total", "amount", "grossTotal"]
   });
-  const scannedSnapshotLines = extractedLines.map((line) => ({
+  const scannedSnapshotLinesFromExtraction = extractedLines.map((line) => ({
     id: line.id,
     description: line.description,
     quantity: line.quantity,
     unitPrice: line.unitPrice,
     lineTotal: line.lineTotal
   }));
+  const scannedSnapshotLines = scannedSnapshotLinesFromExtraction;
+  const effectiveScannedTotal = scannedTotal;
+  const effectiveScannedSubtotal = scannedSubtotal;
+  const effectiveScannedTax = scannedTax;
 
   const defaultClientForWorkflow =
     workflowChoice === "PROJECT_PURCHASE" || workflowChoice === "MAINTENANCE_PURCHASE"
@@ -667,8 +695,8 @@ export function buildManualAssistReview({
 
   const warnings = [
     calmMessage(warning),
-    ...(extractedLines.length === 0 && requisitionFallbackLines.length > 0
-      ? ["Receipt lines could not be extracted. Prefilled line items from the approved requisition."]
+    ...(lines.length === 0
+      ? ["No scanned receipt line items were extracted. Add scanned line items manually if needed."]
       : []),
     ...(Array.isArray(extracted?.warnings)
       ? extracted?.warnings.map((entry) => calmMessage(asString(entry))).filter(Boolean)
@@ -681,8 +709,10 @@ export function buildManualAssistReview({
     requisitionType: requisitionLink.type,
     receiptUrl: asString(receipt?.url),
     receiptFileName: asString(receipt?.fileName) || receiptFileName,
-    supplierId: asString(supplierSuggestion?.supplierId),
-    supplierName: resolvedSupplierName || fallbackSupplierName,
+    supplierId: asString(supplierSuggestion?.supplierId) ||
+      (!resolvedSupplierName && useApprovedStockDetails ? initialRequisition.requestedVendorId || "" : ""),
+    supplierName: resolvedSupplierName ||
+      (useApprovedStockDetails ? initialRequisition.requestedVendorName || "" : ""),
     tin: readStringFieldValue({
       header: extractedHeader,
       qrParsedFields,
@@ -717,16 +747,16 @@ export function buildManualAssistReview({
     qrDecodePass: asString(qr?.decodePass),
     qrParseStatus: normalizeQrParseStatus(qr?.parseStatus),
     qrFailureReason: asString(qr?.failureReason),
-    qrLookupStatus: normalizeQrLookupStatus(qrLookup?.status),
+    qrLookupStatus,
     qrLookupReason: asString(qrLookup?.reason),
-    qrFieldsParseStatus: normalizeQrParseDetailStatus(qrLookup?.fieldsParseStatus),
-    qrLineItemsParseStatus: normalizeQrParseDetailStatus(qrLookup?.lineItemsParseStatus),
+    qrFieldsParseStatus,
+    qrLineItemsParseStatus,
     receiptDate:
       readStringFieldValue({
         header: extractedHeader,
         qrParsedFields,
         keys: ["receiptDate", "date"]
-      }) || new Date().toISOString().slice(0, 10),
+      }) || (currency === "TZS" ? "" : new Date().toISOString().slice(0, 10)),
     receiptTime: readStringFieldValue({
       header: extractedHeader,
       qrParsedFields,
@@ -752,36 +782,17 @@ export function buildManualAssistReview({
       qrParsedFields,
       keys: ["taxOffice", "office"]
     }),
-    currency:
-      readStringFieldValue({
-        header: extractedHeader,
-        qrParsedFields,
-        keys: ["currency"]
-      }) || "USD",
-    subtotal: readNumericFieldValue({
-      header: extractedHeader,
-      qrParsedFields,
-      keys: ["subtotal", "subTotal", "amountBeforeTax"],
-      fallback: requisitionEstimatedTotal
-    }),
-    tax: readNumericFieldValue({
-      header: extractedHeader,
-      qrParsedFields,
-      keys: ["tax", "vat"],
-      fallback: 0
-    }),
-    total: readNumericFieldValue({
-      header: extractedHeader,
-      qrParsedFields,
-      keys: ["total", "amount", "grossTotal"],
-      fallback: requisitionEstimatedTotal
-    }),
+    currency,
+    estimatedLinePrices,
+    subtotal: effectiveScannedSubtotal,
+    tax: effectiveScannedTax,
+    total: effectiveScannedTotal,
     clientId: requisitionLink.clientId || defaultClientForWorkflow,
     projectId: requisitionLink.projectId || "",
     rigId: requisitionLink.rigId || defaultRigForWorkflow,
     maintenanceRequestId: requisitionLink.maintenanceRequestId || "",
     locationFromId: "",
-    locationToId: "",
+    locationToId: useApprovedStockDetails ? initialRequisition.stockLocationId || "" : "",
     expenseOnlyCategory: "",
     createExpense: receiptConfig.createExpense,
     receiptPurpose: receiptConfig.receiptPurpose,
@@ -789,8 +800,7 @@ export function buildManualAssistReview({
     receiptClassification: effectiveClassification,
     warnings: Array.from(new Set(warnings.filter(Boolean))),
     extractionMethod:
-      asString(extracted?.extractionMethod) ||
-      (requisitionFallbackLines.length > 0 ? "REQUISITION_FALLBACK" : "UNKNOWN"),
+      asString(extracted?.extractionMethod) || "UNKNOWN",
     scanStatus,
     receiptType: normalizeReceiptType(extracted?.receiptType),
     fieldConfidence: supplierFieldMaps.fieldConfidence,
@@ -802,7 +812,7 @@ export function buildManualAssistReview({
       supplierName: resolvedSupplierName,
       receiptNumber: scannedReceiptNumber,
       receiptDate: scannedReceiptDate,
-      total: scannedTotal,
+      total: effectiveScannedTotal,
       lines: scannedSnapshotLines
     },
     scanDiagnostics: readScanDiagnostics(root, extracted),

@@ -16,6 +16,7 @@ import { canManageExpenseApprovalActions } from "@/lib/auth/approval-policy";
 import { canAccess } from "@/lib/auth/permissions";
 import type { CopilotPageContext } from "@/lib/ai/contextual-copilot";
 import { buildScopedHref } from "@/lib/drilldown";
+import { ProjectInventoryPriority, WorkshopStockPriority } from "./inventory-items-priority";
 import { InventoryPageChrome } from "./inventory-page-chrome";
 import { InventoryPageModals } from "./inventory-page-modals";
 import {
@@ -27,12 +28,11 @@ import {
   loadMyUsageRequestBatchesMine,
   loadMyUsageRequestsMine
 } from "./inventory-page-data";
-import { InventoryItemsSection, InventoryManualEntrySection, InventoryOverviewSection, InventorySuppliersLocationsSection, UsageRequestToast } from "./inventory-page-panels";
+import { InventoryItemsSection, InventoryManualEntrySection, InventorySuppliersLocationsSection, UsageRequestToast } from "./inventory-page-panels";
 import {
   defaultIssues,
   defaultOverview,
   defaultSuggestion,
-  resolveInventorySection,
   type BreakdownContextOption,
   type CategorySuggestionState,
   type InventoryIssueRow,
@@ -95,6 +95,7 @@ function InventoryPageContent() {
   const preselectedRigId = searchParams.get("rigId")?.trim() || "";
   const canManage = Boolean(user?.role && canAccess(user.role, "inventory:manage"));
   const canApproveMovement = Boolean(user?.role && canManageExpenseApprovalActions(user.role));
+  const canViewInventoryValue = user?.role ? user.role !== "MECHANIC" && user.role !== "FIELD" : true;
 
   const [clients, setClients] = useState<Array<{ id: string; name: string }>>([]);
   const [projects, setProjects] = useState<
@@ -153,7 +154,7 @@ function InventoryPageContent() {
   const [usageRequestsLoading, setUsageRequestsLoading] = useState(false);
   const [usageBatchRequestsLoading, setUsageBatchRequestsLoading] = useState(false);
   const [usageRequestStatusFilter, setUsageRequestStatusFilter] = useState<
-    "ALL" | "SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED"
+    "ALL" | "SUBMITTED" | "PENDING" | "WAITING_FOR_STOCK" | "READY_TO_ISSUE" | "APPROVED" | "REJECTED"
   >("ALL");
   const [usageBatchStatusFilter, setUsageBatchStatusFilter] = useState<
     "ALL" | "SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED" | "PARTIALLY_APPROVED"
@@ -163,6 +164,7 @@ function InventoryPageContent() {
   const [selectedUsageBatchId, setSelectedUsageBatchId] = useState("");
   const [selectedUsageBatchDetails, setSelectedUsageBatchDetails] =
     useState<InventoryUsageBatchRow | null>(null);
+  const inventoryFetchSeq = useRef(0);
   const usageRequestFetchSeq = useRef(0);
   const usageBatchFetchSeq = useRef(0);
   const [usageRequestToast, setUsageRequestToast] = useState<{
@@ -236,13 +238,10 @@ function InventoryPageContent() {
     openMaintenanceRequests,
     openBreakdownReports,
     maintenanceRigOptions,
-    selectedMaintenanceContext,
     openMaintenanceRequestsForSelectedRig,
-    selectedBreakdownContext,
     stockAlertRows,
     filteredMovements,
     visibleMovements,
-    recognizedProjectCostRows,
     projectUsageSummary,
     movementLedgerSummary,
     selectedItemIssues,
@@ -298,6 +297,7 @@ function InventoryPageContent() {
   }, []);
 
   const loadInventoryData = useCallback(async () => {
+    const requestSeq = ++inventoryFetchSeq.current;
     setLoading(true);
     setErrorMessage(null);
     setIssuesLoading(true);
@@ -318,6 +318,10 @@ function InventoryPageContent() {
         stockFilter
       });
 
+      if (requestSeq !== inventoryFetchSeq.current) {
+        return;
+      }
+
       setItems(workspaceData.items);
       setMovements(workspaceData.movements);
       setOverview(workspaceData.overview || defaultOverview);
@@ -326,14 +330,18 @@ function InventoryPageContent() {
         setSelectedItemId(workspaceData.items[0].id);
       }
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Failed to load inventory data.");
-      setItems([]);
-      setMovements([]);
-      setOverview(defaultOverview);
-      setIssuesResponse(defaultIssues);
+      if (requestSeq === inventoryFetchSeq.current) {
+        setErrorMessage(error instanceof Error ? error.message : "Failed to load inventory data.");
+        setItems([]);
+        setMovements([]);
+        setOverview(defaultOverview);
+        setIssuesResponse(defaultIssues);
+      }
     } finally {
-      setLoading(false);
-      setIssuesLoading(false);
+      if (requestSeq === inventoryFetchSeq.current) {
+        setLoading(false);
+        setIssuesLoading(false);
+      }
     }
   }, [
     filters.clientId,
@@ -351,7 +359,7 @@ function InventoryPageContent() {
   ]);
 
   const loadMyUsageRequests = useCallback(
-    async (statusOverride?: "ALL" | "SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED") => {
+    async (statusOverride?: "ALL" | "SUBMITTED" | "PENDING" | "WAITING_FOR_STOCK" | "READY_TO_ISSUE" | "APPROVED" | "REJECTED") => {
       const requestSeq = ++usageRequestFetchSeq.current;
       setUsageRequestsLoading(true);
       try {
@@ -559,6 +567,9 @@ function InventoryPageContent() {
   useEffect(() => {
     const movementItemId = searchParams.get("movementItemId") || "";
     const movementType = (searchParams.get("movementType") || "").toUpperCase();
+    const sectionFromQuery = (searchParams.get("section") || "").toLowerCase();
+    const movementSectionActive =
+      pathname === "/inventory/stock-movements" || sectionFromQuery === "stock-movements";
     if (!movementItemId && !movementType) {
       return;
     }
@@ -570,13 +581,14 @@ function InventoryPageContent() {
           ? (movementType as MovementFormState["movementType"])
           : current.movementType
     }));
-    if (canManage && resolveInventorySection(pathname, searchParams.get("section")) === "stock-movements") {
+    if (canManage && movementSectionActive) {
       setManualMovementModalOpen(true);
     }
   }, [canManage, pathname, searchParams]);
 
   useEffect(() => {
-    if (pathname !== "/inventory/items" || isSingleProjectScope) {
+    const itemsRouteActive = pathname === "/inventory/items" || pathname === "/inventory";
+    if (!itemsRouteActive || isSingleProjectScope) {
       setShowCreateItemForm(false);
       return;
     }
@@ -642,8 +654,7 @@ function InventoryPageContent() {
   const {
     openRequestUseModal,
     submitUseRequest,
-    closeRequestUseModal,
-    continueToPurchaseRequest
+    closeRequestUseModal
   } = createInventoryUseRequestHandlers({
     selectedItemDetails,
     isSingleProjectScope,
@@ -658,8 +669,6 @@ function InventoryPageContent() {
     preselectedRigId,
     useRequestForm,
     openMaintenanceRequestsForSelectedRig,
-    selectedBreakdownContext,
-    selectedMaintenanceContext,
     setUseRequestError,
     setUseRequestForm,
     setRequestUseModalOpen,
@@ -669,7 +678,6 @@ function InventoryPageContent() {
     setUsageRequestToast,
     setUsageRequestStatusFilter,
     loadMyUsageRequests,
-    routerPush: (href) => router.push(href),
     readApiError
   });
 
@@ -740,7 +748,6 @@ function InventoryPageContent() {
 
   const {
     lockedProjectSectionRedirected,
-    showOverview,
     showItems,
     showMovements,
     showIssues,
@@ -748,7 +755,6 @@ function InventoryPageContent() {
     showIssuesLockedNotice,
     showSuppliers,
     showLocations,
-    isProjectScopedInventoryView,
     pageTitle,
     pageSubtitle,
     copilotPageKey,
@@ -774,9 +780,9 @@ function InventoryPageContent() {
       return;
     }
     const nextQuery = new URLSearchParams(searchParams.toString());
-    nextQuery.set("section", "overview");
+    nextQuery.delete("section");
     const query = nextQuery.toString();
-    router.replace(query ? `/inventory?${query}` : "/inventory");
+    router.replace(query ? `/inventory/items?${query}` : "/inventory/items");
   }, [lockedProjectSectionRedirected, router, searchParams]);
 
   const copilotContext = useMemo<CopilotPageContext>(() => buildInventoryCopilotContext({
@@ -784,7 +790,7 @@ function InventoryPageContent() {
     pageTitle,
     filters,
     isSingleProjectScope,
-    showOverview,
+    canViewInventoryValue,
     showItems,
     showMovements,
     showIssuesWorkspace,
@@ -808,6 +814,7 @@ function InventoryPageContent() {
     filteredIssues,
     filteredMovements,
     isSingleProjectScope,
+    canViewInventoryValue,
     items,
     locations,
     movements.length,
@@ -819,7 +826,6 @@ function InventoryPageContent() {
     showLocations,
     showMovements,
     showItems,
-    showOverview,
     showSuppliers,
     stockAlertRows,
     suppliers
@@ -887,28 +893,10 @@ function InventoryPageContent() {
         filters={filters}
         selectedClientLabel={selectedClientLabel}
         selectedRigLabel={selectedRigLabel}
-        isSingleProjectScope={isSingleProjectScope}
-        isProjectScopedInventoryView={isProjectScopedInventoryView}
         showMovements={showMovements}
         pageTitle={pageTitle}
         pageSubtitle={pageSubtitle}
-        showOverview={showOverview}
-        canManage={canManage}
-        onOpenCreateItem={() => router.push("/inventory/items?create=1")}
-        onOpenManualAdjustment={() => setManualMovementModalOpen(true)}
-        onOpenRequestBatch={openRequestUseBatchModal}
       >
-
-        <InventoryOverviewSection
-          showOverview={showOverview}
-          isSingleProjectScope={isSingleProjectScope}
-          focusedSectionId={focusedSectionId}
-          overview={overview}
-          stockAlertRows={stockAlertRows}
-          movements={movements}
-          recognizedProjectCostRows={recognizedProjectCostRows}
-        />
-
         {showIssuesWorkspace && (
           <InventoryIssuesWorkspace
             isProjectLocked={isSingleProjectScope}
@@ -955,8 +943,33 @@ function InventoryPageContent() {
           </section>
         )}
 
+        {showItems && (
+          isSingleProjectScope ? (
+            <ProjectInventoryPriority
+              projectId={filters.projectId}
+              summary={overview.projectLinked}
+              movements={movements}
+              loading={loading}
+              canViewCost={canViewInventoryValue}
+              movementsHref={buildHref("/inventory/stock-movements")}
+              onOpenMovement={openMovementDetail}
+            />
+          ) : (
+            <WorkshopStockPriority
+              overview={overview === defaultOverview ? null : overview}
+              loading={loading}
+              onOpenItem={openItemDetail}
+              canOpenPurchases={(row) => Boolean(
+                user && canAccess(user.role, "requisitions:view") &&
+                (canManage || canAccess(user.role, "inventory:approve") || row.requestedBy?.id === user.id)
+              )}
+            />
+          )
+        )}
+
         <InventoryItemsSection
           showItems={showItems}
+          canViewInventoryValue={canViewInventoryValue}
           focusedSectionId={focusedSectionId}
           isSingleProjectScope={isSingleProjectScope}
           createFromDeepLinkBlocked={createFromDeepLinkBlocked}
@@ -977,6 +990,7 @@ function InventoryPageContent() {
           locations={locations}
           loading={loading}
           items={items}
+          overview={overview}
           focusedRowId={focusedRowId}
           openItemDetail={openItemDetail}
           projectUsageSummary={projectUsageSummary}
@@ -1013,6 +1027,7 @@ function InventoryPageContent() {
           <InventoryMovementsWorkspace
             isProjectLocked={isSingleProjectScope}
             projectName={scopedProject?.name || null}
+            loading={loading}
             focusedSectionId={focusedSectionId}
             movementLedgerSummary={movementLedgerSummary}
             movementTypeFilter={movementTypeFilter}
@@ -1023,6 +1038,13 @@ function InventoryPageContent() {
             visibleMovements={visibleMovements}
             focusedRowId={focusedRowId}
             openMovementDetail={openMovementDetail}
+            onAdjustStock={canManage && !isSingleProjectScope ? () => {
+              setErrorMessage(null);
+              setMovementForm((current) => ({
+                ...current, movementType: "ADJUSTMENT", itemId: "", quantity: "", notes: ""
+              }));
+              setManualMovementModalOpen(true);
+            } : undefined}
           />
         )}
 
@@ -1071,6 +1093,7 @@ function InventoryPageContent() {
           onCloseManualMovementModal={() => setManualMovementModalOpen(false)}
           submitMovementForm={submitMovementForm}
           savingMovement={savingMovement}
+          movementError={errorMessage}
           movementForm={movementForm}
           setMovementForm={(patch) => setMovementForm((current) => ({ ...current, ...patch }))}
           items={items}
@@ -1094,7 +1117,6 @@ function InventoryPageContent() {
           usageBatchDetailModalOpen={usageBatchDetailModalOpen}
           closeUsageBatchDetailModal={closeUsageBatchDetail}
           selectedUsageBatch={selectedUsageBatchDetails}
-          continueToPurchaseRequest={continueToPurchaseRequest}
           useRequestForm={useRequestForm}
           setUseRequestForm={setUseRequestForm}
           openMaintenanceRequests={openMaintenanceRequests}

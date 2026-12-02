@@ -2,6 +2,7 @@
 
 import type { Dispatch, MutableRefObject, PointerEvent as ReactPointerEvent, SetStateAction } from "react";
 import Link from "next/link";
+import { ReceiptCurrencyReview } from "@/components/inventory/receipt-currency-review";
 
 import { ReceiptIntakeFinalizePosting } from "@/components/inventory/receipt-intake-finalize-posting";
 import { ReceiptIntakeFinalizeStep } from "@/components/inventory/receipt-intake-finalize-step";
@@ -13,6 +14,7 @@ import type {
   IntakeAllocationStatus,
   QrCropSelection,
   ReceiptCaptureMode,
+  ReceiptCompletionDetails,
   ReceiptFollowUpStage,
   ReceiptIntakePanelProps,
   ReceiptWorkflowChoice,
@@ -21,8 +23,8 @@ import type {
 } from "@/components/inventory/receipt-intake-panel-types";
 
 interface ReceiptIntakeGuidedStagesProps {
-  finalizeSuccess: { projectName: string; totalAmount: string } | null;
-  setFinalizeSuccess: Dispatch<SetStateAction<{ projectName: string; totalAmount: string } | null>>;
+  finalizeSuccess: ReceiptCompletionDetails | null;
+  setFinalizeSuccess: Dispatch<SetStateAction<ReceiptCompletionDetails | null>>;
   resetScanSessionState: () => void;
   setFollowUpStage: Dispatch<SetStateAction<ReceiptFollowUpStage>>;
   followUpStage: ReceiptFollowUpStage;
@@ -39,6 +41,7 @@ interface ReceiptIntakeGuidedStagesProps {
   extractState: ExtractState;
   handleReceiptFileChange: (file: File | null) => void;
   handleExtract: (options?: { userInitiated?: boolean }) => Promise<void>;
+  handleCameraExtract: React.ComponentProps<typeof ReceiptIntakeScanStep>["handleCameraExtract"];
   canManage: boolean;
   autoSaveEnabled: boolean;
   setAutoSaveEnabled: Dispatch<SetStateAction<boolean>>;
@@ -56,6 +59,7 @@ interface ReceiptIntakeGuidedStagesProps {
   setDebugMode: Dispatch<SetStateAction<boolean>>;
   review: ReviewState | null;
   mismatchDetected: boolean;
+  canInspectScannedDetails: boolean;
   showScannedDetails: boolean;
   setShowScannedDetails: Dispatch<SetStateAction<boolean>>;
   setReview: Dispatch<SetStateAction<ReviewState | null>>;
@@ -66,9 +70,11 @@ interface ReceiptIntakeGuidedStagesProps {
   showAdvancedLineItemEditor: boolean;
   items: ReceiptIntakePanelProps["items"];
   updateLine: (lineId: string, patch: Partial<ReviewLineState>) => void;
+  addScannedLineItem: () => void;
   inventoryActionEditorByLine: Record<string, boolean>;
   setInventoryActionEditorByLine: Dispatch<SetStateAction<Record<string, boolean>>>;
-  setShowMismatchFinalizeConfirm: Dispatch<SetStateAction<boolean>>;
+  mismatchOverrideAccepted: boolean;
+  requestMismatchOverride: () => void;
   requisitionComparison: ReturnType<typeof import("@/components/inventory/receipt-intake-comparison").evaluateRequisitionComparison>;
   showFinalizePostingOptions: boolean;
   setShowFinalizePostingOptions: Dispatch<SetStateAction<boolean>>;
@@ -87,6 +93,7 @@ interface ReceiptIntakeGuidedStagesProps {
   setShowTechnicalDetails: Dispatch<SetStateAction<boolean>>;
   handleCommit: () => Promise<void>;
   saving: boolean;
+  mismatchOverrideReady: boolean;
 }
 
 export function ReceiptIntakeGuidedStages({
@@ -108,6 +115,7 @@ export function ReceiptIntakeGuidedStages({
   extractState,
   handleReceiptFileChange,
   handleExtract,
+  handleCameraExtract,
   canManage,
   autoSaveEnabled,
   setAutoSaveEnabled,
@@ -125,6 +133,7 @@ export function ReceiptIntakeGuidedStages({
   setDebugMode,
   review,
   mismatchDetected,
+  canInspectScannedDetails,
   showScannedDetails,
   setShowScannedDetails,
   setReview,
@@ -135,9 +144,11 @@ export function ReceiptIntakeGuidedStages({
   showAdvancedLineItemEditor,
   items,
   updateLine,
+  addScannedLineItem,
   inventoryActionEditorByLine,
   setInventoryActionEditorByLine,
-  setShowMismatchFinalizeConfirm,
+  mismatchOverrideAccepted,
+  requestMismatchOverride,
   requisitionComparison,
   showFinalizePostingOptions,
   setShowFinalizePostingOptions,
@@ -155,7 +166,8 @@ export function ReceiptIntakeGuidedStages({
   showTechnicalDetails,
   setShowTechnicalDetails,
   handleCommit,
-  saving
+  saving,
+  mismatchOverrideReady
 }: ReceiptIntakeGuidedStagesProps) {
   return (
     <>
@@ -163,7 +175,7 @@ export function ReceiptIntakeGuidedStages({
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
           <p className="text-base font-semibold text-emerald-900">Receipt posted successfully</p>
           <div className="mt-2 grid gap-1 text-sm text-emerald-900 sm:grid-cols-2">
-            <p><span className="font-medium">Project:</span> {finalizeSuccess.projectName}</p>
+            <p><span className="font-medium">{finalizeSuccess.destinationLabel}:</span> {finalizeSuccess.destination}</p>
             <p><span className="font-medium">Total:</span> {finalizeSuccess.totalAmount}</p>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -203,6 +215,7 @@ export function ReceiptIntakeGuidedStages({
           extractState={extractState}
           handleReceiptFileChange={handleReceiptFileChange}
           handleExtract={handleExtract}
+          handleCameraExtract={handleCameraExtract}
           canManage={canManage}
           autoSaveEnabled={autoSaveEnabled}
           setAutoSaveEnabled={setAutoSaveEnabled}
@@ -220,6 +233,7 @@ export function ReceiptIntakeGuidedStages({
           setDebugMode={setDebugMode}
           review={review}
           mismatchDetected={mismatchDetected}
+          canInspectScannedDetails={canInspectScannedDetails}
           showScannedDetails={showScannedDetails}
           setShowScannedDetails={setShowScannedDetails}
           setReview={setReview}
@@ -230,6 +244,10 @@ export function ReceiptIntakeGuidedStages({
 
       {finalizeSuccess || !review ? null : (
         <div className="space-y-2.5 rounded-xl border border-slate-200/60 bg-white p-2.5">
+          {(followUpStage === "REVIEW" || followUpStage === "FINALIZE") &&
+            activeWorkflowChoice !== "INTERNAL_TRANSFER" && (
+              <ReceiptCurrencyReview review={review} setReview={setReview} canManage={canManage} />
+            )}
           {followUpStage === "REVIEW" && (
             <ReceiptIntakeReviewStep
               showMismatchInventoryHandling={showMismatchInventoryHandling}
@@ -244,11 +262,13 @@ export function ReceiptIntakeGuidedStages({
               mismatchDetected={mismatchDetected}
               items={items}
               updateLine={updateLine}
+              addScannedLineItem={addScannedLineItem}
               inventoryActionEditorByLine={inventoryActionEditorByLine}
               setInventoryActionEditorByLine={setInventoryActionEditorByLine}
               inventoryCategoryOptions={inventoryCategoryOptions}
               formatInventoryCategory={formatInventoryCategory}
-              setShowMismatchFinalizeConfirm={setShowMismatchFinalizeConfirm}
+              mismatchOverrideAccepted={mismatchOverrideAccepted}
+              requestMismatchOverride={requestMismatchOverride}
               setFollowUpStage={setFollowUpStage}
               manualInputSelected={manualInputSelected}
               setReview={setReview}
@@ -264,6 +284,9 @@ export function ReceiptIntakeGuidedStages({
               showScannedDetails={showScannedDetails}
               setShowScannedDetails={setShowScannedDetails}
               setReview={setReview}
+              addScannedLineItem={addScannedLineItem}
+              mismatchOverrideAccepted={mismatchOverrideAccepted}
+              requestMismatchOverride={requestMismatchOverride}
               showFinalizePostingOptions={showFinalizePostingOptions}
               setShowFinalizePostingOptions={setShowFinalizePostingOptions}
               formatMoneyText={formatMoneyText}
@@ -274,6 +297,9 @@ export function ReceiptIntakeGuidedStages({
             <ReceiptIntakeFinalizePosting
               review={review}
               mismatchDetected={mismatchDetected}
+              mismatchOverrideReady={mismatchOverrideReady}
+              mismatchOverrideAccepted={mismatchOverrideAccepted}
+              requestMismatchOverride={requestMismatchOverride}
               showFinalizePostingOptions={showFinalizePostingOptions}
               setShowFinalizePostingOptions={setShowFinalizePostingOptions}
               activeWorkflowChoice={activeWorkflowChoice}

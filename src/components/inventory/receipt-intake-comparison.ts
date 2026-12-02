@@ -5,6 +5,7 @@ import type {
   ReviewState
 } from "@/components/inventory/receipt-intake-panel-types";
 import { formatCurrency } from "@/lib/utils";
+import { convertReceiptAmount, readReceiptFx } from "@/lib/receipt-currency";
 import { applyReceiptClassificationLineDefaults } from "@/components/inventory/receipt-intake-workflow-utils";
 import {
   asString,
@@ -58,26 +59,60 @@ export function evaluateRequisitionComparison(
   }
 
   const approvedLines = mapRequisitionSnapshotLines(initialRequisition);
-  const scannedLines = review.scannedSnapshot.lines.filter((line) => isMeaningfulSnapshotLine(line));
+  const hasRequisitionContext = Boolean(initialRequisition);
+  const scannedLines = review.lines
+    .map((line) => ({
+      id: line.id,
+      description: line.description,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+      lineTotal: line.lineTotal
+    }))
+    .filter((line) => isMeaningfulSnapshotLine(line));
   const approvedSupplier = normalizeSupplierName(asString(initialRequisition?.requestedVendorName));
-  const scannedSupplier = normalizeSupplierName(review.scannedSnapshot.supplierName);
+  const scannedSupplier = normalizeSupplierName(review.supplierName || review.scannedSnapshot.supplierName);
   const approvedTotalValue = resolveRequisitionEstimatedTotal(initialRequisition);
-  const scannedTotalValue = Number(review.scannedSnapshot.total || 0);
+  const scannedTotalValue = Number(review.total || review.scannedSnapshot.total || 0);
   const scanTrust = resolveScanTrustState(review, scannedLines);
   const supplierComparison = compareTextSimilarity(approvedSupplier, scannedSupplier, {
     matchedThreshold: 0.84,
     closeThreshold: 0.62
   });
-  const totalComparison = compareNumericSimilarity(approvedTotalValue, scannedTotalValue, {
+  const fx = review.currency === "TZS" ? readReceiptFx(review.fx, review.receiptDate) : null;
+  const compareCosts = review.currency === "USD" || Boolean(fx);
+  const totalComparison = compareNumericSimilarity(approvedTotalValue, compareCosts ? convertReceiptAmount(scannedTotalValue, fx) : 0, {
     matchedToleranceRatio: 0.03,
     closeToleranceRatio: 0.1
   });
-  const lineComparison = evaluateLineComparison(approvedLines, scannedLines);
+  const lineComparison = evaluateLineComparison(approvedLines, scannedLines.map((line) => ({
+    ...line,
+    unitPrice: compareCosts ? String(convertReceiptAmount(Number(line.unitPrice), fx, 8)) : "",
+    lineTotal: compareCosts ? String(convertReceiptAmount(Number(line.lineTotal), fx)) : ""
+  })), compareCosts);
+  const inferredTraToken = inferTraTokenFromRawQrValue(review.rawQrValue || review.verificationUrl);
+  const inferredFields: string[] = [];
+  if (!review.verificationCode && inferredTraToken?.verificationCode) {
+    inferredFields.push("verification code");
+  }
+  if (!review.traReceiptNumber && inferredTraToken?.traReceiptNumber) {
+    inferredFields.push("control / TRA number");
+  }
+  const scannedTotalDisplay = scannedTotalValue > 0
+    ? `${scannedTotalValue.toLocaleString("en-US")} ${review.currency || "(currency unconfirmed)"}${fx ? ` (≈ ${formatCurrency(convertReceiptAmount(scannedTotalValue, fx))})` : ""}`
+    : "-";
+  const scannedControlDisplay = formatInferredScanField({
+    scannedValue: review.traReceiptNumber,
+    inferredValue: inferredTraToken?.traReceiptNumber || ""
+  });
+  const scannedVerificationCodeDisplay = formatInferredScanField({
+    scannedValue: review.verificationCode,
+    inferredValue: inferredTraToken?.verificationCode || ""
+  });
   const missingCriticalFields = [
-    !review.scannedSnapshot.supplierName ? "supplier" : "",
-    !review.scannedSnapshot.receiptNumber ? "receipt number" : "",
-    !review.scannedSnapshot.receiptDate ? "receipt date" : "",
-    !review.scannedSnapshot.total ? "total amount" : ""
+    !review.supplierName.trim() ? "supplier" : "",
+    !review.receiptNumber.trim() ? "receipt number" : "",
+    !review.receiptDate.trim() ? "receipt date" : "",
+    scannedTotalValue <= 0 ? "total amount" : ""
   ].filter(Boolean);
   const approvedRequestedItem = approvedLines[0]?.description || "-";
   const scannedRequestedItem = scannedLines[0]?.description || "-";
@@ -86,25 +121,25 @@ export function evaluateRequisitionComparison(
     {
       label: "Supplier",
       approved: approvedSupplier || "-",
-      scanned: review.scannedSnapshot.supplierName || "-",
+      scanned: review.supplierName || review.scannedSnapshot.supplierName || "-",
       mismatch: supplierComparison.level === "MISMATCH"
     },
     {
       label: "Receipt Number",
       approved: "-",
-      scanned: review.scannedSnapshot.receiptNumber || "-",
+      scanned: review.receiptNumber || review.scannedSnapshot.receiptNumber || "-",
       mismatch: false
     },
     {
       label: "Control / TRA #",
       approved: "-",
-      scanned: review.traReceiptNumber || "-",
+      scanned: scannedControlDisplay,
       mismatch: false
     },
     {
       label: "Verification Code",
       approved: "-",
-      scanned: review.verificationCode || "-",
+      scanned: scannedVerificationCodeDisplay,
       mismatch: false
     },
     {
@@ -128,39 +163,37 @@ export function evaluateRequisitionComparison(
     {
       label: "Receipt Date",
       approved: "-",
-      scanned: review.scannedSnapshot.receiptDate || "-",
+      scanned: review.receiptDate || review.scannedSnapshot.receiptDate || "-",
       mismatch: false
     },
     {
       label: "Total Amount",
       approved: approvedTotalValue > 0 ? formatCurrency(approvedTotalValue) : "-",
-      scanned: review.scannedSnapshot.total
-        ? formatCurrency(Number(review.scannedSnapshot.total || 0))
-        : "-",
+      scanned: scannedTotalDisplay,
       mismatch: totalComparison.level === "MISMATCH"
     }
   ];
 
   const canInspectScannedDetails =
-    scanTrust.meaningfulData &&
-    (scannedLines.length > 0 ||
-      review.scannedSnapshot.receiptNumber.trim().length > 0 ||
+      scanTrust.meaningfulData &&
+      (scannedLines.length > 0 ||
+      review.receiptNumber.trim().length > 0 ||
       review.traReceiptNumber.trim().length > 0 ||
       review.verificationCode.trim().length > 0 ||
       review.verificationUrl.trim().length > 0 ||
       review.rawQrValue.trim().length > 0 ||
       review.tin.trim().length > 0 ||
-      Number(review.scannedSnapshot.total || 0) > 0);
+      scannedTotalValue > 0);
   const differenceRows: RequisitionComparisonResult["differenceRows"] = [
     {
       label: "Supplier",
       approved: approvedSupplier || "-",
-      scanned: review.scannedSnapshot.supplierName || "-"
+      scanned: review.supplierName || review.scannedSnapshot.supplierName || "-"
     },
     {
       label: "Total amount",
       approved: approvedTotalValue > 0 ? formatCurrency(approvedTotalValue) : "-",
-      scanned: scannedTotalValue > 0 ? formatCurrency(scannedTotalValue) : "-"
+      scanned: scannedTotalValue > 0 ? scannedTotalDisplay : "-"
     },
     {
       label: "Requested item",
@@ -183,7 +216,7 @@ export function evaluateRequisitionComparison(
       status: "SCAN_FAILED",
       label: "Manual review needed",
       message: "Receipt scan could not be completed confidently. Please review and complete required fields.",
-      canInspectScannedDetails: false,
+      canInspectScannedDetails: hasRequisitionContext,
       ...baseResult
     };
   }
@@ -203,7 +236,7 @@ export function evaluateRequisitionComparison(
       status: "SCAN_FAILED",
       label: "Manual review needed",
       message: "Receipt scan data is incomplete. Please review and complete required fields.",
-      canInspectScannedDetails: false,
+      canInspectScannedDetails: hasRequisitionContext,
       ...baseResult
     };
   }
@@ -229,13 +262,20 @@ export function evaluateRequisitionComparison(
     totalComparison.level === "CLOSE_MATCH" ||
     lineComparison.level === "CLOSE_MATCH" ||
     review.scanStatus !== "COMPLETE" ||
-    missingCriticalFields.length > 0;
+    missingCriticalFields.length > 0 ||
+    inferredFields.length > 0;
 
   if (closeMatchSignals) {
+    const inferredFieldsMessage =
+      inferredFields.length > 0
+        ? `${joinFieldLabels(inferredFields)} inferred from QR URL and should be verified.`
+        : "";
     const missingFieldsMessage =
       missingCriticalFields.length > 0
-        ? `Some fields need manual review: ${missingCriticalFields.join(", ")}.`
-        : "Scanned details are close to the approved requisition. Quick review is recommended.";
+        ? `Some fields need manual review: ${missingCriticalFields.join(", ")}${inferredFieldsMessage ? `. ${inferredFieldsMessage}` : "."}`
+        : inferredFieldsMessage
+          ? inferredFieldsMessage
+          : "Scanned details are close to the approved requisition. Quick review is recommended.";
     return {
       status: "CLOSE_MATCH",
       label: "Manual review needed",
@@ -273,7 +313,8 @@ function mapRequisitionSnapshotLines(
 
 function evaluateLineComparison(
   approvedLines: ReceiptSnapshotLine[],
-  scannedLines: ReceiptSnapshotLine[]
+  scannedLines: ReceiptSnapshotLine[],
+  compareCosts: boolean
 ) {
   if (approvedLines.length === 0 || scannedLines.length === 0) {
     return { level: "UNAVAILABLE" as ComparisonSignalLevel };
@@ -292,7 +333,7 @@ function evaluateLineComparison(
       if (usedScannedIndices.has(index)) {
         return;
       }
-      const score = evaluateLinePairScore(approved, scanned);
+      const score = evaluateLinePairScore(approved, scanned, compareCosts);
       if (score > bestScore) {
         bestScore = score;
         bestIndex = index;
@@ -332,7 +373,7 @@ function evaluateLineComparison(
   return { level: "UNAVAILABLE" as ComparisonSignalLevel };
 }
 
-function evaluateLinePairScore(approved: ReceiptSnapshotLine, scanned: ReceiptSnapshotLine) {
+function evaluateLinePairScore(approved: ReceiptSnapshotLine, scanned: ReceiptSnapshotLine, compareCosts: boolean) {
   const descriptionScore = lineDescriptionSimilarity(approved.description, scanned.description);
   const quantityScore = comparisonLevelWeight(
     compareNumericSimilarity(Number(approved.quantity || 0), Number(scanned.quantity || 0), {
@@ -353,7 +394,8 @@ function evaluateLinePairScore(approved: ReceiptSnapshotLine, scanned: ReceiptSn
     }).level
   );
 
-  return descriptionScore * 0.55 + quantityScore * 0.15 + unitPriceScore * 0.1 + totalScore * 0.2;
+  const identityScore = descriptionScore * 0.55 + quantityScore * 0.15;
+  return compareCosts ? identityScore + unitPriceScore * 0.1 + totalScore * 0.2 : identityScore / 0.7;
 }
 
 function compareTextSimilarity(
@@ -441,10 +483,10 @@ function resolveScanTrustState(review: ReviewState, scannedLines: ReceiptSnapsho
   }
 
   const hasKeyFields =
-    review.scannedSnapshot.receiptNumber.trim().length > 0 ||
-    review.scannedSnapshot.supplierName.trim().length > 0 ||
-    review.scannedSnapshot.receiptDate.trim().length > 0 ||
-    Number(review.scannedSnapshot.total || 0) > 0;
+    review.receiptNumber.trim().length > 0 ||
+    review.supplierName.trim().length > 0 ||
+    review.receiptDate.trim().length > 0 ||
+    Number(review.total || 0) > 0;
   const hasQrMetadata =
     review.verificationCode.trim().length > 0 ||
     review.traReceiptNumber.trim().length > 0 ||
@@ -558,6 +600,83 @@ function levenshteinDistance(left: string, right: string) {
 
 function normalizeLineDescription(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function inferTraTokenFromRawQrValue(rawValue: string) {
+  const normalized = rawValue.trim();
+  if (!normalized) {
+    return null;
+  }
+  const candidateUrl = toLikelyUrl(normalized);
+  if (!candidateUrl) {
+    return null;
+  }
+  const host = candidateUrl.hostname.toLowerCase();
+  if (!(host === "tra.go.tz" || host.endsWith(".tra.go.tz"))) {
+    return null;
+  }
+  const segments = candidateUrl.pathname
+    .split("/")
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+  const token = segments[segments.length - 1] || "";
+  const matched = token.match(/^([0-9a-z\-]{6,32})[_]([0-9a-z\-]{1,16})$/i);
+  if (!matched) {
+    return null;
+  }
+  const verificationCode = matched[1]?.trim().toUpperCase() || "";
+  const traReceiptNumber = matched[2]?.trim().toUpperCase() || "";
+  if (!verificationCode || !traReceiptNumber) {
+    return null;
+  }
+  return { verificationCode, traReceiptNumber };
+}
+
+function toLikelyUrl(value: string) {
+  try {
+    if (/^https?:\/\//i.test(value)) {
+      return new URL(value);
+    }
+    if (/^(?:www\.)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#][^\s]*)?$/i.test(value)) {
+      return new URL(`https://${value}`);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function formatInferredScanField({
+  scannedValue,
+  inferredValue
+}: {
+  scannedValue: string;
+  inferredValue: string;
+}) {
+  const normalizedScanned = scannedValue.trim();
+  if (!inferredValue) {
+    return normalizedScanned || "-";
+  }
+  if (!normalizedScanned) {
+    return `${inferredValue} (inferred from QR URL; verify)`;
+  }
+  if (normalizedScanned.toUpperCase() === inferredValue.toUpperCase()) {
+    return `${normalizedScanned} (inferred from QR URL; verify)`;
+  }
+  return normalizedScanned;
+}
+
+function joinFieldLabels(fields: string[]) {
+  if (fields.length === 0) {
+    return "";
+  }
+  if (fields.length === 1) {
+    return fields[0];
+  }
+  if (fields.length === 2) {
+    return `${fields[0]} and ${fields[1]}`;
+  }
+  return `${fields.slice(0, -1).join(", ")}, and ${fields[fields.length - 1]}`;
 }
 
 function truncateComparisonValue(value: string, maxLength = 96) {

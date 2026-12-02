@@ -150,6 +150,7 @@ export function isReceiptCommitSuccessPayload(payload: unknown): payload is {
   data: {
     submissionStatus?: string | null;
     submissionId?: string | null;
+    postedUsdTotal?: number;
     movementCount?: number;
     itemsCreatedCount?: number;
     evidenceOnlyLinesCount?: number;

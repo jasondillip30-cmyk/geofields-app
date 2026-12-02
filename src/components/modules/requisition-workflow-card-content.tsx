@@ -8,13 +8,17 @@ import {
   isRequisitionPendingApproval,
   isRequisitionPostedComplete
 } from "@/lib/requisition-lifecycle";
+import { getRoleForcedRequisitionType } from "@/lib/auth/requisition-access";
+import { canCreateShortageReplenishment } from "@/lib/inventory-shortage-workflow";
 import { formatCurrency } from "@/lib/utils";
+import { useRole } from "@/components/layout/role-provider";
 import {
   buildReceiptIntakeHref,
   buildRequisitionRowSummary,
   formatIsoDate,
   isMaintenanceRecordOpen,
-  normalizeSearchText
+  normalizeSearchText,
+  resolveShortagePurchaseCategory
 } from "./requisition-workflow-helpers";
 import { useRequisitionWorkflowAutocomplete } from "./requisition-workflow-autocomplete";
 import {
@@ -55,25 +59,36 @@ export function RequisitionWorkflowCard({
   initialContext,
   onWorkflowChanged
 }: RequisitionWorkflowCardProps) {
+  const { role } = useRole();
   const hasMaintenanceEntryContext = Boolean(initialContext?.maintenanceRequestId?.trim());
   const hasBreakdownEntryContext = Boolean(initialContext?.breakdownId?.trim());
   const isProjectMode = filters.workspaceMode === "project";
   const isWorkshopMode = filters.workspaceMode === "workshop";
   const isProjectLocked = isProjectMode && filters.projectId !== "all";
+  const roleForcedType = getRoleForcedRequisitionType(role);
   const forcedRequestType = deriveForcedRequestType({
     hasBreakdownEntryContext,
     hasMaintenanceEntryContext,
     isProjectMode,
-    isWorkshopMode
+    isWorkshopMode,
+    roleForcedType
   });
   const hasPrefilledContext = Boolean(
-    initialContext?.projectId || initialContext?.maintenanceRequestId || initialContext?.breakdownId
+    initialContext?.projectId ||
+      initialContext?.maintenanceRequestId ||
+      initialContext?.breakdownId ||
+      initialContext?.shortageRequestId
   );
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [shortageCategory, setShortageCategory] = useState<{
+    requestId: string;
+    inventoryLabel: string;
+    suggestedName?: string;
+  } | null>(null);
   const [statusFilter, setStatusFilter] = useState<RequisitionStatus | "all">("all");
   const [rows, setRows] = useState<RequisitionRow[]>([]);
   const [setupCategories, setSetupCategories] = useState<RequisitionCategoryOption[]>([]);
@@ -110,7 +125,8 @@ export function RequisitionWorkflowCard({
   const historyTypeFilter = deriveHistoryTypeFilter({
     hasMaintenanceEntryContext,
     isProjectMode,
-    isWorkshopMode
+    isWorkshopMode,
+    roleForcedType
   });
   const lockedRequestTypeCard = useMemo(
     () =>
@@ -358,6 +374,95 @@ export function RequisitionWorkflowCard({
   useEffect(() => {
     void loadRequisitionSetup();
   }, [loadRequisitionSetup]);
+
+  useEffect(() => {
+    const shortageRequestId = initialContext?.shortageRequestId?.trim();
+    if (!shortageRequestId || setupLoading) {
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const query = new URLSearchParams({ requestId: shortageRequestId, status: "ALL" });
+        const response = await fetch(`/api/inventory/usage-requests?${query.toString()}`, {
+          cache: "no-store"
+        });
+        const payload = (await response.json().catch(() => null)) as
+          | {
+              data?: Array<{
+                id: string;
+                status: string;
+                quantity: number;
+                reason: string;
+                replenishmentRequisitionId?: string | null;
+                replenishmentStatus?: RequisitionStatus | null;
+                locationId?: string | null;
+                item?: {
+                  name?: string;
+                  category?: string;
+                  quantityInStock?: number;
+                  unitCost?: number;
+                  locationId?: string | null;
+                } | null;
+              }>;
+              message?: string;
+            }
+          | null;
+        if (!response.ok) {
+          throw new Error(payload?.message || "Failed to load the shortage request.");
+        }
+        const shortage = payload?.data?.[0];
+        if (!shortage || shortage.status !== "WAITING_FOR_STOCK") {
+          throw new Error("This shortage is no longer waiting for workshop replenishment.");
+        }
+        if (!canCreateShortageReplenishment(shortage)) {
+          throw new Error("This shortage already has a linked replenishment requisition.");
+        }
+        const quantityInStock = Number(shortage.item?.quantityInStock || 0);
+        const replenishQuantity = Math.max(0, Number(shortage.quantity || 0) - quantityInStock);
+        const { inventoryLabel, category } = resolveShortagePurchaseCategory(
+          shortage.item?.category,
+          setupCategories
+        );
+        if (cancelled) {
+          return;
+        }
+        setShortageCategory({ requestId: shortage.id, inventoryLabel, suggestedName: category?.name });
+        setForm((current) => ({
+          ...current,
+          sourceUsageRequestId: shortage.id,
+          type: "INVENTORY_STOCK_UP",
+          inventoryReason: "LOW_STOCK",
+          stockLocationId: shortage.locationId || shortage.item?.locationId || current.stockLocationId,
+          categoryId: category?.id || "",
+          category: category?.name || "",
+          subcategoryId: "",
+          subcategory: "",
+          shortReason: `Replenish stock for usage request ${shortage.id}: ${shortage.reason}`,
+          itemName: shortage.item?.name || current.itemName,
+          quantity: replenishQuantity > 0 ? String(replenishQuantity) : current.quantity,
+          estimatedUnitCost: String(Number(shortage.item?.unitCost || 0))
+        }));
+        setWizardStep(2);
+        setNotice(shortage.replenishmentStatus === "REJECTED"
+          ? "Replacement request loaded. Review the stock location, category, and quantity before submitting."
+          : "Workshop shortage loaded. Review the stock location, category, and quantity before submitting.");
+      } catch (shortageError) {
+        if (!cancelled) {
+          setError(
+            shortageError instanceof Error
+              ? shortageError.message
+              : "Failed to load the shortage request."
+          );
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialContext?.shortageRequestId, setupCategories, setupLoading]);
 
   useEffect(() => {
     let cancelled = false;
@@ -741,7 +846,11 @@ export function RequisitionWorkflowCard({
         }
 
         setNotice("Purchase request submitted.");
-        setForm(createInitialFormState(initialContext));
+        setForm(
+          initialContext?.shortageRequestId
+            ? createInitialFormState()
+            : createInitialFormState(initialContext)
+        );
         setWizardStep(minimumWizardStep);
         await loadRequisitions();
         if (onWorkflowChanged) {
@@ -938,6 +1047,7 @@ export function RequisitionWorkflowCard({
       estimatedTotal={estimatedTotal}
       setupLoading={setupLoading}
       categoryOptions={categoryOptions}
+      shortageCategory={shortageCategory?.requestId === form.sourceUsageRequestId ? shortageCategory : null}
       unitOptions={unitOptions}
       hasStartedRequest={hasStartedRequest}
       loading={loading}

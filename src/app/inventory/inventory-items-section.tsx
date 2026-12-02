@@ -13,11 +13,13 @@ import {
   UsageRequestStatusBadge
 } from "@/components/inventory/inventory-page-shared";
 import { Card } from "@/components/ui/card";
+import { InventoryValueStatisticsCard } from "@/components/ui/statistics-card-5";
 import { DataTable } from "@/components/ui/table";
 import { formatInventoryCategory, inventoryCategoryOptions } from "@/lib/inventory";
 import { cn, formatCurrency, formatNumber } from "@/lib/utils";
 
 import type {
+  InventoryOverviewResponse,
   InventoryItemRow,
   InventoryLocation,
   InventorySupplier,
@@ -27,6 +29,7 @@ import type {
 
 export function InventoryItemsSection({
   showItems,
+  canViewInventoryValue,
   focusedSectionId,
   isSingleProjectScope,
   createFromDeepLinkBlocked,
@@ -47,6 +50,7 @@ export function InventoryItemsSection({
   locations,
   loading,
   items,
+  overview,
   focusedRowId,
   openItemDetail,
   projectUsageSummary,
@@ -62,6 +66,7 @@ export function InventoryItemsSection({
   openMovementDetail
 }: {
   showItems: boolean;
+  canViewInventoryValue: boolean;
   focusedSectionId: string | null;
   isSingleProjectScope: boolean;
   createFromDeepLinkBlocked: boolean;
@@ -82,6 +87,7 @@ export function InventoryItemsSection({
   locations: InventoryLocation[];
   loading: boolean;
   items: InventoryItemRow[];
+  overview: InventoryOverviewResponse;
   focusedRowId: string | null;
   openItemDetail: (itemId: string) => void;
   projectUsageSummary: {
@@ -91,9 +97,9 @@ export function InventoryItemsSection({
     usedQuantity: number;
     usedValue: number;
   } | null;
-  usageRequestStatusFilter: "ALL" | "SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED";
+  usageRequestStatusFilter: "ALL" | "SUBMITTED" | "PENDING" | "WAITING_FOR_STOCK" | "READY_TO_ISSUE" | "APPROVED" | "REJECTED";
   setUsageRequestStatusFilter: Dispatch<
-    SetStateAction<"ALL" | "SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED">
+    SetStateAction<"ALL" | "SUBMITTED" | "PENDING" | "WAITING_FOR_STOCK" | "READY_TO_ISSUE" | "APPROVED" | "REJECTED">
   >;
   usageRequestsLoading: boolean;
   myUsageRequests: InventoryUsageRequestRow[];
@@ -120,6 +126,19 @@ export function InventoryItemsSection({
   const visibleItems = items.slice(0, 50);
   const visibleUsageRequests = myUsageRequests.slice(0, 20);
   const visibleUsageBatchRequests = myUsageBatchRequests.slice(0, 20);
+  const inventoryValueSegments =
+    overview.analytics.inventoryValueByCategory.length > 0
+      ? overview.analytics.inventoryValueByCategory
+      : overview.analytics.highestCostCategories.map((entry) => ({
+          category: entry.category,
+          label: formatInventoryCategory(entry.category),
+          value: entry.cost,
+          percent: entry.percentOfTotal
+        }));
+  const lowStockRows = overview.lowStockItems.map((item) => ({
+    ...item,
+    severity: item.quantityInStock <= Math.max(1, item.minimumStockLevel * 0.5) ? ("CRITICAL" as const) : ("LOW" as const)
+  }));
 
   return (
     <section
@@ -130,11 +149,6 @@ export function InventoryItemsSection({
     >
       <Card className="min-w-0">
         <div className="space-y-4">
-          {isSingleProjectScope ? (
-            <div className="rounded-xl border border-brand-200 bg-brand-50/70 px-4 py-3 text-sm text-brand-900">
-              Showing project-approved items for this locked project. Stock on hand remains global warehouse stock.
-            </div>
-          ) : null}
           {createFromDeepLinkBlocked ? (
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
               Switch to All projects mode to create a new catalog item.
@@ -235,7 +249,12 @@ export function InventoryItemsSection({
             </p>
           ) : (
             <div className="space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Item List</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Item List</p>
+                <p className="text-xs text-slate-500">
+                  Showing {formatNumber(visibleItems.length)} of {formatNumber(items.length)} filtered item(s)
+                </p>
+              </div>
               <DataTable
                 className="border-slate-200/70"
                 columns={
@@ -340,7 +359,7 @@ export function InventoryItemsSection({
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1">
-                    {(["ALL", "SUBMITTED", "PENDING", "APPROVED", "REJECTED"] as const).map((statusOption) => (
+                    {(["ALL", "SUBMITTED", "PENDING", "WAITING_FOR_STOCK", "READY_TO_ISSUE", "APPROVED", "REJECTED"] as const).map((statusOption) => (
                       <button
                         key={`usage-status-${statusOption}`}
                         type="button"
@@ -354,7 +373,11 @@ export function InventoryItemsSection({
                       >
                         {statusOption === "ALL"
                           ? "All"
-                          : statusOption.charAt(0) + statusOption.slice(1).toLowerCase()}
+                          : statusOption === "WAITING_FOR_STOCK"
+                            ? "Waiting for stock"
+                            : statusOption === "READY_TO_ISSUE"
+                              ? "Ready to issue"
+                              : statusOption.charAt(0) + statusOption.slice(1).toLowerCase()}
                       </button>
                     ))}
                   </div>
@@ -497,6 +520,20 @@ export function InventoryItemsSection({
           )}
         </div>
       </Card>
+      {canViewInventoryValue && !isSingleProjectScope && (
+        <details id="inventory-value-card-section" className="mt-3 rounded-xl border border-slate-200 bg-white p-4">
+          <summary className="cursor-pointer font-semibold text-ink-900">Warehouse valuation</summary>
+          <div className="mt-3">
+            <InventoryValueStatisticsCard
+              totalValue={overview.overview.totalInventoryValue}
+              subtitle={`Quantity on hand × unit cost across ${formatNumber(overview.overview.totalItems)} catalog items. ${formatNumber(overview.overview.unassignedLocationItemCount)} item(s) without a location contribute ${formatCurrency(overview.overview.unassignedLocationValue)}.`}
+              segments={inventoryValueSegments}
+              lowStockRows={lowStockRows}
+              outOfStockRows={overview.outOfStockItems}
+            />
+          </div>
+        </details>
+      )}
     </section>
   );
 }

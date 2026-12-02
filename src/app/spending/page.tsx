@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 
 import { AccessGate } from "@/components/layout/access-gate";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
@@ -63,8 +64,12 @@ export default function SpendingPage() {
   const scopeProjectId = filters.projectId !== "all" ? filters.projectId : "";
   const isSingleProjectScope = scopeProjectId.length > 0;
   const canViewFinance = Boolean(role && canAccess(role, "finance:view"));
+  const canEditFinance = Boolean(role && canAccess(role, "finance:edit"));
   const canViewDrilling = Boolean(role && canAccess(role, "drilling:view"));
-  const canCreateDrillingReport = Boolean(role && canAccess(role, "drilling:submit"));
+  const canSubmitDrillingReport = Boolean(role && canAccess(role, "drilling:submit"));
+  const [drillingProject, setDrillingProject] = useState<{ id: string; status: string } | null>(null);
+  const canCreateDrillingReport =
+    canSubmitDrillingReport && drillingProject?.id === scopeProjectId && drillingProject.status === "ACTIVE";
 
   const [workspaceView, setWorkspaceView] = useState<SpendingWorkspaceView>("overview");
   const [activeView, setActiveView] = useState<"expenses" | "revenue">("expenses");
@@ -103,6 +108,27 @@ export default function SpendingPage() {
   const [drillingEntryNotice, setDrillingEntryNotice] = useState<string | null>(null);
   const [requestedWorkspaceView, setRequestedWorkspaceView] =
     useState<SpendingWorkspaceView | null>(null);
+
+  useEffect(() => {
+    if (!scopeProjectId || !canSubmitDrillingReport || workspaceView !== "drilling-reports") return;
+    const controller = new AbortController();
+
+    async function loadDrillingProject() {
+      try {
+        const response = await fetch("/api/projects", { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error("Project lookup failed");
+        const { data } = (await response.json()) as { data: Array<{ id: string; status: string }> };
+        if (!controller.signal.aborted) {
+          setDrillingProject(data.find((project) => project.id === scopeProjectId) ?? null);
+        }
+      } catch {
+        if (!controller.signal.aborted) setDrillingProject(null);
+      }
+    }
+
+    void loadDrillingProject();
+    return () => controller.abort();
+  }, [canSubmitDrillingReport, scopeProjectId, workspaceView]);
 
   useEffect(() => {
     if (workspaceQuery !== "project" || !projectIdQuery || projectIdQuery === "all") {
@@ -734,29 +760,20 @@ export default function SpendingPage() {
     router.push(query ? `/spending/profit?${query}` : "/spending/profit");
   }, [canViewFinance, filters.from, filters.to, isSingleProjectScope, router, scopeProjectId]);
 
-  const openSpendingDrillingReports = useCallback(() => {
-    if (!isSingleProjectScope) {
-      return;
-    }
-    const params = new URLSearchParams();
-    params.set("projectId", scopeProjectId);
-    if (filters.from) params.set("from", filters.from);
-    if (filters.to) params.set("to", filters.to);
-    const query = params.toString();
-    router.push(query ? `/spending/drilling-reports?${query}` : "/spending/drilling-reports");
-  }, [filters.from, filters.to, isSingleProjectScope, router, scopeProjectId]);
-
   const spendingDrillingReportsHref = useMemo(() => {
     if (!isSingleProjectScope) {
       return "/spending/drilling-reports";
     }
-    const params = new URLSearchParams();
-    params.set("projectId", scopeProjectId);
+    const params = new URLSearchParams({ workspace: "project", projectId: scopeProjectId });
     if (filters.from) params.set("from", filters.from);
     if (filters.to) params.set("to", filters.to);
     const query = params.toString();
     return query ? `/spending/drilling-reports?${query}` : "/spending/drilling-reports";
   }, [filters.from, filters.to, isSingleProjectScope, scopeProjectId]);
+
+  const openSpendingDrillingReports = useCallback(() => {
+    if (isSingleProjectScope) router.push(spendingDrillingReportsHref);
+  }, [isSingleProjectScope, router, spendingDrillingReportsHref]);
 
   const openDrillingEntryModal = useCallback(() => {
     if (!isSingleProjectScope || !canCreateDrillingReport) {
@@ -767,7 +784,7 @@ export default function SpendingPage() {
   }, [canCreateDrillingReport, isSingleProjectScope]);
 
   const handleDrillingEntrySaved = useCallback(() => {
-    setDrillingEntryNotice("Report saved.");
+    setDrillingEntryNotice("Report submitted for approval.");
     void loadBaseDrillingSummary(true);
     if (selectedPeriodRange) {
       void loadFocusedDrillingSummary(selectedPeriodRange, true);
@@ -884,8 +901,9 @@ export default function SpendingPage() {
         {!isSingleProjectScope ? (
           <Card title="Select one project to continue">
             <p className="text-sm text-ink-700">
-              Project Operations is project-first. Choose one project in the top bar to continue.
+              Open a project to view operations or record drilling.
             </p>
+            <Link href="/projects" className="gf-btn-primary mt-3 min-h-11">Open Projects</Link>
           </Card>
         ) : (
           <section className="gf-section space-y-4">
@@ -936,6 +954,19 @@ export default function SpendingPage() {
                 >
                   Drilling reports
                 </button>
+                {canSubmitDrillingReport && (
+                  <a href="/offline-drilling.html" className="gf-btn-secondary min-h-11">
+                    Shift log / offline drilling
+                  </a>
+                )}
+                {canEditFinance && (
+                  <Link
+                    href={`/projects/${encodeURIComponent(scopeProjectId)}#operating-costs`}
+                    className="gf-btn-secondary min-h-11 sm:ml-auto"
+                  >
+                    Operating Costs
+                  </Link>
+                )}
               </div>
             </Card>
 

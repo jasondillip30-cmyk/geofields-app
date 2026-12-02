@@ -191,13 +191,15 @@ function ProjectSetupPageContent() {
     }
   }, [addModeBillingTemplates, billingLineCode, editingBillingCode]);
 
+  const hasActiveBillingLine = billingRateItems.some((line) => line.isActive);
   const stepIssues = useMemo(
     () =>
       validateProjectSetupStep({
         form,
-        step: currentStep
+        step: currentStep,
+        hasActiveBillingLine
       }),
-    [currentStep, form]
+    [currentStep, form, hasActiveBillingLine]
   );
 
   const reviewSummary = useMemo(() => {
@@ -211,7 +213,8 @@ function ProjectSetupPageContent() {
     return {
       clientName: resolvedClientName,
       location: resolvedLocation || "-",
-      status: deriveStatusFromDates(form.startDate, form.endDate),
+      status: form.id ? form.operationalStatus : deriveStatusFromDates(form.startDate, form.endDate),
+      scheduleStatus: deriveStatusFromDates(form.startDate, form.endDate),
       primaryRig,
       secondaryRig,
       team: selectedTeam
@@ -227,6 +230,8 @@ function ProjectSetupPageContent() {
     form.secondaryRigId,
     form.startDate,
     form.endDate,
+    form.id,
+    form.operationalStatus,
     form.teamMemberIds,
     rigs
   ]);
@@ -258,6 +263,7 @@ function ProjectSetupPageContent() {
         locationNew: locationExists ? "" : project.location,
         startDate: project.startDate.slice(0, 10),
         endDate: project.endDate ? project.endDate.slice(0, 10) : "",
+        operationalStatus: project.status as ProjectFormState["operationalStatus"],
         contractType: normalizeContractType(project.contractType),
         contractRatePerM: String(project.contractRatePerM),
         contractDayRate: String(project.contractDayRate || 0),
@@ -475,7 +481,7 @@ function ProjectSetupPageContent() {
       return;
     }
 
-    const finalStepIssues = validateProjectSetupStep({ form, step: 6 });
+    const finalStepIssues = validateProjectSetupStep({ form, step: 6, hasActiveBillingLine });
     if (finalStepIssues.length > 0) {
       setCurrentStep(6);
       setFormError(finalStepIssues[0]);
@@ -485,7 +491,6 @@ function ProjectSetupPageContent() {
     setSaving(true);
     try {
       const location = form.locationMode === "NEW" ? form.locationNew.trim() : form.locationExisting.trim();
-      const statusToSave = deriveStatusFromDates(form.startDate, form.endDate);
       const selectedTeam = employees.filter((employee) => form.teamMemberIds.includes(employee.id));
 
       const payload = {
@@ -496,7 +501,6 @@ function ProjectSetupPageContent() {
         photoUrl: form.photoUrl.trim() || null,
         startDate: form.startDate,
         endDate: form.endDate || null,
-        status: statusToSave,
         contractType: form.contractType,
         contractRatePerM: Number(form.contractRatePerM),
         contractDayRate: Number(form.contractDayRate),
@@ -717,7 +721,7 @@ function ProjectSetupPageContent() {
                     <button
                       type="button"
                       onClick={() => void saveProject()}
-                      disabled={saving}
+                      disabled={saving || stepIssues.length > 0}
                       className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
                     >
                       {saving ? "Saving..." : form.id ? "Update Project" : "Create Project"}

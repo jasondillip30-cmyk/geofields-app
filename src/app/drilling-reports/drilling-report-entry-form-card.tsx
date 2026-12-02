@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { drillingWorkDate } from "@/lib/drilling-shifts";
 import type React from "react";
 
 import type {
@@ -116,27 +117,46 @@ export function DrillingReportEntryFormCard({
 
   return (
     <Card
-      title="New drilling report"
-      subtitle="Record today's drilling activity for the locked project."
+      title={formMode === "edit" ? "Correct drilling report" : "New drilling report"}
+      subtitle={formMode === "edit" ? "Update the report and resubmit it for approval." : "Record drilling activity for the selected shift."}
       action={
         <Link href={spendingReportsHref} className="gf-btn-subtle">
           View reports in Project Operations
         </Link>
       }
     >
-      <form onSubmit={saveReport} className="px-1 py-1">
+      <form onSubmit={saveReport} className="px-1 py-1 [&_input:not([type=checkbox])]:min-h-11 [&_input]:text-base [&_select]:min-h-11 [&_select]:text-base [&_textarea]:text-base sm:[&_input]:text-sm sm:[&_select]:text-sm sm:[&_textarea]:text-sm">
         <div className="mb-4 gf-guided-strip">
           <p className="gf-guided-strip-title">Keep it simple</p>
           <div className="gf-guided-step-list">
             <p className="gf-guided-step">Use meters drilled today as the main depth input.</p>
             <p className="gf-guided-step">Fill daily operational fields and configured extras only.</p>
-            <p className="gf-guided-step">Save report to record activity and linked consumable usage.</p>
+            <p className="gf-guided-step">Submit for review. Revenue and listed consumables post after approval.</p>
           </div>
         </div>
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-          <ReadOnlyField
-            label="Report date"
-            value={formMode === "create" ? `${form.date} (today)` : form.date}
+          {formMode === "create" ? (
+            <label className="text-sm text-ink-700">
+              <span className="mb-1 block">Shift start date</span>
+              <input
+                type="date"
+                max={drillingWorkDate()}
+                required
+                value={form.date}
+                onChange={(event) => setForm((current) => ({ ...current, date: event.target.value }))}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none ring-brand-300 focus:ring"
+              />
+              <span className="mt-1 block text-xs text-ink-600">For night shifts, use the date the shift began.</span>
+            </label>
+          ) : <ReadOnlyField label="Shift start date" value={form.date} />}
+          <SelectField
+            label="Shift"
+            value={form.shift}
+            onChange={(value) => setForm((current) => ({
+              ...current, shift: value === "DAY" || value === "NIGHT" ? value : ""
+            }))}
+            options={[{ value: "DAY", label: "Day" }, { value: "NIGHT", label: "Night" }]}
+            required
           />
 
           {isSingleProjectScope ? (
@@ -252,10 +272,15 @@ export function DrillingReportEntryFormCard({
                       holeNumber: value
                     }))
                   }
-                  options={formProjectHoleProgress.map((hole) => ({
-                    value: hole.holeNumber,
-                    label: `${hole.holeNumber} (current depth ${formatNumber(hole.currentDepth)}m)`
-                  }))}
+                  options={[
+                    ...(formMode === "edit" && form.selectedHoleNumber && !selectedHoleProgress
+                      ? [{ value: form.selectedHoleNumber, label: form.selectedHoleNumber }]
+                      : []),
+                    ...formProjectHoleProgress.map((hole) => ({
+                      value: hole.holeNumber,
+                      label: `${hole.holeNumber} (current depth ${formatNumber(hole.currentDepth)}m)`
+                    }))
+                  ]}
                   required
                 />
                 <ReadOnlyField
@@ -283,6 +308,7 @@ export function DrillingReportEntryFormCard({
               <InputField
                 label="Meters drilled today"
                 type="number"
+                decimal
                 value={form.metersDrilledToday}
                 onChange={(value) => setForm((current) => ({ ...current, metersDrilledToday: value }))}
               />
@@ -294,6 +320,7 @@ export function DrillingReportEntryFormCard({
               <InputField
                 label="Work hours"
                 type="number"
+                decimal
                 value={form.workHours}
                 onChange={(value) => setForm((current) => ({ ...current, workHours: value }))}
               />
@@ -301,6 +328,7 @@ export function DrillingReportEntryFormCard({
               <InputField
                 label="Delay hours"
                 type="number"
+                decimal
                 value={form.delayHours}
                 onChange={(value) => setForm((current) => ({ ...current, delayHours: value }))}
               />
@@ -333,6 +361,7 @@ export function DrillingReportEntryFormCard({
               <InputField
                 label="Standby hours"
                 type="number"
+                decimal
                 value={form.standbyHours}
                 onChange={(value) => setForm((current) => ({ ...current, standbyHours: value }))}
               />
@@ -622,7 +651,7 @@ export function DrillingReportEntryFormCard({
         </div>
 
         {formError && (
-          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          <div role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
             {formError}
           </div>
         )}
@@ -631,9 +660,9 @@ export function DrillingReportEntryFormCard({
           <button
             type="submit"
             disabled={formSaving}
-            className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="min-h-11 w-full rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
           >
-            {formSaving ? "Saving..." : "Save report"}
+            {formSaving ? "Submitting..." : "Submit for approval"}
           </button>
         </div>
       </form>

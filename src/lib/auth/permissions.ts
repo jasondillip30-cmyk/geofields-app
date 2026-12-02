@@ -14,13 +14,18 @@ export type Permission =
   | "finance:view"
   | "finance:edit"
   | "expenses:manual"
+  | "requisitions:view"
   | "maintenance:view"
   | "maintenance:submit"
   | "maintenance:approve"
+  | "workshop-updates:view"
+  | "workshop-updates:post"
+  | "safety:report"
   | "mechanics:view"
   | "rigs:view"
   | "rigs:manage"
   | "inventory:view"
+  | "inventory:approve"
   | "inventory:manage"
   | "employees:view"
   | "employees:manage";
@@ -40,9 +45,11 @@ const permissionMap: Record<UserRole, Permission[]> = {
     "finance:view",
     "finance:edit",
     "expenses:manual",
+    "requisitions:view",
     "maintenance:view",
     "maintenance:submit",
     "maintenance:approve",
+    "workshop-updates:view",
     "mechanics:view",
     "rigs:view",
     "rigs:manage",
@@ -64,8 +71,10 @@ const permissionMap: Record<UserRole, Permission[]> = {
     "finance:view",
     "finance:edit",
     "expenses:manual",
+    "requisitions:view",
     "maintenance:view",
     "maintenance:approve",
+    "workshop-updates:view",
     "mechanics:view",
     "rigs:view",
     "rigs:manage",
@@ -87,17 +96,37 @@ const permissionMap: Record<UserRole, Permission[]> = {
     "breakdowns:view",
     "finance:view",
     "expenses:manual",
+    "requisitions:view",
     "maintenance:view",
     "mechanics:view",
     "rigs:view",
     "inventory:view",
+    "inventory:approve",
+    "workshop-updates:view",
     "employees:view",
   ],
-  MECHANIC: ["maintenance:view", "maintenance:submit", "rigs:view", "mechanics:view", "inventory:view"],
-  FIELD: ["drilling:submit", "drilling:view", "projects:view", "rigs:view", "breakdowns:view", "breakdowns:submit"]
+  MECHANIC: [
+    "workshop-updates:view",
+    "workshop-updates:post",
+    "maintenance:view",
+    "maintenance:submit",
+    "rigs:view",
+    "mechanics:view",
+    "inventory:view",
+    "requisitions:view"
+  ],
+  FIELD: [
+    "drilling:submit",
+    "drilling:view",
+    "projects:view",
+    "rigs:view",
+    "breakdowns:view",
+    "breakdowns:submit"
+  ]
 };
 
 export function canAccess(role: UserRole, permission: Permission) {
+  if (permission === "safety:report") return Object.hasOwn(permissionMap, role);
   return permissionMap[role].includes(permission);
 }
 

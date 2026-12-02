@@ -58,6 +58,8 @@ export interface InventoryLocation {
 
 export interface InventoryMovementRow {
   id: string;
+  reversalOfId?: string | null;
+  reversal?: { id: string } | null;
   itemId: string;
   movementType: "IN" | "OUT" | "ADJUSTMENT" | "TRANSFER";
   quantity: number;
@@ -170,6 +172,10 @@ export interface InventoryOverviewResponse {
     totalItems: number;
     totalUnitsInStock: number;
     totalInventoryValue: number;
+    valuationBasis: "quantity-on-hand-times-unit-cost";
+    locatedInventoryValue: number;
+    unassignedLocationValue: number;
+    unassignedLocationItemCount: number;
     lowStockCount: number;
     outOfStockCount: number;
     recentlyUsedItems: Array<{ id: string; name: string; date: string; quantity: number }>;
@@ -181,6 +187,12 @@ export interface InventoryOverviewResponse {
     topUsedItems: Array<{ id: string; name: string; quantity: number; totalCost: number }>;
     leastUsedItems: Array<{ id: string; name: string; quantity: number; totalCost: number }>;
     deadStockItems: Array<{ id: string; name: string; sku: string; inventoryValue: number; quantityInStock: number; lastUsedAt: string | null }>;
+    inventoryValueByCategory: Array<{
+      category: string;
+      label: string;
+      value: number;
+      percent: number;
+    }>;
     highestCostCategories: Array<{ category: string; cost: number; percentOfTotal: number }>;
     monthlyConsumption: Array<{ month: string; quantity: number; cost: number }>;
     movementTrend: Array<{ date: string; inQty: number; outQty: number; adjustmentQty: number; transferQty: number }>;
@@ -354,7 +366,14 @@ export interface InventoryUsageRequestRow {
   reasonType?: "MAINTENANCE" | "BREAKDOWN" | "DRILLING_REPORT" | "OTHER";
   drillReportId?: string | null;
   breakdownReportId?: string | null;
-  status: "SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED";
+  status:
+    | "SUBMITTED"
+    | "PENDING"
+    | "WAITING_FOR_STOCK"
+    | "READY_TO_ISSUE"
+    | "APPROVED"
+    | "REJECTED";
+  replenishmentRequisitionId: string | null;
   decisionNote: string | null;
   requestedForDate: string | null;
   createdAt: string;
@@ -461,6 +480,10 @@ export const defaultOverview: InventoryOverviewResponse = {
     totalItems: 0,
     totalUnitsInStock: 0,
     totalInventoryValue: 0,
+    valuationBasis: "quantity-on-hand-times-unit-cost",
+    locatedInventoryValue: 0,
+    unassignedLocationValue: 0,
+    unassignedLocationItemCount: 0,
     lowStockCount: 0,
     outOfStockCount: 0,
     recentlyUsedItems: [],
@@ -472,6 +495,7 @@ export const defaultOverview: InventoryOverviewResponse = {
     topUsedItems: [],
     leastUsedItems: [],
     deadStockItems: [],
+    inventoryValueByCategory: [],
     highestCostCategories: [],
     monthlyConsumption: [],
     movementTrend: [],
@@ -505,7 +529,7 @@ export const defaultIssues: InventoryIssuesResponse = {
   issues: []
 };
 
-export type InventorySection = "overview" | "items" | "stock-movements" | "issues" | "suppliers" | "locations";
+export type InventorySection = "items" | "stock-movements" | "issues" | "suppliers" | "locations";
 export type IssueTriageFilter = "ALL" | "HIGH_PRIORITY" | "NEEDS_LINKING" | "COST_NOT_RECOGNIZED" | "LOW_PRIORITY";
 
 export function resolveInventorySection(pathname: string | null, sectionQuery: string | null): InventorySection {
@@ -515,7 +539,10 @@ export function resolveInventorySection(pathname: string | null, sectionQuery: s
   if (pathname === "/inventory/suppliers") return "suppliers";
   if (pathname === "/inventory/locations") return "locations";
 
-  const requestedSection = (sectionQuery || "overview").toLowerCase();
+  const requestedSection = (sectionQuery || "items").toLowerCase();
+  if (requestedSection === "overview") {
+    return "items";
+  }
   if (
     requestedSection === "items" ||
     requestedSection === "stock-movements" ||
@@ -525,5 +552,5 @@ export function resolveInventorySection(pathname: string | null, sectionQuery: s
   ) {
     return requestedSection;
   }
-  return "overview";
+  return "items";
 }

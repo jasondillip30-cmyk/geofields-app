@@ -9,13 +9,17 @@ import type {
   ProjectStatusOption
 } from "./project-setup-types";
 import { BILLABLE_ITEM_TEMPLATES } from "./project-setup-types";
+import { resolveScheduledProjectStatus } from "@/lib/project-status-policy";
+import { NEW_PROJECT_BILLING_REQUIRED } from "@/lib/project-billing-rate-card";
 
 export function validateProjectSetupStep({
   form,
-  step
+  step,
+  hasActiveBillingLine
 }: {
   form: ProjectFormState;
   step: ProjectSetupStep;
+  hasActiveBillingLine: boolean;
 }) {
   const issues: string[] = [];
   const locationValue = form.locationMode === "NEW" ? form.locationNew.trim() : form.locationExisting.trim();
@@ -42,6 +46,9 @@ export function validateProjectSetupStep({
   }
 
   if (step >= 3) {
+    if (!form.id && !hasActiveBillingLine) {
+      issues.push(NEW_PROJECT_BILLING_REQUIRED);
+    }
     if (form.budgetAmount && (!Number.isFinite(Number(form.budgetAmount)) || Number(form.budgetAmount) <= 0)) {
       issues.push("Budget must be a positive number.");
     }
@@ -95,21 +102,7 @@ export function deriveStatusFromDates(startDate: string, endDate: string): Proje
   if (!startDate) {
     return "PLANNED";
   }
-  const today = new Date();
-  const start = new Date(startDate);
-  if (Number.isNaN(start.getTime())) {
-    return "PLANNED";
-  }
-  if (endDate) {
-    const end = new Date(endDate);
-    if (!Number.isNaN(end.getTime()) && end < today) {
-      return "COMPLETED";
-    }
-  }
-  if (start > today) {
-    return "PLANNED";
-  }
-  return "ACTIVE";
+  return resolveScheduledProjectStatus(new Date(startDate), endDate ? new Date(endDate) : null);
 }
 
 export function normalizeSetupProfile(value: Partial<ProjectSetupProfile> | null | undefined): ProjectSetupProfile {

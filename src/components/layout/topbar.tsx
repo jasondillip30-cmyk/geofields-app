@@ -1,11 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { CalendarDays, PanelLeft, PanelLeftClose, X } from "lucide-react";
 
 import { roleLabels } from "@/lib/auth/roles";
+import { canUseLaunchGlobe } from "@/lib/auth/workspace-launch-access";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
+import { formatScopeDate } from "@/components/layout/filter-scope-banner";
 import { useRole } from "@/components/layout/role-provider";
 import { cn } from "@/lib/utils";
 import { WORKSPACE_MODE_LABELS } from "@/lib/workspace-mode";
@@ -150,6 +153,14 @@ const PAGE_META: Array<{ test: (pathname: string) => boolean; meta: PageMeta }> 
     }
   },
   {
+    test: (pathname) => pathname.startsWith("/workshop-updates"),
+    meta: { title: "Workshop Updates" }
+  },
+  {
+    test: (pathname) => pathname.startsWith("/safety-incidents"),
+    meta: { title: "Safety Incidents" }
+  },
+  {
     test: (pathname) => pathname.startsWith("/breakdowns"),
     meta: {
       title: "Breakdowns"
@@ -160,6 +171,10 @@ const PAGE_META: Array<{ test: (pathname: string) => boolean; meta: PageMeta }> 
     meta: {
       title: "Approvals"
     }
+  },
+  {
+    test: (pathname) => pathname === "/reports",
+    meta: { title: "Reports" }
   },
   {
     test: (pathname) => pathname.startsWith("/activity-log"),
@@ -191,49 +206,27 @@ function resolveProjectStatusChip(status: string | null) {
     return {
       label: "Active",
       toneClass: "text-emerald-800",
-      borderClass: "border-emerald-200",
-      surfaceClass: "bg-emerald-50",
-      dotClass: "bg-emerald-500",
-      dotGlowClass: "bg-emerald-400/70"
+      dotClass: "bg-emerald-500"
     };
   }
   if (normalized === "ON_HOLD") {
     return {
       label: "On hold",
       toneClass: "text-red-800",
-      borderClass: "border-red-200",
-      surfaceClass: "bg-red-50",
-      dotClass: "bg-red-500",
-      dotGlowClass: "bg-red-400/70"
+      dotClass: "bg-red-500"
     };
   }
   if (normalized === "COMPLETED") {
     return {
       label: "Completed",
       toneClass: "text-amber-800",
-      borderClass: "border-amber-200",
-      surfaceClass: "bg-amber-50",
-      dotClass: "bg-amber-500",
-      dotGlowClass: "bg-amber-400/70"
-    };
-  }
-  if (normalized === "PLANNED") {
-    return {
-      label: "Planned",
-      toneClass: "text-slate-800",
-      borderClass: "border-slate-300",
-      surfaceClass: "bg-slate-100",
-      dotClass: "bg-slate-500",
-      dotGlowClass: "bg-slate-400/70"
+      dotClass: "bg-amber-500"
     };
   }
   return {
     label: "Planned",
     toneClass: "text-slate-800",
-    borderClass: "border-slate-300",
-    surfaceClass: "bg-slate-100",
-    dotClass: "bg-slate-500",
-    dotGlowClass: "bg-slate-400/70"
+    dotClass: "bg-slate-500"
   };
 }
 
@@ -258,13 +251,15 @@ function isWorkspaceScrollAtTop() {
 
 export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }: TopbarProps) {
   const pathname = usePathname();
-  const { user, logout } = useRole();
+  const { user, role, logout } = useRole();
   const { filters, setFilters } = useAnalyticsFilters();
   const [projects, setProjects] = useState<ProjectScopeOption[]>([]);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [desktopDateFiltersOpen, setDesktopDateFiltersOpen] = useState(false);
   const topbarRef = useRef<HTMLElement | null>(null);
   const desktopDateFiltersRef = useRef<HTMLDivElement | null>(null);
+  const mobileDateButtonRef = useRef<HTMLButtonElement | null>(null);
+  const mobileDateCloseRef = useRef<HTMLButtonElement | null>(null);
   const lastGlobeScrollTriggerAt = useRef(0);
   const topbarWheelIntentAccumulator = useRef(0);
   const topbarWheelIntentResetTimeout = useRef<number | null>(null);
@@ -328,15 +323,20 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
       return;
     }
 
-    if (!mobileFiltersOpen) {
-      document.body.style.overflow = "";
-      return;
-    }
+    if (!mobileFiltersOpen) return;
 
     const previousOverflow = document.body.style.overflow;
+    const dateButton = mobileDateButtonRef.current;
     document.body.style.overflow = "hidden";
+    mobileDateCloseRef.current?.focus();
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileFiltersOpen(false);
+    };
+    document.addEventListener("keydown", handleEscape);
     return () => {
+      document.removeEventListener("keydown", handleEscape);
       document.body.style.overflow = previousOverflow;
+      dateButton?.focus();
     };
   }, [mobileFiltersOpen]);
 
@@ -370,7 +370,7 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
     if (filters.projectId === "all") {
       return "All projects";
     }
-    return projects.find((project) => project.id === filters.projectId)?.name || filters.projectId;
+    return projects.find((project) => project.id === filters.projectId)?.name || "Selected project";
   }, [filters.projectId, projects]);
   const selectedProjectStatus = useMemo(() => {
     if (filters.workspaceMode !== "project" || filters.projectId === "all") {
@@ -384,21 +384,23 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
   );
   const workspaceModeLabel = WORKSPACE_MODE_LABELS[filters.workspaceMode];
   const dateRangeSummary = useMemo(() => {
-    if (!filters.from && !filters.to) {
-      return "All dates";
-    }
-    if (filters.from && filters.to) {
-      return `${filters.from} to ${filters.to}`;
-    }
-    if (filters.from) {
-      return `From ${filters.from}`;
-    }
-    return `Until ${filters.to}`;
+    const from = formatScopeDate(filters.from);
+    const to = formatScopeDate(filters.to);
+    if (from && to) return `${from} to ${to}`;
+    if (from) return `From ${from}`;
+    if (to) return `Until ${to}`;
+    return "All dates";
   }, [filters.from, filters.to]);
   const isProjectMode = filters.workspaceMode === "project";
+  const showDateFilters = !["/purchasing/receipt-follow-up", "/inventory/receipt-intake"]
+    .some((route) => pathname === route || pathname.startsWith(`${route}/`));
 
   const pageMeta = useMemo(() => resolvePageMeta(pathname), [pathname]);
   const workspaceLaunchEnabled = isWorkspaceLaunchEnabled();
+  const canOpenLaunchGlobe = useMemo(
+    () => workspaceLaunchEnabled && canUseLaunchGlobe(role),
+    [role, workspaceLaunchEnabled]
+  );
   const modeChipLabel = useMemo(() => {
     if (filters.workspaceMode === "workshop") {
       return "Workshop mode";
@@ -412,15 +414,15 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
     return `${workspaceModeLabel} mode`;
   }, [filters.workspaceMode, filters.projectId, isProjectMode, selectedProjectLabel, workspaceModeLabel]);
   const triggerOpenLaunch = useCallback(() => {
-    if (!workspaceLaunchEnabled) {
+    if (!canOpenLaunchGlobe) {
       return;
     }
     onOpenWorkspaceLaunch?.();
-  }, [onOpenWorkspaceLaunch, workspaceLaunchEnabled]);
+  }, [canOpenLaunchGlobe, onOpenWorkspaceLaunch]);
 
   const handleTopbarWheel = useCallback(
     (event: React.WheelEvent<HTMLElement>) => {
-      if (!workspaceLaunchEnabled || pathname.startsWith("/workspace-launch")) {
+      if (!canOpenLaunchGlobe || pathname.startsWith("/workspace-launch")) {
         return;
       }
       if (desktopDateFiltersOpen || mobileFiltersOpen) {
@@ -462,22 +464,22 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
       lastGlobeScrollTriggerAt.current = now;
       triggerOpenLaunch();
     },
-    [desktopDateFiltersOpen, mobileFiltersOpen, pathname, triggerOpenLaunch, workspaceLaunchEnabled]
+    [canOpenLaunchGlobe, desktopDateFiltersOpen, mobileFiltersOpen, pathname, triggerOpenLaunch]
   );
 
   const handleTopbarTouchStart = useCallback(
     (event: React.TouchEvent<HTMLElement>) => {
-      if (!workspaceLaunchEnabled || pathname.startsWith("/workspace-launch")) {
+      if (!canOpenLaunchGlobe || pathname.startsWith("/workspace-launch")) {
         return;
       }
       topbarTouchStartY.current = event.touches[0]?.clientY ?? null;
     },
-    [pathname, workspaceLaunchEnabled]
+    [canOpenLaunchGlobe, pathname]
   );
 
   const handleTopbarTouchEnd = useCallback(
     (event: React.TouchEvent<HTMLElement>) => {
-      if (!workspaceLaunchEnabled || pathname.startsWith("/workspace-launch")) {
+      if (!canOpenLaunchGlobe || pathname.startsWith("/workspace-launch")) {
         return;
       }
       if (desktopDateFiltersOpen || mobileFiltersOpen) {
@@ -503,7 +505,7 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
       lastGlobeScrollTriggerAt.current = now;
       triggerOpenLaunch();
     },
-    [desktopDateFiltersOpen, mobileFiltersOpen, pathname, triggerOpenLaunch, workspaceLaunchEnabled]
+    [canOpenLaunchGlobe, desktopDateFiltersOpen, mobileFiltersOpen, pathname, triggerOpenLaunch]
   );
 
   useEffect(() => {
@@ -522,17 +524,17 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
       onTouchEnd={handleTopbarTouchEnd}
       className="sticky top-0 z-20 border-b border-slate-200/90 bg-white/95 px-4 py-2.5 shadow-sm backdrop-blur md:px-6"
     >
-      <div className="space-y-2.5">
-        <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <h1 className="text-xl font-semibold tracking-tight text-ink-900">{pageMeta.title}</h1>
+            <h1 className="break-words text-lg font-semibold tracking-tight text-ink-900 sm:text-xl">{pageMeta.title}</h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={onToggleSidebar}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-ink-700 hover:bg-slate-50 lg:hidden"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-ink-700 hover:bg-slate-50 lg:hidden"
               aria-label="Open navigation menu"
             >
               <PanelLeft size={16} />
@@ -546,11 +548,11 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
               {sidebarHidden ? <PanelLeft size={14} /> : <PanelLeftClose size={14} />}
               {sidebarHidden ? "Show menu" : "Hide menu"}
             </button>
-            {workspaceLaunchEnabled ? (
+            {canOpenLaunchGlobe ? (
               <button
                 type="button"
                 onClick={triggerOpenLaunch}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-ink-700 hover:bg-slate-50"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-ink-700 hover:bg-slate-50 lg:min-h-0 lg:text-xs"
               >
                 Globe view
               </button>
@@ -575,7 +577,7 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
               <button
                 type="button"
                 onClick={() => void logout()}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-ink-700 hover:bg-slate-50 sm:hidden"
+                className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-ink-700 hover:bg-slate-50 sm:hidden"
               >
                 Logout
               </button>
@@ -583,22 +585,42 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-gradient-to-r from-slate-50 to-white px-3 py-2.5">
-          <div className="flex items-start justify-between gap-2 lg:hidden">
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Date</p>
-              <p className="truncate text-sm font-medium text-ink-900">{dateRangeSummary}</p>
-            </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-1.5 sm:flex-nowrap">
+          <div className="flex min-w-0 max-w-full items-center gap-2 text-xs" aria-label="Workspace scope">
+            <span
+              title={modeChipLabel}
+              className={cn(
+                "min-w-0 truncate rounded-md px-2 py-1 font-medium",
+                isProjectMode && filters.projectId !== "all"
+                  ? "bg-brand-50 text-brand-900"
+                  : "bg-slate-100 text-slate-700"
+              )}
+            >
+              {modeChipLabel}
+            </span>
+            {isProjectMode && filters.projectId !== "all" && selectedProjectStatusChip ? (
+              <span className={cn("hidden shrink-0 items-center gap-1.5 sm:inline-flex", selectedProjectStatusChip.toneClass)}>
+                <span className={cn("h-1.5 w-1.5 rounded-full", selectedProjectStatusChip.dotClass)} />
+                {selectedProjectStatusChip.label}
+              </span>
+            ) : null}
+          </div>
+          {showDateFilters && (
             <button
               type="button"
+              ref={mobileDateButtonRef}
               onClick={() => setMobileFiltersOpen(true)}
-              className="gf-btn-secondary px-3 py-2 text-xs"
+              className="inline-flex min-h-11 max-w-full items-center gap-1.5 px-2 text-xs font-medium text-ink-700 hover:bg-slate-50 lg:hidden"
+              aria-haspopup="dialog"
+              aria-expanded={mobileFiltersOpen}
+              aria-label={`Open date range filters: ${dateRangeSummary}`}
             >
-              Date
+              <CalendarDays size={14} className="shrink-0" />
+              <span>{dateRangeSummary}</span>
             </button>
-          </div>
+          )}
 
-          <div className="hidden flex-wrap items-center gap-2 lg:flex">
+          {showDateFilters && <div className="ml-auto hidden items-center lg:flex">
             <div className="relative" ref={desktopDateFiltersRef}>
               <button
                 type="button"
@@ -606,10 +628,10 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
                 className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-ink-700 hover:bg-slate-50"
                 aria-haspopup="dialog"
                 aria-expanded={desktopDateFiltersOpen}
-                aria-label="Open date range filters"
+                  aria-label={`Open date range filters: ${dateRangeSummary}`}
               >
                 <CalendarDays size={14} />
-                <span className="uppercase tracking-wide text-slate-500">Date</span>
+                <span>{dateRangeSummary}</span>
               </button>
               {desktopDateFiltersOpen ? (
                 <section
@@ -659,59 +681,24 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
               ) : null}
             </div>
 
-            {isProjectMode && filters.projectId !== "all" && selectedProjectStatusChip ? (
-              <span
-                className={cn(
-                  "ml-auto inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold",
-                  selectedProjectStatusChip.borderClass,
-                  selectedProjectStatusChip.surfaceClass,
-                  selectedProjectStatusChip.toneClass
-                )}
-              >
-                <span className={cn("relative inline-flex h-2.5 w-2.5 rounded-full", selectedProjectStatusChip.dotClass)}>
-                  <span
-                    className={cn(
-                      "absolute inset-0 rounded-full blur-[4px] opacity-90",
-                      selectedProjectStatusChip.dotGlowClass
-                    )}
-                  />
-                </span>
-                {selectedProjectStatusChip.label}
-              </span>
-            ) : null}
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-            <span
-              className={cn(
-                "rounded-full px-2.5 py-0.5",
-                filters.workspaceMode === "workshop"
-                  ? "border border-slate-300 bg-slate-100 font-semibold text-slate-800"
-                  : isProjectMode && filters.projectId !== "all"
-                    ? "border border-brand-300 bg-brand-100 font-semibold text-brand-900"
-                    : isProjectMode
-                      ? "border border-amber-200 bg-amber-50 font-semibold text-amber-900"
-                      : "border border-slate-200 bg-white text-slate-700"
-              )}
-            >
-              {modeChipLabel}
-            </span>
-          </div>
+          </div>}
         </div>
       </div>
 
-      {mobileFiltersOpen ? (
-        <div className="fixed inset-0 z-50 lg:hidden">
+      {mobileFiltersOpen && showDateFilters ? createPortal(
+        <div className="fixed inset-0 z-[80] lg:hidden">
           <button
             type="button"
             className="absolute inset-0 bg-slate-900/45 backdrop-blur-[1px]"
             onClick={() => setMobileFiltersOpen(false)}
             aria-label="Close filters"
           />
-          <section className="absolute inset-x-0 bottom-0 max-h-[88vh] overflow-hidden rounded-t-2xl border-t border-slate-200 bg-white shadow-[0_-16px_34px_rgba(15,23,42,0.26)]">
+          <section role="dialog" aria-labelledby="mobile-date-range-title" className="absolute inset-x-0 bottom-0 max-h-[88vh] overflow-hidden rounded-t-2xl border-t border-slate-200 bg-white shadow-[0_-16px_34px_rgba(15,23,42,0.26)]">
             <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5">
-              <p className="text-sm font-semibold text-ink-900">Date range</p>
+              <p id="mobile-date-range-title" className="text-sm font-semibold text-ink-900">Date range</p>
               <button
                 type="button"
+                ref={mobileDateCloseRef}
                 onClick={() => setMobileFiltersOpen(false)}
                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600"
                 aria-label="Close filters panel"
@@ -722,7 +709,6 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
 
             <div className="max-h-[calc(88vh-120px)] space-y-2.5 overflow-y-auto px-4 py-3.5">
               <div className="grid gap-2">
-                <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Date range</p>
                 <label className="grid gap-1 text-xs font-medium text-ink-700">
                   <span>From</span>
                   <input
@@ -765,7 +751,8 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
               </button>
             </div>
           </section>
-        </div>
+        </div>,
+        document.body
       ) : null}
     </header>
   );

@@ -8,6 +8,7 @@ import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provi
 import { useRole } from "@/components/layout/role-provider";
 import { Card } from "@/components/ui/card";
 import { MaintenanceHistorySection } from "@/app/maintenance/maintenance-history-section";
+import { MaintenanceActiveJobs } from "@/app/maintenance/maintenance-active-jobs";
 import {
   getProjectRigIds,
   maintenanceRowSortValue,
@@ -34,6 +35,10 @@ import {
 import { MaintenanceRecordDetailModal, MaintenanceRigDetailModal } from "@/app/maintenance/maintenance-page-modals";
 import { MaintenanceReportWizardCard } from "@/app/maintenance/maintenance-report-wizard-card";
 import { canReportMaintenanceActivity } from "@/lib/auth/approval-policy";
+import {
+  canOpenMaintenanceForRig,
+  maintenanceRigEligibilityMessage
+} from "@/lib/maintenance-workflow";
 
 export default function MaintenancePage() {
   return (
@@ -62,6 +67,8 @@ function MaintenanceWorkspace() {
   const { user } = useRole();
   const canReportMaintenance = canReportMaintenanceActivity(user?.role);
   const breakdownPrefillId = searchParams.get("breakdownId")?.trim() || "";
+  const requestedMaintenanceRequestId =
+    searchParams.get("maintenanceRequestId")?.trim() || "";
   const hasBreakdownPrefill = Boolean(breakdownPrefillId);
   const scopeProjectId = filters.projectId !== "all" ? filters.projectId : "";
   const isSingleProjectScope = scopeProjectId.length > 0;
@@ -81,7 +88,9 @@ function MaintenanceWorkspace() {
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [prefillApplied, setPrefillApplied] = useState(false);
-  const [logOpen, setLogOpen] = useState(true);
+  const [deepLinkedMaintenanceId, setDeepLinkedMaintenanceId] = useState("");
+  const [logOpen, setLogOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(hasBreakdownPrefill);
 
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -152,38 +161,17 @@ function MaintenanceWorkspace() {
     () => rows.find((entry) => entry.id === selectedRecordId) || null,
     [rows, selectedRecordId]
   );
-  const statusCounts = useMemo(() => {
-    return rows.reduce(
-      (acc, entry) => {
-        const normalized = normalizeMaintenanceStatus(entry.status).status;
-        acc.total += 1;
-        if (normalized === "OPEN") acc.open += 1;
-        if (normalized === "IN_REPAIR") acc.inRepair += 1;
-        if (normalized === "WAITING_FOR_PARTS") acc.waitingParts += 1;
-        if (normalized === "COMPLETED") acc.completed += 1;
-        return acc;
-      },
-      {
-        total: 0,
-        open: 0,
-        inRepair: 0,
-        waitingParts: 0,
-        completed: 0
-      }
-    );
-  }, [rows]);
-  const rowsWithLocalLinkFilter = useMemo(() => {
-    if (logFilters.linkage === "linked") {
-      return rows.filter((entry) => Boolean(entry.breakdownReportId));
-    }
-    if (logFilters.linkage === "unlinked") {
-      return rows.filter((entry) => !entry.breakdownReportId);
-    }
-    return rows;
-  }, [logFilters.linkage, rows]);
+  const completedCount = rows.filter((entry) => normalizeMaintenanceStatus(entry.status).status === "COMPLETED").length;
+  const historyRows = useMemo(() => rows.filter((row) => (
+    (!logFilters.rigId || row.rigId === logFilters.rigId) &&
+    (logFilters.status === "all" || row.status === logFilters.status) &&
+    (!logFilters.from || row.date >= logFilters.from) &&
+    (!logFilters.to || row.date <= logFilters.to) &&
+    (logFilters.linkage === "all" || Boolean(row.breakdownReportId) === (logFilters.linkage === "linked"))
+  )), [logFilters, rows]);
   const rigHistoryRows = useMemo(() => {
     const byRig = new Map<string, RigMaintenanceHistoryRow>();
-    for (const row of rowsWithLocalLinkFilter) {
+    for (const row of historyRows) {
       const rigId = row.rig?.id || row.rigId;
       const rigCode = row.rig?.rigCode || row.rigId;
       const existing = byRig.get(rigId);
@@ -228,7 +216,7 @@ function MaintenanceWorkspace() {
         }
         return a.rigCode.localeCompare(b.rigCode);
       });
-  }, [rowsWithLocalLinkFilter]);
+  }, [historyRows]);
   const rigDetailSelectedRig = useMemo(
     () => rigHistoryRows.find((entry) => entry.rigId === selectedRigHistoryId) || null,
     [rigHistoryRows, selectedRigHistoryId]
@@ -265,11 +253,11 @@ function MaintenanceWorkspace() {
         return "Select an active project in the top bar first.";
       }
       return isWorkshopMode
-        ? "No idle rigs are available for this project. Move a project rig to IDLE before reporting workshop maintenance."
+        ? "No idle rigs or rigs with an open breakdown are available for this project."
         : "This project has no assigned rig. Assign a rig to the project first.";
     }
     if (isWorkshopMode) {
-      return "No idle rigs are available. Move a rig to IDLE before reporting workshop maintenance.";
+      return "No idle rigs or rigs with an open breakdown are available for maintenance.";
     }
     return "No rigs are available for maintenance reporting.";
   }, [isSingleProjectScope, isWorkshopMode, rigOptionsForForm.length, scopedProject]);
@@ -284,8 +272,14 @@ function MaintenanceWorkspace() {
       }
       if (step === 1 && form.rigId) {
         const selectedRigEntry = allRigs.find((entry) => entry.id === form.rigId);
-        if (selectedRigEntry && selectedRigEntry.status !== "IDLE") {
-          return "Only idle rigs can be reported for workshop maintenance.";
+        if (
+          selectedRigEntry &&
+          !canOpenMaintenanceForRig({
+            rigStatus: selectedRigEntry.status,
+            breakdownReportId: form.linkedBreakdownId
+          })
+        ) {
+          return maintenanceRigEligibilityMessage(selectedRigEntry.status);
         }
       }
       return null;
@@ -312,11 +306,6 @@ function MaintenanceWorkspace() {
       if (isSingleProjectScope) {
         query.set("projectId", scopeProjectId);
       }
-      if (logFilters.rigId) query.set("rigId", logFilters.rigId);
-      if (logFilters.status !== "all") query.set("status", logFilters.status);
-      if (logFilters.from) query.set("from", logFilters.from);
-      if (logFilters.to) query.set("to", logFilters.to);
-
       const response = await fetch(`/api/maintenance-requests?${query.toString()}`, {
         cache: "no-store"
       });
@@ -335,18 +324,15 @@ function MaintenanceWorkspace() {
     } finally {
       setLoadingRows(false);
     }
-  }, [
-    isSingleProjectScope,
-    logFilters.from,
-    logFilters.rigId,
-    logFilters.status,
-    logFilters.to,
-    scopeProjectId
-  ]);
+  }, [isSingleProjectScope, scopeProjectId]);
 
   useEffect(() => {
     void loadMaintenanceRows();
   }, [loadMaintenanceRows]);
+
+  useEffect(() => {
+    if (breakdownPrefillId) setReportOpen(true);
+  }, [breakdownPrefillId]);
 
   useEffect(() => {
     if (!notice) {
@@ -504,15 +490,13 @@ function MaintenanceWorkspace() {
       if (isSingleProjectScope) {
         breakdownsQuery.set("projectId", scopeProjectId);
       }
-      const [rigsRes, idleRigsRes, projectsRes, breakdownsRes] = await Promise.all([
+      const [rigsRes, projectsRes, breakdownsRes] = await Promise.all([
         fetch("/api/rigs", { cache: "no-store" }),
-        fetch("/api/rigs?status=IDLE", { cache: "no-store" }),
         fetch("/api/projects", { cache: "no-store" }),
         fetch(`/api/breakdowns?${breakdownsQuery.toString()}`, { cache: "no-store" })
       ]);
-      const [rigsPayload, idleRigsPayload, projectsPayload, breakdownsPayload] = await Promise.all([
+      const [rigsPayload, projectsPayload, breakdownsPayload] = await Promise.all([
         rigsRes.ok ? rigsRes.json() : Promise.resolve({ data: [] }),
-        idleRigsRes.ok ? idleRigsRes.json() : Promise.resolve({ data: [] }),
         projectsRes.ok ? projectsRes.json() : Promise.resolve({ data: [] }),
         breakdownsRes.ok ? breakdownsRes.json() : Promise.resolve({ data: [] })
       ]);
@@ -523,17 +507,38 @@ function MaintenanceWorkspace() {
             status: entry.status
           }))
         : [];
-      const mappedIdleRigs: RigOption[] = Array.isArray(idleRigsPayload.data)
-        ? idleRigsPayload.data.map((entry: { id: string; rigCode: string; status: string }) => ({
-            id: entry.id,
-            rigCode: entry.rigCode,
-            status: entry.status
-          }))
+      const mappedBreakdowns: BreakdownOption[] = Array.isArray(breakdownsPayload.data)
+        ? breakdownsPayload.data.map(
+            (entry: {
+              id: string;
+              title: string;
+              severity: string;
+              status: string;
+              project?: { id: string; name: string } | null;
+              rig?: { id: string; rigCode: string } | null;
+            }) => ({
+              id: entry.id,
+              title: entry.title,
+              severity: entry.severity,
+              status: entry.status,
+              project: entry.project || null,
+              rig: entry.rig || null
+            })
+          )
         : [];
+      const breakdownRigIds = new Set(
+        mappedBreakdowns
+          .map((entry) => entry.rig?.id || "")
+          .filter(Boolean)
+      );
 
       setAllRigs(mappedAllRigs);
       setEligibleMaintenanceRigs(
-        (idleRigsRes.ok ? mappedIdleRigs : mappedAllRigs).filter((entry) => entry.status === "IDLE")
+        mappedAllRigs.filter(
+          (entry) =>
+            entry.status === "IDLE" ||
+            (entry.status === "BREAKDOWN" && breakdownRigIds.has(entry.id))
+        )
       );
       setProjects(
         Array.isArray(projectsPayload.data)
@@ -558,27 +563,7 @@ function MaintenanceWorkspace() {
             )
           : []
       );
-      setBreakdowns(
-        Array.isArray(breakdownsPayload.data)
-          ? breakdownsPayload.data.map(
-              (entry: {
-                id: string;
-                title: string;
-                severity: string;
-                status: string;
-                project?: { id: string; name: string } | null;
-                rig?: { id: string; rigCode: string } | null;
-              }) => ({
-                id: entry.id,
-                title: entry.title,
-                severity: entry.severity,
-                status: entry.status,
-                project: entry.project || null,
-                rig: entry.rig || null
-              })
-            )
-          : []
-      );
+      setBreakdowns(mappedBreakdowns);
     } finally {
       setLoadingRefs(false);
     }
@@ -664,6 +649,7 @@ function MaintenanceWorkspace() {
       setNotice("Maintenance activity recorded.");
       setForm(INITIAL_FORM_STATE);
       setWizardStep(shouldSkipRigSelectionStep ? 2 : 1);
+      setReportOpen(false);
       await loadMaintenanceRows();
     } catch (error) {
       setErrorMessage(
@@ -674,7 +660,7 @@ function MaintenanceWorkspace() {
     }
   }
 
-  async function openRecordDetail(recordId: string) {
+  const openRecordDetail = useCallback(async (recordId: string) => {
     setSelectedRecordId(recordId);
     setDetailOpen(true);
     setDetailLoading(true);
@@ -745,7 +731,26 @@ function MaintenanceWorkspace() {
     } finally {
       setDetailLoading(false);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    if (
+      !requestedMaintenanceRequestId ||
+      loadingRows ||
+      deepLinkedMaintenanceId === requestedMaintenanceRequestId ||
+      !rows.some((entry) => entry.id === requestedMaintenanceRequestId)
+    ) {
+      return;
+    }
+    setDeepLinkedMaintenanceId(requestedMaintenanceRequestId);
+    void openRecordDetail(requestedMaintenanceRequestId);
+  }, [
+    deepLinkedMaintenanceId,
+    loadingRows,
+    openRecordDetail,
+    requestedMaintenanceRequestId,
+    rows
+  ]);
 
   async function openRigDetail(rigId: string) {
     setSelectedRigHistoryId(rigId);
@@ -861,27 +866,6 @@ function MaintenanceWorkspace() {
     router.push(`/inventory?${query.toString()}`);
   }
 
-  function goToPurchaseRequest() {
-    if (!selectedRecord) {
-      return;
-    }
-    if (normalizeMaintenanceStatus(selectedRecord.status).status === "COMPLETED") {
-      setErrorMessage("Completed maintenance cases are read-only.");
-      return;
-    }
-    const query = new URLSearchParams({
-      maintenanceRequestId: selectedRecord.id
-    });
-    if (selectedRecord.project?.id) {
-      query.set("projectId", selectedRecord.project.id);
-    }
-    if (selectedRecord.breakdownReportId) {
-      query.set("breakdownId", selectedRecord.breakdownReportId);
-    }
-    closeRecordDetail();
-    router.push(`/expenses?${query.toString()}`);
-  }
-
   function openCaseFromRigDetail(recordId: string) {
     closeRigDetail();
     void openRecordDetail(recordId);
@@ -913,7 +897,17 @@ function MaintenanceWorkspace() {
           {errorMessage}
         </div>
       )}
-      <MaintenanceReportWizardCard
+      {canReportMaintenance && (
+        <button type="button" aria-expanded={reportOpen} aria-controls="maintenance-report-form"
+          onClick={() => setReportOpen((current) => !current)}
+          className={`min-h-11 ${reportOpen ? "gf-btn-secondary" : "gf-btn-primary"}`}>
+          {reportOpen ? "Hide report form" : "Log maintenance"}
+        </button>
+      )}
+
+      {canReportMaintenance && reportOpen && (
+        <div id="maintenance-report-form">
+          <MaintenanceReportWizardCard
         shouldSkipRigSelectionStep={shouldSkipRigSelectionStep}
         visibleWizardSteps={visibleWizardSteps}
         activeWizardStep={activeWizardStep}
@@ -941,6 +935,14 @@ function MaintenanceWorkspace() {
         onSave={() => {
           void saveMaintenance();
         }}
+          />
+        </div>
+      )}
+
+      <MaintenanceActiveJobs
+        rows={rows}
+        loading={loadingRows}
+        onOpenCase={(id) => { void openRecordDetail(id); }}
       />
 
       <MaintenanceHistorySection
@@ -948,7 +950,7 @@ function MaintenanceWorkspace() {
         scopedProjectName={scopedProject?.name || null}
         logOpen={logOpen}
         onToggleLogOpen={() => setLogOpen((current) => !current)}
-        statusCounts={statusCounts}
+        completedCount={completedCount}
         logFilters={logFilters}
         setLogFilters={setLogFilters}
         scopedProjectRigOptions={scopedProjectRigOptions}
@@ -984,7 +986,6 @@ function MaintenanceWorkspace() {
         auditRows={auditRows}
         onClose={closeRecordDetail}
         onRequestItem={goToInventoryRequest}
-        onCreatePurchaseRequest={goToPurchaseRequest}
         onResolve={() => {
           void markMaintenanceResolved();
         }}

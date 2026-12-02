@@ -17,6 +17,12 @@ import {
   roundCurrency
 } from "@/lib/inventory-server";
 import { prisma } from "@/lib/prisma";
+import { deriveInitialUsageRequestStatus } from "@/lib/inventory-shortage-workflow";
+import {
+  parsePurchaseRequisitionPayload,
+  PURCHASE_REQUISITION_REPORT_TYPE,
+  type PurchaseRequisitionPayload
+} from "@/lib/requisition-workflow";
 
 const requestInclude = {
   item: {
@@ -24,7 +30,10 @@ const requestInclude = {
       id: true,
       name: true,
       sku: true,
-      quantityInStock: true
+      category: true,
+      quantityInStock: true,
+      unitCost: true,
+      locationId: true
     }
   },
   project: { select: { id: true, name: true, clientId: true } },
@@ -69,10 +78,18 @@ export async function GET(request: NextRequest) {
     return auth.response;
   }
 
-  const canManageInventory = canAccess(auth.session.role, "inventory:manage");
+  const statusFilter = parseUsageRequestStatusFilter(request.nextUrl.searchParams.get("status"));
+  const canManageInventoryRequests =
+    canAccess(auth.session.role, "inventory:manage") ||
+    canAccess(auth.session.role, "inventory:approve");
+  const canViewSharedShortages =
+    auth.session.role === "MECHANIC" && statusFilter === "WAITING_FOR_STOCK";
   const scopeParam = (request.nextUrl.searchParams.get("scope") || "").toLowerCase();
   const requestedByParam = (request.nextUrl.searchParams.get("requestedBy") || "").toLowerCase();
-  const mineOnly = !canManageInventory || scopeParam === "mine" || requestedByParam === "me";
+  const mineOnly =
+    (!canManageInventoryRequests && !canViewSharedShortages) ||
+    scopeParam === "mine" ||
+    requestedByParam === "me";
 
   const fromDate = parseDateOrNull(request.nextUrl.searchParams.get("from"));
   const toDate = parseDateOrNull(request.nextUrl.searchParams.get("to"), true);
@@ -80,16 +97,17 @@ export async function GET(request: NextRequest) {
   const projectId = nullableFilter(request.nextUrl.searchParams.get("projectId"));
   const clientId = nullableFilter(request.nextUrl.searchParams.get("clientId"));
   const itemId = nullableFilter(request.nextUrl.searchParams.get("itemId"));
+  const requestId = nullableFilter(request.nextUrl.searchParams.get("requestId"));
   const maintenanceRequestId = nullableFilter(request.nextUrl.searchParams.get("maintenanceRequestId"));
   const breakdownReportId = nullableFilter(request.nextUrl.searchParams.get("breakdownReportId"));
   const drillReportId = nullableFilter(request.nextUrl.searchParams.get("drillReportId"));
-  const statusFilter = parseUsageRequestStatusFilter(request.nextUrl.searchParams.get("status"));
   const date = buildDateFilter(fromDate, toDate);
 
   const statusWhere = buildUsageStatusWhere(statusFilter, mineOnly);
 
   const whereClauses: Prisma.InventoryUsageRequestWhereInput[] = [
     statusWhere,
+    ...(requestId ? [{ id: requestId }] : []),
     ...(mineOnly ? [{ requestedById: auth.session.userId }] : []),
     ...(rigId ? [{ rigId }] : []),
     ...(projectId ? [{ projectId }] : []),
@@ -110,12 +128,30 @@ export async function GET(request: NextRequest) {
     whereClauses.length === 1 ? whereClauses[0] : { AND: whereClauses };
 
   let rows: UsageRequestWithRelations[] = [];
+  const replenishments = new Map<string, PurchaseRequisitionPayload>();
   try {
     rows = await prisma.inventoryUsageRequest.findMany({
       where,
       include: requestInclude,
       orderBy: [{ createdAt: "desc" }]
     });
+    const linkedIds = rows.flatMap((row) =>
+      row.status === "WAITING_FOR_STOCK" && row.replenishmentRequisitionId
+        ? [row.replenishmentRequisitionId]
+        : []
+    );
+    if (linkedIds.length > 0) {
+      const reports = await prisma.summaryReport.findMany({
+        where: { id: { in: linkedIds }, reportType: PURCHASE_REQUISITION_REPORT_TYPE },
+        select: { id: true, payloadJson: true }
+      });
+      for (const report of reports) {
+        const parsed = parsePurchaseRequisitionPayload(report.payloadJson);
+        if (parsed?.payload.type === "INVENTORY_STOCK_UP") {
+          replenishments.set(report.id, parsed.payload);
+        }
+      }
+    }
   } catch (error) {
     return handleUsageRequestApiError(error, {
       operation: "list",
@@ -133,7 +169,17 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  return NextResponse.json({ data: rows.map(serializeUsageRequestForClient) });
+  return NextResponse.json({
+    data: rows.map((row) => {
+      const replenishment = replenishments.get(row.replenishmentRequisitionId || "");
+      const linked = replenishment?.sourceUsageRequestId === row.id ? replenishment : null;
+      return {
+        ...serializeUsageRequestForClient(row),
+        replenishmentStatus: linked?.status ?? null,
+        replenishmentRequisitionCode: linked?.requisitionCode ?? null
+      };
+    })
+  });
 }
 
 export async function POST(request: NextRequest) {
@@ -562,7 +608,10 @@ export async function POST(request: NextRequest) {
         locationId: locationIdInput,
         requestedForDate: new Date(),
         requestedById: auth.session.userId,
-        status: "SUBMITTED"
+        status: deriveInitialUsageRequestStatus({
+          quantityRequested: roundCurrency(quantity),
+          quantityInStock: item.quantityInStock
+        })
       },
       include: requestInclude
     });
@@ -637,6 +686,8 @@ type UsageRequestStatusFilter =
   | "ALL"
   | "SUBMITTED"
   | "PENDING"
+  | "WAITING_FOR_STOCK"
+  | "READY_TO_ISSUE"
   | "APPROVED"
   | "REJECTED"
   | "DEFAULT";
@@ -650,6 +701,8 @@ function parseUsageRequestStatusFilter(rawStatus: string | null): UsageRequestSt
     normalized === "ALL" ||
     normalized === "SUBMITTED" ||
     normalized === "PENDING" ||
+    normalized === "WAITING_FOR_STOCK" ||
+    normalized === "READY_TO_ISSUE" ||
     normalized === "APPROVED" ||
     normalized === "REJECTED"
   ) {
@@ -673,6 +726,12 @@ function buildUsageStatusWhere(
   if (statusFilter === "PENDING") {
     return { status: "PENDING" };
   }
+  if (statusFilter === "WAITING_FOR_STOCK") {
+    return { status: "WAITING_FOR_STOCK" };
+  }
+  if (statusFilter === "READY_TO_ISSUE") {
+    return { status: "READY_TO_ISSUE" };
+  }
   if (statusFilter === "REJECTED") {
     return { status: "REJECTED" };
   }
@@ -680,7 +739,7 @@ function buildUsageStatusWhere(
     return {};
   }
   if (!mineOnly) {
-    return { status: { in: ["SUBMITTED", "PENDING"] as const } };
+    return { status: { in: ["SUBMITTED", "PENDING", "READY_TO_ISSUE"] as const } };
   }
   return {};
 }

@@ -1,12 +1,12 @@
 import { PrismaClient } from "@prisma/client";
 import { chromium, type BrowserContext, type Page } from "playwright";
+import { requireQaEnv } from "./lib/qa-credentials";
 
 const prisma = new PrismaClient();
 
 const SESSION_COOKIE_NAME = "gf_session";
 const DEFAULT_BASE_URL = "http://127.0.0.1:3000";
 const DEFAULT_ADMIN_EMAIL = "admin@geofields.co.tz";
-const DEFAULT_ADMIN_PASSWORD = "Admin123!";
 const DEFAULT_VIEWPORT = { width: 1365, height: 900 };
 
 interface InteractionFixtures {
@@ -33,7 +33,7 @@ async function main() {
 
   const baseUrl = (process.env.INTERACTION_BASE_URL || process.env.SMOKE_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, "");
   const adminEmail = process.env.SMOKE_ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL;
-  const adminPassword = process.env.SMOKE_ADMIN_PASSWORD || DEFAULT_ADMIN_PASSWORD;
+  const adminPassword = requireQaEnv("SMOKE_ADMIN_PASSWORD");
   const runToken = `interaction-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const viewport = resolveInteractionViewport();
 
@@ -78,7 +78,17 @@ async function main() {
     });
 
     await runStep("requisition status action UI validation + approve flow", async () => {
-      await testRequisitionStatusActions(page, baseUrl, fixtures!);
+      const managerCookie = await loginAndGetCookie(
+        baseUrl,
+        process.env.SMOKE_MANAGER_EMAIL || "manager@geofields.co.tz",
+        requireQaEnv("SMOKE_MANAGER_PASSWORD")
+      );
+      await setSessionCookie(context!, baseUrl, managerCookie);
+      try {
+        await testRequisitionStatusActions(page, baseUrl, fixtures!);
+      } finally {
+        await setSessionCookie(context!, baseUrl, sessionCookie);
+      }
     });
 
     await runStep("purchase requests mode split + project lock scoping", async () => {
@@ -353,7 +363,7 @@ async function testRequisitionStatusActions(page: Page, baseUrl: string, fixture
   await row.getByRole("button", { name: "Reject" }).click();
   await page.getByText("Please enter a rejection reason (minimum 3 characters).").first().waitFor({ state: "visible" });
 
-  await row.getByPlaceholder("Optional rejection reason").fill("Interaction validation note");
+  await row.getByPlaceholder("Reason required to reject").fill("Interaction validation note");
 
   let statusCalls = 0;
   const statusUrl = `**/api/requisitions/${fixtures.requisitionId}/status`;
@@ -394,45 +404,12 @@ async function testPurchaseRequestsModeSplit(page: Page, baseUrl: string, fixtur
     }
   );
   await waitForHydratedApp(page);
-  const requisitionWorkflow = page.locator("#expenses-requisition-workflow").first();
-  await page.getByText("Requisition History").first().waitFor({ state: "visible" });
-  await requisitionWorkflow.getByText("Project Request").first().waitFor({ state: "visible" });
+  await page.getByText("Page hidden in current workspace mode").first().waitFor({ state: "visible" });
   assert(
-    !(await requisitionWorkflow.getByText("Inventory Stock-up Request").first().isVisible().catch(() => false)),
-    "Project-mode purchase requests must not expose inventory stock-up request type controls."
-  );
-  assert(
-    await requisitionWorkflow
-      .locator("label:has-text('Project') input[readonly]")
-      .first()
-      .isVisible()
-      .catch(() => false),
-    "Project-mode request context must show a locked project as read-only."
-  );
-  assert(
-    !(await requisitionWorkflow
-      .locator("label:has-text('Project') select")
-      .first()
-      .isVisible()
-      .catch(() => false)),
-    "Project-mode request context must not show a project selector."
-  );
-  await waitFor(
-    () => projectModeCalls.length > 0,
-    10_000,
-    "Project-mode purchase requests did not issue a requisition history query."
+    projectModeCalls.length === 0,
+    "Project mode must not load the workshop purchase-request workflow."
   );
   await page.unroute(requisitionsRoutePattern);
-
-  const projectModeUrl = new URL(projectModeCalls.at(-1) || projectModeCalls[0]);
-  assert(
-    projectModeUrl.searchParams.get("projectId") === fixtures.projectId,
-    "Project-mode requisition history must be scoped to the locked project."
-  );
-  assert(
-    projectModeUrl.searchParams.get("type") === "LIVE_PROJECT_PURCHASE",
-    "Project-mode requisition history must be limited to project purchases."
-  );
 
   const workshopModeCalls: string[] = [];
   await page.route(requisitionsRoutePattern, async (route) => {
@@ -480,7 +457,7 @@ async function testPurchaseRequestsModeSplit(page: Page, baseUrl: string, fixtur
       }
     );
     await waitForHydratedApp(page);
-    await page.locator("#expenses-requisition-workflow").getByText("Maintenance Request").first().waitFor({ state: "visible" });
+    await page.locator("#expenses-requisition-workflow").getByText("Inventory Stock-up Request").first().waitFor({ state: "visible" });
     await waitFor(
       () => maintenanceWorkshopCalls.length > 0,
       10_000,
@@ -492,12 +469,12 @@ async function testPurchaseRequestsModeSplit(page: Page, baseUrl: string, fixtur
       maintenanceWorkshopCalls.at(-1) || maintenanceWorkshopCalls[0]
     );
     assert(
-      maintenanceWorkshopUrl.searchParams.get("type") === "MAINTENANCE_PURCHASE",
-      "Workshop maintenance-context requisition history must use maintenance purchase type."
+      maintenanceWorkshopUrl.searchParams.get("type") === "INVENTORY_STOCK_UP",
+      "Workshop purchase history must remain limited to inventory stock-up requests."
     );
     assert(
-      maintenanceWorkshopUrl.searchParams.get("maintenanceRequestId") === fixtures.maintenanceRequestId,
-      "Workshop maintenance-context requisition history must stay scoped to the maintenance request."
+      maintenanceWorkshopUrl.searchParams.get("maintenanceRequestId") === null,
+      "Maintenance context must not turn workshop replenishment into a maintenance purchase."
     );
   }
 }
@@ -951,8 +928,7 @@ async function createFixtures(baseUrl: string, sessionCookie: string, runToken: 
     | null = null;
   for (let attempt = 1; attempt <= 4; attempt += 1) {
     const response = await postJson(baseUrl, "/api/requisitions", sessionCookie, {
-      type: "LIVE_PROJECT_PURCHASE",
-      projectId: project.id,
+      type: "INVENTORY_STOCK_UP",
       categoryId,
       subcategoryId: asString(matchingSubcategory?.id) || null,
       requestedVendorName: `Interaction Supplier ${runToken}`,

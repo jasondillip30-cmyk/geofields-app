@@ -2,8 +2,10 @@ import type { InventoryCategory } from "@prisma/client";
 
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { parseInventoryCategory, roundCurrency } from "@/lib/inventory-server";
+import { lockInventoryStock } from "@/lib/inventory-stock-lock";
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
+import { derivePostReceiptUsageStatus } from "@/lib/inventory-shortage-workflow";
 import {
   buildApprovedReceiptSubmissionPayload,
   buildCompletedRequisitionPayload
@@ -17,6 +19,7 @@ import {
   resolveIntakeItem,
   resolveSupplier
 } from "./commit-utils";
+import { RECEIPT_SUBMISSION_REPORT_TYPE } from "./commit-types";
 import type {
   NormalizedIntakeLine,
   ReceiptPurpose,
@@ -32,6 +35,7 @@ export interface RunReceiptCommitTransactionInput {
   linkedSubmission: { id: string; updatedAt: Date } | null;
   linkedSubmissionParsed: ParsedReceiptSubmissionPayload | null;
   submissionDraft: Record<string, unknown>;
+  recordFxSubmission?: boolean;
   requisitionId: string | null;
   linkedRequisition: { id: string } | null;
   parsedRequisition: ParsedPurchaseRequisition | null;
@@ -76,6 +80,7 @@ export interface ReceiptCommitTransactionResult {
   lineOutcomes: Array<Record<string, unknown>>;
   skippedReasons: string[];
   submissionStatus: "FINALIZED" | null;
+  submissionId: string | null;
   requisitionStatus: "PURCHASE_COMPLETED" | null;
 }
 
@@ -97,6 +102,14 @@ export async function runReceiptCommitTransaction(
         throw new Error("ReceiptSubmissionFinalizeConflict");
       }
     }
+
+    const linkedUsageId = input.parsedRequisition?.payload.sourceUsageRequestId;
+    if (linkedUsageId) {
+      // Usage approval also locks the request before its item.
+      await tx.$queryRaw`SELECT id FROM "InventoryUsageRequest" WHERE id = ${linkedUsageId} FOR NO KEY UPDATE`;
+    }
+    await lockInventoryStock(tx, input.inventoryActionLines.flatMap((line) =>
+      line.mode === "MATCH" && line.selectedItemId ? [line.selectedItemId] : []));
 
     const supplier = await resolveSupplier({
       tx,
@@ -252,10 +265,15 @@ export async function runReceiptCommitTransaction(
         }
       });
 
+      // Read under the stock lock, including any earlier receipt line for this item.
+      const { quantityInStock } = await tx.inventoryItem.findUniqueOrThrow({
+        where: { id: resolvedItem.id },
+        select: { quantityInStock: true }
+      });
       const nextStock =
         input.receiptType === "INTERNAL_TRANSFER"
-          ? roundCurrency(resolvedItem.quantityInStock)
-          : roundCurrency(resolvedItem.quantityInStock + line.quantity);
+          ? roundCurrency(quantityInStock)
+          : roundCurrency(quantityInStock + line.quantity);
       await tx.inventoryItem.update({
         where: { id: resolvedItem.id },
         data: {
@@ -303,7 +321,8 @@ export async function runReceiptCommitTransaction(
     }
 
     let submissionStatus: "FINALIZED" | null = null;
-    if (input.submissionId && input.linkedSubmission) {
+    let finalizedSubmissionId = input.submissionId;
+    if ((input.submissionId && input.linkedSubmission) || input.recordFxSubmission) {
       const approvedAtIso = new Date().toISOString();
       const previousSubmittedBy =
         input.linkedSubmissionParsed?.submittedBy && input.linkedSubmissionParsed.submittedBy.userId
@@ -326,21 +345,30 @@ export async function runReceiptCommitTransaction(
         submissionDraft: input.submissionDraft
       });
 
-      await tx.summaryReport.update({
-        where: { id: input.submissionId },
-        data: {
-          payloadJson: JSON.stringify(approvedPayload),
-          reportDate: new Date()
-        }
-      });
+      const data = { payloadJson: JSON.stringify(approvedPayload), reportDate: new Date() };
+      if (input.submissionId) {
+        await tx.summaryReport.update({ where: { id: input.submissionId }, data });
+      } else {
+        const record = await tx.summaryReport.create({
+          data: {
+            ...data,
+            reportType: RECEIPT_SUBMISSION_REPORT_TYPE,
+            clientId: input.clientId,
+            projectId: input.projectId,
+            generatedById: input.session.userId
+          },
+          select: { id: true }
+        });
+        finalizedSubmissionId = record.id;
+      }
 
       await recordAuditLog({
         db: tx,
         module: "inventory",
         entityType: "receipt_intake_submission",
-        entityId: input.submissionId,
+        entityId: finalizedSubmissionId!,
         action: "approve",
-        description: `${input.session.name} approved and finalized receipt intake submission ${input.submissionId}.`,
+        description: `${input.session.name} finalized receipt intake ${finalizedSubmissionId}.`,
         before: {
           status: input.linkedSubmissionParsed?.status || "SUBMITTED"
         },
@@ -357,6 +385,7 @@ export async function runReceiptCommitTransaction(
 
     let requisitionStatus: "PURCHASE_COMPLETED" | null = null;
     if (input.requisitionId && input.linkedRequisition && input.parsedRequisition) {
+      const parsedRequisition = input.parsedRequisition;
       const postedAtIso = new Date().toISOString();
       const postedCost = roundCurrency(
         (input.receiptTotal && input.receiptTotal > 0
@@ -364,8 +393,8 @@ export async function runReceiptCommitTransaction(
           : input.normalizedLines.reduce((sum, line) => sum + line.lineTotal, 0)) || 0
       );
       const nextRequisitionPayload = buildCompletedRequisitionPayload({
-        payload: input.parsedRequisition.payload,
-        submissionId: input.submissionId || null,
+        payload: parsedRequisition.payload,
+        submissionId: finalizedSubmissionId,
         receiptNumber:
           input.receiptNumber || input.traReceiptNumber || input.invoiceReference || null,
         supplierName: supplier?.name || input.receiptSupplierName || null,
@@ -383,6 +412,51 @@ export async function runReceiptCommitTransaction(
         }
       });
 
+      const sourceUsageRequestId = parsedRequisition.payload.sourceUsageRequestId;
+      if (sourceUsageRequestId) {
+        const sourceUsageRequest = await tx.inventoryUsageRequest.findUnique({
+          where: { id: sourceUsageRequestId },
+          select: {
+            id: true,
+            quantity: true,
+            status: true,
+            replenishmentRequisitionId: true,
+            item: { select: { quantityInStock: true } }
+          }
+        });
+        if (
+          sourceUsageRequest &&
+          sourceUsageRequest.replenishmentRequisitionId === input.requisitionId
+        ) {
+          const nextUsageStatus = derivePostReceiptUsageStatus({
+            currentStatus: sourceUsageRequest.status,
+            quantityRequested: sourceUsageRequest.quantity,
+            quantityInStock: sourceUsageRequest.item.quantityInStock
+          });
+          if (nextUsageStatus === "READY_TO_ISSUE") {
+            await tx.inventoryUsageRequest.update({
+              where: { id: sourceUsageRequest.id },
+              data: { status: "READY_TO_ISSUE" }
+            });
+            await recordAuditLog({
+              db: tx,
+              module: "inventory_usage_requests",
+              entityType: "inventory_usage_request",
+              entityId: sourceUsageRequest.id,
+              action: "stock_replenished",
+              description: `Receipt posting made usage request ${sourceUsageRequest.id} ready to issue.`,
+              before: { status: sourceUsageRequest.status },
+              after: {
+                status: nextUsageStatus,
+                requisitionId: input.requisitionId,
+                stock: sourceUsageRequest.item.quantityInStock
+              },
+              actor: auditActorFromSession(input.session)
+            });
+          }
+        }
+      }
+
       await recordAuditLog({
         db: tx,
         module: "expenses",
@@ -391,7 +465,7 @@ export async function runReceiptCommitTransaction(
         action: "purchase_complete",
         description: `${input.session.name} completed requisition purchase posting ${nextRequisitionPayload.requisitionCode}.`,
         before: {
-          status: input.parsedRequisition.payload.status
+          status: parsedRequisition.payload.status
         },
         after: {
           status: nextRequisitionPayload.status,
@@ -415,6 +489,7 @@ export async function runReceiptCommitTransaction(
       lineOutcomes,
       skippedReasons,
       submissionStatus,
+      submissionId: finalizedSubmissionId,
       requisitionStatus
     };
   });

@@ -4,7 +4,7 @@ import type {
   ReceiptType
 } from "@/lib/receipt-approval-classification";
 
-export type ApprovalTab = "requisitions" | "drilling" | "inventory";
+export type ApprovalTab = "requisitions" | "drilling" | "inventory" | "receipts";
 
 export interface DrillingApprovalRow {
   id: string;
@@ -14,6 +14,7 @@ export interface DrillingApprovalRow {
   totalMetersDrilled: number;
   workHours: number;
   approvalStatus: "SUBMITTED";
+  pendingConsumables?: Array<{ itemId: string; itemName: string; quantity: number }> | null;
   project: { id: string; name: string };
   client: { id: string; name: string };
   rig: { id: string; rigCode: string };
@@ -24,7 +25,8 @@ export interface InventoryUsageApprovalRow {
   id: string;
   quantity: number;
   reason: string;
-  status: "SUBMITTED" | "PENDING";
+  status: "SUBMITTED" | "PENDING" | "READY_TO_ISSUE";
+  replenishmentRequisitionId?: string | null;
   createdAt: string;
   requestedForDate: string | null;
   item: { id: string; name: string; sku: string };
@@ -88,6 +90,8 @@ export interface ReceiptSubmissionApprovalRow {
     serialNumber: string;
     receiptDate: string;
     total: number;
+    originalTotal?: number;
+    currency?: string;
     traReceiptNumber: string;
   };
   receiptType: ReceiptType;

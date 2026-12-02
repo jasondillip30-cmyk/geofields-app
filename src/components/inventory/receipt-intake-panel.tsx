@@ -6,12 +6,17 @@ import { buildEmptyScanDiagnostics } from "@/components/inventory/receipt-intake
 import { applyWorkflowSelectionUpdate, formatReceiptPurposeLabel, mapRequisitionTypeToReceiptClassification, mapRequisitionTypeToWorkflowChoice, resolveCreateExpenseForPurpose, resolveWorkflowChoiceFromReview, resolveWorkflowSelectionConfig } from "@/components/inventory/receipt-intake-workflow-utils";
 import { calmMessage, evaluateAutoSaveEligibility, evaluateSaveReadiness, markFrontendMappingGap, readApiError, readJsonPayload, readPayloadMessage, resolveScanFailureNotice } from "@/components/inventory/receipt-intake-save-readiness";
 import { asString, buildManualAssistReview, buildReviewStateFromPayload, buildReviewStateFromSubmission, deriveAllocationStatus, extractReceiptPurposeFromDetails, formatDateTimeText, formatMoneyText, hasMeaningfulExtractedPayload, hasMeaningfulReviewData, isReceiptCommitSuccessPayload, isReceiptExtractSuccessPayload, isDuplicateCommitPayload, normalizeAllocationStatus, readDuplicateReviewPayload } from "@/components/inventory/receipt-intake-review-state";
-import { buildRequisitionMismatchReview, evaluateRequisitionComparison } from "@/components/inventory/receipt-intake-comparison";
+import { evaluateRequisitionComparison } from "@/components/inventory/receipt-intake-comparison";
 import { ReceiptIntakePanelContent } from "@/components/inventory/receipt-intake-panel-content";
 import { applyReviewLinePatch, createManualSeededReview, fetchFocusedRecordPayload, handleReceiptCaptureModeSwitch, handleQrPointerDownSelection, handleQrPointerMoveSelection, handleQrPointerUpSelection, handleReceiptFileSelection, resetFocusedRecordOverlayState, resetScanSessionStateValues } from "@/components/inventory/receipt-intake-panel-actions";
 import { RECEIPT_INTAKE_DEBUG_ENABLED, SCAN_FALLBACK_MESSAGE, type DuplicatePromptState, type ExtractState, type FocusedRecordPayload, type IntakeAllocationStatus, type NoticeTone, type QrCropSelection, type ReceiptClassification, type ReceiptCaptureMode, type ReceiptFollowUpStage, type ReceiptIntakePanelProps, type ReceiptWorkflowChoice, type ReviewLineState, type ScanDiagnosticsState, type ReviewState } from "@/components/inventory/receipt-intake-panel-types";
 import { formatCurrency } from "@/lib/utils";
+import type { CameraScanConfirmPayload, ReceiptCompletionDetails } from "@/components/inventory/receipt-intake-panel-types";
+import { extractCameraReceipt } from "@/components/inventory/receipt-intake-camera-extraction";
 export type { ExpenseOnlyCategory, FieldConfidence, QrDecodeStatus, QrLookupStatus, QrParseStatus, ReadabilityConfidence, ReceiptClassification, ReceiptFollowUpStage, ReceiptIntakePanelProps, ReceiptSnapshotLine, ReceiptWorkflowChoice, RequisitionComparisonResult, ReviewLineState, ReviewState, SaveReadiness, ScanDiagnosticsState, ScanFailureStage, IntakeAllocationStatus, DuplicatePromptState, QrCropSelection, ExtractState, ReceiptPurpose } from "@/components/inventory/receipt-intake-panel-types";
+const EXTRACT_REQUEST_TIMEOUT_MS = 65_000;
+const EXTRACT_REQUEST_TIMEOUT_MESSAGE =
+  "TRA verification response is slow right now. Try Scan again, upload again, or continue with manual review.";
 export function ReceiptIntakePanel({
   canManage,
   items,
@@ -70,12 +75,10 @@ export function ReceiptIntakePanel({
     preferredInputMethod === "MANUAL" ? "MANUAL" : "SCAN"
   );
   const [showMismatchFinalizeConfirm, setShowMismatchFinalizeConfirm] = useState(false);
+  const [mismatchOverrideAccepted, setMismatchOverrideAccepted] = useState(false);
   const [showScannedDetails, setShowScannedDetails] = useState(false);
   const [showFinalizePostingOptions, setShowFinalizePostingOptions] = useState(false);
-  const [finalizeSuccess, setFinalizeSuccess] = useState<{
-    projectName: string;
-    totalAmount: string;
-  } | null>(null);
+  const [finalizeSuccess, setFinalizeSuccess] = useState<ReceiptCompletionDetails | null>(null);
   const [lastScanDiagnostics, setLastScanDiagnostics] = useState<ScanDiagnosticsState | null>(null);
   const [hasScanAttempted, setHasScanAttempted] = useState(false);
   const showDeveloperDebugUi = process.env.NEXT_PUBLIC_RECEIPT_INTAKE_DEBUG_UI === "1";
@@ -137,6 +140,7 @@ export function ReceiptIntakePanel({
     if (requisitionClassification && receiptClassification !== requisitionClassification) {
       setReceiptClassification(requisitionClassification);
       setReceiptWorkflowChoice(mapRequisitionTypeToWorkflowChoice(initialRequisition.type));
+      setMismatchOverrideAccepted(false);
     }
   }, [
     activeSubmission,
@@ -145,15 +149,6 @@ export function ReceiptIntakePanel({
     requisitionClassification,
     review
   ]);
-  useEffect(() => {
-    if (preferredInputMethod === "MANUAL") {
-      setReceiptCaptureMode("MANUAL");
-      return;
-    }
-    if (preferredInputMethod === "SCAN") {
-      setReceiptCaptureMode("SCAN");
-    }
-  }, [preferredInputMethod]);
   useEffect(() => {
     if (!manualInputSelected || review || activeSubmission) {
       return;
@@ -180,9 +175,11 @@ export function ReceiptIntakePanel({
           ? mapRequisitionTypeToReceiptClassification(initialRequisition.type)
           : resolveWorkflowSelectionConfig(workflowChoice).classification),
       receiptWorkflowChoice: workflowChoice,
-      initialRequisition
+      initialRequisition,
+      items
     });
     setReview(seededReview);
+    setMismatchOverrideAccepted(false);
     setFinalizeSuccess(null);
     setNoticeTone("WARNING");
     setNotice("Manual receipt mode started. Fill details directly, then finalize posting.");
@@ -193,11 +190,21 @@ export function ReceiptIntakePanel({
     defaultClientId,
     defaultRigId,
     initialRequisition,
+    items,
     manualInputSelected,
     receiptClassification,
     receiptWorkflowChoice,
     review
   ]);
+  useEffect(() => {
+    if (preferredInputMethod === "MANUAL") {
+      setReceiptCaptureMode("MANUAL");
+      return;
+    }
+    if (preferredInputMethod === "SCAN") {
+      setReceiptCaptureMode("SCAN");
+    }
+  }, [preferredInputMethod]);
   useEffect(() => {
     if (!activeSubmission) {
       setActiveSubmissionId(null);
@@ -216,6 +223,7 @@ export function ReceiptIntakePanel({
       initialRequisition
     });
     setReview(hydrated);
+    setMismatchOverrideAccepted(false);
     setFinalizeSuccess(null);
     setReceiptClassification(hydrated.receiptClassification);
     setReceiptWorkflowChoice(resolveWorkflowChoiceFromReview(hydrated));
@@ -322,6 +330,7 @@ export function ReceiptIntakePanel({
     const workflowConfig = resolveWorkflowSelectionConfig(choice);
     setReceiptWorkflowChoice(choice);
     setReceiptClassification(workflowConfig.classification);
+    setMismatchOverrideAccepted(false);
     setReview((current) =>
       current ? applyWorkflowSelectionUpdate(current, workflowConfig) : current
     );
@@ -333,6 +342,7 @@ export function ReceiptIntakePanel({
       review,
       activeSubmission,
       initialRequisition,
+      items,
       receiptWorkflowChoice,
       receiptClassification,
       defaultClientId,
@@ -344,6 +354,7 @@ export function ReceiptIntakePanel({
       setError,
       setFollowUpStage
     });
+    setMismatchOverrideAccepted(false);
   }
   function closeFocusedRecordOverlay() {
     resetFocusedRecordOverlayState({
@@ -362,7 +373,8 @@ export function ReceiptIntakePanel({
       setShowFinalizePostingOptions,
       setShowTechnicalDetails,
       setShowMismatchFinalizeConfirm,
-      setShowScannedDetails
+      setShowScannedDetails,
+      setMismatchOverrideAccepted
     });
   }
   function handleReceiptFileChange(file: File | null) {
@@ -420,11 +432,138 @@ export function ReceiptIntakePanel({
       setDrawingQrSelection
     });
   }
-  async function handleExtract(options?: { userInitiated?: boolean }) {
+  async function processExtractionPayload({
+    response,
+    payload,
+    receiptFileName,
+    selectedWorkflowChoice,
+    selectedWorkflowConfig,
+    allowAutoSave = true
+  }: {
+    response: Response;
+    payload: unknown;
+    receiptFileName: string;
+    selectedWorkflowChoice: ReceiptWorkflowChoice;
+    selectedWorkflowConfig: ReturnType<typeof resolveWorkflowSelectionConfig>;
+    allowAutoSave?: boolean;
+  }) {
+    if (response.ok && isReceiptExtractSuccessPayload(payload)) {
+      const nextReview = buildReviewStateFromPayload({
+        payload,
+        receiptFileName,
+        defaultClientId,
+        defaultRigId,
+        receiptClassification: selectedWorkflowConfig.classification,
+        receiptWorkflowChoice: selectedWorkflowChoice,
+        initialRequisition
+      });
+      const extractedHasUsableData = hasMeaningfulExtractedPayload(payload.extracted);
+      const mappedReviewHasUsableData = hasMeaningfulReviewData(nextReview);
+      const qrDecodeSucceeded =
+        nextReview.scanDiagnostics.qrDecodeStatus === "DECODED" ||
+        nextReview.scanDiagnostics.qrParseStatus === "PARSED" ||
+        nextReview.scanDiagnostics.qrLookupStatus === "SUCCESS";
+      const shouldFallbackToManual = (!extractedHasUsableData || !mappedReviewHasUsableData) && !qrDecodeSucceeded;
+      if (shouldFallbackToManual) {
+        const fallbackReview = buildManualAssistReview({
+          payload,
+          receiptFileName,
+          defaultClientId,
+          defaultRigId,
+          warning: SCAN_FALLBACK_MESSAGE,
+          fallbackMode: "SCAN_FAILURE",
+          receiptClassification: selectedWorkflowConfig.classification,
+          receiptWorkflowChoice: selectedWorkflowChoice,
+          initialRequisition,
+          items
+        });
+        setReview(fallbackReview);
+        setMismatchOverrideAccepted(false);
+        setLastScanDiagnostics(fallbackReview.scanDiagnostics);
+        setNoticeTone("WARNING");
+        setNotice(resolveScanFailureNotice(fallbackReview));
+        setError(null);
+        setExtractState("FAILED");
+        setFollowUpStage("SCAN");
+        return true;
+      }
+      const effectiveReview = !mappedReviewHasUsableData && qrDecodeSucceeded
+        ? markFrontendMappingGap(nextReview)
+        : nextReview;
+      const requisitionComparison = evaluateRequisitionComparison(effectiveReview, initialRequisition);
+      setReview(effectiveReview);
+      setMismatchOverrideAccepted(false);
+      setLastScanDiagnostics(effectiveReview.scanDiagnostics);
+      const mismatchDetectedFromScan = requisitionComparison?.status === "MISMATCH";
+      const intakeMessage = mismatchDetectedFromScan
+        ? "Scanned receipt differs from the approved requisition. Review differences, then use override if you want to save scanned values."
+        : calmMessage(
+            payload.message ||
+              (effectiveReview.scanStatus === "COMPLETE"
+                ? "Captured from QR/TRA. Review and save."
+                : "Some fields still need review.")
+          );
+      const autoSaveReadiness = evaluateAutoSaveEligibility(effectiveReview);
+      const autoSave = allowAutoSave && canManage && autoSaveEnabled;
+      if (autoSave && autoSaveReadiness.ready && !mismatchDetectedFromScan) {
+        setNoticeTone("SUCCESS");
+        setNotice("Captured from QR/TRA. Finalizing automatically...");
+      } else if (autoSave && !autoSaveReadiness.ready) {
+        setNoticeTone("WARNING");
+        setNotice(
+          `Review recommended before save. ${autoSaveReadiness.reasons[0] || "Some optional fields need confirmation."}`
+        );
+      } else if (mismatchDetectedFromScan) {
+        setNoticeTone("WARNING");
+        setNotice(intakeMessage);
+      } else {
+        setNoticeTone(effectiveReview.scanStatus === "COMPLETE" ? "SUCCESS" : "WARNING");
+        setNotice(
+          effectiveReview.scanDiagnostics.failureStage === "FRONTEND_MAPPING_EMPTY"
+            ? `${intakeMessage} Scan details were captured but field mapping needs manual review.`
+            : intakeMessage
+        );
+      }
+      setExtractState("SUCCESS");
+      setFollowUpStage("SCAN");
+      if (autoSave && autoSaveReadiness.ready && !mismatchDetectedFromScan) {
+        await commitReview(effectiveReview, { auto: true });
+      }
+      return true;
+    }
+    const fallbackReview = buildManualAssistReview({
+      payload,
+      receiptFileName,
+      defaultClientId,
+      defaultRigId,
+      warning:
+        response.ok
+          ? readPayloadMessage(payload, SCAN_FALLBACK_MESSAGE)
+          : readApiError(response, payload, SCAN_FALLBACK_MESSAGE),
+      fallbackMode: "SCAN_FAILURE",
+      receiptClassification: selectedWorkflowConfig.classification,
+      receiptWorkflowChoice: selectedWorkflowChoice,
+      initialRequisition,
+      items
+    });
+    setReview(fallbackReview);
+    setMismatchOverrideAccepted(false);
+    setLastScanDiagnostics(fallbackReview.scanDiagnostics);
+    setNoticeTone("WARNING");
+    setNotice(resolveScanFailureNotice(fallbackReview));
+    setError(null);
+    setExtractState("FAILED");
+    setFollowUpStage("SCAN");
+    return true;
+  }
+  async function handleExtract(options?: { userInitiated?: boolean }, camera?: {
+    capture: CameraScanConfirmPayload;
+    signal: AbortSignal;
+  }) {
     if (!options?.userInitiated) {
       return;
     }
-    if (!receiptFile) {
+    if (!receiptFile && !camera) {
       setError("Please choose a receipt image or PDF first.");
       setExtractState("FAILED");
       return;
@@ -438,6 +577,7 @@ export function ReceiptIntakePanel({
     setHasScanAttempted(true);
     setFinalizeSuccess(null);
     setShowScannedDetails(false);
+    setMismatchOverrideAccepted(false);
     setExtractState("UPLOADING");
     setError(null);
     setNotice(null);
@@ -451,140 +591,42 @@ export function ReceiptIntakePanel({
     setInventoryActionEditorByLine({});
     setShowMismatchInventoryHandling(false);
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 45000);
+    const cancelCamera = () => controller.abort();
+    camera?.signal.addEventListener("abort", cancelCamera, { once: true });
+    const file = camera ? camera.capture.capturedFrameFile : receiptFile;
+    const fileName = file?.name || "Camera QR scan";
+    const timeoutId = setTimeout(() => controller.abort(), EXTRACT_REQUEST_TIMEOUT_MS);
     try {
-      const formData = new FormData();
-      formData.set("receipt", receiptFile);
-      if (debugMode) {
-        formData.set("debug", "1");
-      }
-      if (manualQrAssistEnabled && qrAssistSelection) {
-        formData.set("qrCrop", JSON.stringify(qrAssistSelection));
-      }
-      const response = await fetch("/api/inventory/receipt-intake/extract", {
-        method: "POST",
-        body: formData,
-        signal: controller.signal
-      });
+      const result = camera
+        ? await extractCameraReceipt(camera.capture, controller.signal)
+        : await (async () => {
+            const formData = new FormData();
+            formData.set("receipt", file!);
+            if (debugMode) formData.set("debug", "1");
+            if (manualQrAssistEnabled && qrAssistSelection) formData.set("qrCrop", JSON.stringify(qrAssistSelection));
+            const response = await fetch("/api/inventory/receipt-intake/extract", {
+              method: "POST", body: formData, signal: controller.signal
+            });
+            return { response, payload: await readJsonPayload(response) };
+          })();
+      if (camera?.signal.aborted) return;
       setExtractState("PROCESSING");
-      const payload = await readJsonPayload(response);
-      if (response.ok && isReceiptExtractSuccessPayload(payload)) {
-        const nextReview = buildReviewStateFromPayload({
-          payload,
-          receiptFileName: receiptFile.name,
-          defaultClientId,
-          defaultRigId,
-          receiptClassification: selectedWorkflowConfig.classification,
-          receiptWorkflowChoice,
-          initialRequisition
-        });
-        const extractedHasUsableData = hasMeaningfulExtractedPayload(payload.extracted);
-        const mappedReviewHasUsableData = hasMeaningfulReviewData(nextReview);
-        const qrDecodeSucceeded =
-          nextReview.scanDiagnostics.qrDecodeStatus === "DECODED" ||
-          nextReview.scanDiagnostics.qrParseStatus === "PARSED" ||
-          nextReview.scanDiagnostics.qrLookupStatus === "SUCCESS";
-        const shouldFallbackToManual = (!extractedHasUsableData || !mappedReviewHasUsableData) && !qrDecodeSucceeded;
-        if (shouldFallbackToManual) {
-          const fallbackReview = buildManualAssistReview({
-            payload,
-            receiptFileName: receiptFile.name,
-            defaultClientId,
-            defaultRigId,
-            warning: SCAN_FALLBACK_MESSAGE,
-            fallbackMode: "SCAN_FAILURE",
-            receiptClassification: selectedWorkflowConfig.classification,
-            receiptWorkflowChoice,
-            initialRequisition
-          });
-          setReview(fallbackReview);
-          setLastScanDiagnostics(fallbackReview.scanDiagnostics);
-          setNoticeTone("WARNING");
-          setNotice(resolveScanFailureNotice(fallbackReview));
-          setError(null);
-          setExtractState("FAILED");
-          setFollowUpStage("SCAN");
-          return;
-        }
-        const effectiveReview = !mappedReviewHasUsableData && qrDecodeSucceeded
-          ? markFrontendMappingGap(nextReview)
-          : nextReview;
-        const requisitionComparison = evaluateRequisitionComparison(effectiveReview, initialRequisition);
-        if (requisitionComparison?.status === "MISMATCH") {
-          const mismatchReview = buildRequisitionMismatchReview({
-            scannedReview: effectiveReview,
-            initialRequisition
-          });
-          setReview(mismatchReview);
-          setLastScanDiagnostics(mismatchReview.scanDiagnostics);
-          setNoticeTone("WARNING");
-          setNotice(null);
-          setError(null);
-          setExtractState("SUCCESS");
-          setFollowUpStage("SCAN");
-          return;
-        }
-        setReview(effectiveReview);
-        setLastScanDiagnostics(effectiveReview.scanDiagnostics);
-        const intakeMessage = calmMessage(
-          payload.message ||
-            (effectiveReview.scanStatus === "COMPLETE"
-              ? "Captured from QR/TRA. Review and save."
-              : "Some fields still need review.")
-        );
-        const autoSaveReadiness = evaluateAutoSaveEligibility(effectiveReview);
-        if (canManage && autoSaveEnabled && autoSaveReadiness.ready) {
-          setNoticeTone("SUCCESS");
-          setNotice("Captured from QR/TRA. Finalizing automatically...");
-        } else if (canManage && autoSaveEnabled && !autoSaveReadiness.ready) {
-          setNoticeTone("WARNING");
-          setNotice(
-            `Review recommended before save. ${autoSaveReadiness.reasons[0] || "Some optional fields need confirmation."}`
-          );
-        } else {
-          setNoticeTone(effectiveReview.scanStatus === "COMPLETE" ? "SUCCESS" : "WARNING");
-          setNotice(
-            effectiveReview.scanDiagnostics.failureStage === "FRONTEND_MAPPING_EMPTY"
-              ? `${intakeMessage} Scan details were captured but field mapping needs manual review.`
-              : intakeMessage
-          );
-        }
-        setExtractState("SUCCESS");
-        setFollowUpStage("SCAN");
-        if (canManage && autoSaveEnabled && autoSaveReadiness.ready) {
-          await commitReview(effectiveReview, { auto: true });
-        }
-        return;
-      }
-      const fallbackReview = buildManualAssistReview({
-        payload,
-        receiptFileName: receiptFile.name,
-        defaultClientId,
-        defaultRigId,
-        warning:
-          response.ok
-            ? readPayloadMessage(payload, SCAN_FALLBACK_MESSAGE)
-            : readApiError(response, payload, SCAN_FALLBACK_MESSAGE),
-        fallbackMode: "SCAN_FAILURE",
-        receiptClassification: selectedWorkflowConfig.classification,
-        receiptWorkflowChoice,
-        initialRequisition
+      await processExtractionPayload({
+        ...result,
+        receiptFileName: fileName,
+        selectedWorkflowChoice: receiptWorkflowChoice,
+        selectedWorkflowConfig,
+        allowAutoSave: !camera
       });
-      setReview(fallbackReview);
-      setLastScanDiagnostics(fallbackReview.scanDiagnostics);
-      setNoticeTone("WARNING");
-      setNotice(resolveScanFailureNotice(fallbackReview));
-      setError(null);
-      setExtractState("FAILED");
-      setFollowUpStage("SCAN");
     } catch (scanError) {
+      if (camera?.signal.aborted) return;
       const timeoutMessage =
         scanError instanceof DOMException && scanError.name === "AbortError"
-          ? "Capture is taking longer than expected. You can retry or continue manually."
+          ? EXTRACT_REQUEST_TIMEOUT_MESSAGE
           : null;
       const fallbackReview = buildManualAssistReview({
         payload: null,
-        receiptFileName: receiptFile.name,
+        receiptFileName: fileName,
         defaultClientId,
         defaultRigId,
         warning:
@@ -595,9 +637,11 @@ export function ReceiptIntakePanel({
         fallbackMode: "SCAN_FAILURE",
         receiptClassification: selectedWorkflowConfig.classification,
         receiptWorkflowChoice,
-        initialRequisition
+        initialRequisition,
+        items
       });
       setReview(fallbackReview);
+      setMismatchOverrideAccepted(false);
       setLastScanDiagnostics(fallbackReview.scanDiagnostics);
       setNoticeTone("WARNING");
       setNotice(resolveScanFailureNotice(fallbackReview));
@@ -605,6 +649,7 @@ export function ReceiptIntakePanel({
       setExtractState("FAILED");
       setFollowUpStage("SCAN");
     } finally {
+      camera?.signal.removeEventListener("abort", cancelCamera);
       clearTimeout(timeoutId);
       setExtractState((current) =>
         current === "UPLOADING" || current === "PROCESSING" ? "FAILED" : current
@@ -621,7 +666,21 @@ export function ReceiptIntakePanel({
     nextReview: ReviewState,
     options: { auto: boolean; allowDuplicateSave?: boolean }
   ) {
-    const readiness = evaluateSaveReadiness(nextReview);
+    const comparison = evaluateRequisitionComparison(nextReview, initialRequisition);
+    const mismatchRequiresOverride =
+      comparison?.status === "MISMATCH" && !mismatchOverrideAccepted;
+    if (mismatchRequiresOverride) {
+      const mismatchMessage =
+        "Receipt does not match the approved requisition. Click 'Override and use scanned receipt data' before saving.";
+      if (options.auto) {
+        setNoticeTone("WARNING");
+        setNotice(mismatchMessage);
+      } else {
+        setError(mismatchMessage);
+      }
+      return;
+    }
+    const readiness = evaluateSaveReadiness(nextReview, canManage);
     if (!readiness.ready) {
       setError(readiness.reasons[0] || "Complete required receipt context before saving.");
       return;
@@ -687,6 +746,7 @@ export function ReceiptIntakePanel({
             taxOffice: nextReview.taxOffice,
             ocrTextPreview: nextReview.rawTextPreview,
             currency: nextReview.currency,
+            fx: nextReview.currency === "TZS" ? nextReview.fx ?? null : null,
             subtotal: Number(nextReview.subtotal || 0),
             tax: Number(nextReview.tax || 0),
             total: Number(nextReview.total || 0)
@@ -761,9 +821,17 @@ export function ReceiptIntakePanel({
       }
       const submissionStatus = asString(payload?.data?.submissionStatus);
       const submissionReference = asString(payload?.data?.submissionId);
-      const projectName =
-        projects.find((project) => project.id === nextReview.projectId)?.name || "No linked project";
-      const totalAmount = formatMoneyText(nextReview.total, nextReview.currency);
+      const isStockPurchase = resolveWorkflowChoiceFromReview(nextReview) === "STOCK_PURCHASE";
+      const completionDetails = {
+        destinationLabel: isStockPurchase ? "Stock location" : "Project",
+        destination: isStockPurchase
+          ? locations.find((location) => location.id === nextReview.locationToId)?.name || "Workshop inventory"
+          : projects.find((project) => project.id === nextReview.projectId)?.name || "No linked project",
+        totalAmount: [
+          formatMoneyText(String(payload.data.totals?.total ?? nextReview.total), nextReview.currency),
+          ...(typeof payload.data.postedUsdTotal === "number" ? [`${formatMoneyText(String(payload.data.postedUsdTotal), "USD")} equivalent`] : [])
+        ].join(" · ")
+      };
       if (submissionStatus === "PENDING_REVIEW") {
         setNoticeTone("SUCCESS");
         setNotice(
@@ -772,10 +840,7 @@ export function ReceiptIntakePanel({
             : "Submitted for review. A manager/admin will verify and finalize posting."
         );
         setLastSavedAllocationStatus(normalizeAllocationStatus(payload?.data?.allocationStatus));
-        setFinalizeSuccess({
-          projectName,
-          totalAmount
-        });
+        setFinalizeSuccess(completionDetails);
         setReview(null);
         setActiveSubmissionId(null);
         setReceiptFile(null);
@@ -837,10 +902,7 @@ export function ReceiptIntakePanel({
         }
       }
       setLastSavedAllocationStatus(allocationStatus);
-      setFinalizeSuccess({
-        projectName,
-        totalAmount
-      });
+      setFinalizeSuccess(completionDetails);
       setReview(null);
       setActiveSubmissionId(null);
       setReceiptFile(null);
@@ -868,6 +930,59 @@ export function ReceiptIntakePanel({
       return applyReviewLinePatch(current, lineId, patch);
     });
   }
+  function addScannedLineItem() {
+    const nextLineId = `manual-scan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setReview((current) => {
+      if (!current) {
+        return current;
+      }
+      const initialMode: ReviewLineState["mode"] =
+        current.receiptClassification === "EXPENSE_ONLY"
+          ? "EXPENSE_ONLY"
+          : current.receiptClassification === "INTERNAL_TRANSFER"
+            ? "MATCH"
+            : "NEW";
+      const manualLine: ReviewLineState = {
+        id: nextLineId,
+        description: "Manual scanned line item",
+        quantity: "1",
+        unitPrice: "0",
+        lineTotal: "0",
+        extractionConfidence: "LOW",
+        selectedCategory: "OTHER",
+        suggestedCategory: null,
+        categoryReason: "Added manually while reviewing scanned receipt details.",
+        mode: initialMode,
+        selectedItemId: "",
+        matchConfidence: "NONE",
+        matchScore: 0,
+        newItemName: "Manual scanned line item",
+        newItemSku: "",
+        newItemMinimumStockLevel: "0"
+      };
+      return {
+        ...current,
+        lines: [...current.lines, manualLine]
+      };
+    });
+    setInventoryActionEditorByLine((current) => ({ ...current, [nextLineId]: true }));
+    setShowMismatchInventoryHandling(true);
+    setFollowUpStage("REVIEW");
+    setNoticeTone("WARNING");
+    setNotice("Manual scanned line item added. Complete qty, unit price, and totals before saving.");
+    setError(null);
+  }
+  function requestMismatchOverride() {
+    setShowMismatchFinalizeConfirm(true);
+  }
+  function acceptMismatchOverrideAndContinue() {
+    setMismatchOverrideAccepted(true);
+    setShowMismatchFinalizeConfirm(false);
+    setFollowUpStage("FINALIZE");
+    setNoticeTone("WARNING");
+    setNotice("Mismatch override accepted. Saving will keep scanned/manual receipt values.");
+    setError(null);
+  }
   async function openFocusedRecord(record: FocusedLinkedRecord) {
     setFocusedRecordLoading(true);
     setFocusedRecordError(null);
@@ -892,6 +1007,7 @@ export function ReceiptIntakePanel({
       ? activeScanDiagnostics || buildEmptyScanDiagnostics()
       : null;
   const mismatchDetected = requisitionComparison?.status === "MISMATCH";
+  const mismatchOverrideReady = !mismatchDetected || mismatchOverrideAccepted;
   const inventoryActionNeeded = useMemo(() => {
     if (!review) {
       return false;
@@ -902,7 +1018,10 @@ export function ReceiptIntakePanel({
         (line.mode === "MATCH" && !line.selectedItemId.trim())
     );
   }, [review]);
-  const showAdvancedLineItemEditor = followUpStage === "REVIEW" && showMismatchInventoryHandling;
+  const showAdvancedLineItemEditor = followUpStage === "REVIEW" && (
+    showMismatchInventoryHandling ||
+    (review?.requisitionType === "INVENTORY_STOCK_UP" && Boolean(review.scanFallbackMode))
+  );
   const guidedStep = useMemo<1 | 2 | 3 | 4>(() => {
     if (finalizeSuccess) {
       return 4;
@@ -954,10 +1073,10 @@ export function ReceiptIntakePanel({
       mismatchStepProps={{
         showMismatchFinalizeConfirm,
         setShowMismatchFinalizeConfirm,
-        setFollowUpStage,
         showScannedDetails,
         setShowScannedDetails,
-        requisitionComparison
+        requisitionComparison,
+        acceptMismatchOverrideAndContinue
       }}
       guidedStagesProps={{
         finalizeSuccess,
@@ -978,6 +1097,7 @@ export function ReceiptIntakePanel({
         extractState,
         handleReceiptFileChange,
         handleExtract,
+        handleCameraExtract: (capture, signal) => handleExtract({ userInitiated: true }, { capture, signal }),
         canManage,
         autoSaveEnabled,
         setAutoSaveEnabled,
@@ -995,6 +1115,7 @@ export function ReceiptIntakePanel({
         setDebugMode,
         review,
         mismatchDetected,
+        canInspectScannedDetails: Boolean(requisitionComparison?.canInspectScannedDetails),
         showScannedDetails,
         setShowScannedDetails,
         setReview,
@@ -1005,9 +1126,11 @@ export function ReceiptIntakePanel({
         showAdvancedLineItemEditor,
         items,
         updateLine,
+        addScannedLineItem,
         inventoryActionEditorByLine,
         setInventoryActionEditorByLine,
-        setShowMismatchFinalizeConfirm,
+        mismatchOverrideAccepted,
+        requestMismatchOverride,
         requisitionComparison,
         showFinalizePostingOptions,
         setShowFinalizePostingOptions,
@@ -1025,7 +1148,8 @@ export function ReceiptIntakePanel({
         showTechnicalDetails,
         setShowTechnicalDetails,
         handleCommit,
-        saving
+        saving,
+        mismatchOverrideReady
       }}
       focusedOverlayProps={{
         focusedOverlayMounted,

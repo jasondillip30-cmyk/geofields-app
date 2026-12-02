@@ -1,13 +1,14 @@
 import { roundCurrency } from "@/lib/inventory-server";
 import { findDate, findPattern, toStringValue } from "@/lib/inventory-receipt-intake-parse-utils";
 import type {
+  ReceiptQrDecodeAttempt,
   ReceiptFieldReadability,
   ReceiptHeaderExtraction,
   ReceiptQrContentType,
   ReceiptQrDecodeStatus,
   ReceiptQrParseStatus,
   ReceiptQrResult
-} from "@/lib/inventory-receipt-intake";
+} from "@/lib/inventory-receipt-intake-types";
 
 export function buildQrFailureResult({
   decodeStatus,
@@ -17,6 +18,7 @@ export function buildQrFailureResult({
   imageLoaded = false,
   isQrOnlyImage = false,
   attemptedPasses = [],
+  attemptOutcomes = [],
   variantCount = 0
 }: {
   decodeStatus: ReceiptQrDecodeStatus;
@@ -26,6 +28,7 @@ export function buildQrFailureResult({
   imageLoaded?: boolean;
   isQrOnlyImage?: boolean;
   attemptedPasses?: string[];
+  attemptOutcomes?: ReceiptQrDecodeAttempt[];
   variantCount?: number;
 }): ReceiptQrResult {
   return {
@@ -49,7 +52,8 @@ export function buildQrFailureResult({
         success: false,
         status: decodeStatus,
         pass: "",
-        reason: failureReason
+        reason: failureReason,
+        attemptCount: attemptOutcomes.length || attemptedPasses.length
       },
       classification: {
         success: false,
@@ -74,7 +78,8 @@ export function buildQrFailureResult({
       imageLoaded,
       attemptedPasses,
       successfulPass: "",
-      variantCount
+      variantCount,
+      attemptOutcomes
     }
   };
 }
@@ -85,12 +90,14 @@ export function parseQrPayload(
     decodePass?: string;
     isQrOnlyImage?: boolean;
     attemptedPasses?: string[];
+    attemptOutcomes?: ReceiptQrDecodeAttempt[];
     variantCount?: number;
   }
 ): ReceiptQrResult {
   const decodePass = options?.decodePass || "";
   const isQrOnlyImage = Boolean(options?.isQrOnlyImage);
   const attemptedPasses = options?.attemptedPasses || [];
+  const attemptOutcomes = options?.attemptOutcomes || [];
   const variantCount = Number(options?.variantCount || 0);
   const rawDecodedValue = typeof rawValue === "string" ? rawValue : "";
   const normalizedRaw = normalizeDecodedQrValue(rawDecodedValue);
@@ -100,6 +107,7 @@ export function parseQrPayload(
       failureReason: "No QR detected",
       isQrOnlyImage,
       attemptedPasses,
+      attemptOutcomes,
       variantCount,
       warnings: ["No QR detected. Continuing with OCR fallback."]
     });
@@ -126,7 +134,8 @@ export function parseQrPayload(
           success: true,
           status: "DECODED",
           pass: decodePass,
-          reason: ""
+          reason: "",
+          attemptCount: attemptOutcomes.length || attemptedPasses.length
         },
         classification: {
           success: false,
@@ -151,39 +160,56 @@ export function parseQrPayload(
         imageLoaded: true,
         attemptedPasses,
         successfulPass: decodePass,
-        variantCount
+        variantCount,
+        attemptOutcomes
       }
     };
   }
 
-  const extractedUrlCandidate = extractVerificationUrlCandidate(normalizedRaw);
-  const contentType = detectQrContentType(extractedUrlCandidate || normalizedRaw);
+  // Parse JSON before loose text or URL detection, without normalizing its string values.
+  const json = parseQrJson(rawDecodedValue.trim()) ?? parseQrJson(normalizedRaw);
+  const extractedUrlCandidate = json ? json.verificationUrl : extractVerificationUrlCandidate(normalizedRaw);
+  const contentType = json ? "STRUCTURED_TEXT" : detectQrContentType(extractedUrlCandidate || normalizedRaw);
   let parsed: Partial<ReceiptHeaderExtraction> = {};
   let verificationUrl = "";
+  let inferredFromTraPath = false;
 
-  if (contentType === "URL") {
+  if (json) {
+    parsed = mergeParsedFields(parsed, json.fields);
+    verificationUrl = json.verificationUrl;
+  } else if (contentType === "URL") {
     const asUrl = toUrl(extractedUrlCandidate || normalizedRaw);
     if (asUrl) {
       verificationUrl = asUrl.toString();
       parsed = mergeParsedFields(parsed, parseQrFromUrl(asUrl));
+      const pathToken = readTraTokenFromPath(asUrl);
+      const hasQueryVerification = Boolean(
+        asUrl.searchParams.get("verifyCode") ||
+          asUrl.searchParams.get("verificationCode") ||
+          asUrl.searchParams.get("code") ||
+          asUrl.searchParams.get("vcode") ||
+          asUrl.searchParams.get("verification")
+      );
+      const hasQueryTraNumber = Boolean(
+        asUrl.searchParams.get("zNo") ||
+          asUrl.searchParams.get("znumber") ||
+          asUrl.searchParams.get("zno") ||
+          asUrl.searchParams.get("traReceiptNumber") ||
+          asUrl.searchParams.get("controlNo") ||
+          asUrl.searchParams.get("controlNumber")
+      );
+      inferredFromTraPath =
+        (Boolean(pathToken.verificationCode) && !hasQueryVerification) ||
+        (Boolean(pathToken.traReceiptNumber) && !hasQueryTraNumber);
     } else {
       verificationUrl = extractVerificationUrlCandidate(normalizedRaw);
     }
   } else if (contentType === "STRUCTURED_TEXT") {
-    const asJson = parseQrJson(normalizedRaw);
-    if (asJson) {
-      parsed = mergeParsedFields(parsed, asJson);
-    }
     parsed = mergeParsedFields(parsed, parseQrKeyValueText(normalizedRaw));
     parsed = mergeParsedFields(parsed, parseGenericKeyValueText(normalizedRaw));
     const embeddedUrl = extractVerificationUrlCandidate(normalizedRaw);
     if (embeddedUrl) {
       verificationUrl = embeddedUrl;
-    }
-  } else {
-    const asJson = parseQrJson(normalizedRaw);
-    if (asJson) {
-      parsed = mergeParsedFields(parsed, asJson);
     }
   }
 
@@ -193,7 +219,8 @@ export function parseQrPayload(
   if (verificationUrl) {
     const parsedFromUrl = toUrl(verificationUrl);
     if (parsedFromUrl) {
-      parsed = mergeParsedFields(parsed, parseQrFromUrl(parsedFromUrl));
+      const urlFields = parseQrFromUrl(parsedFromUrl);
+      parsed = json ? mergeParsedFields(urlFields, parsed) : mergeParsedFields(parsed, urlFields);
     }
   }
 
@@ -224,6 +251,9 @@ export function parseQrPayload(
   if (verificationUrl && !isTraVerification) {
     warnings.push("QR URL is non-TRA. Stored as a standard verification link.");
   }
+  if (inferredFromTraPath) {
+    warnings.push("Verification/control IDs were inferred from the TRA QR URL path. Please verify before saving.");
+  }
   const failureReason = parseStatus === "UNPARSED" ? "QR decoded but parse failed" : "";
 
   return {
@@ -247,7 +277,8 @@ export function parseQrPayload(
         success: true,
         status: "DECODED",
         pass: decodePass,
-        reason: ""
+        reason: "",
+        attemptCount: attemptOutcomes.length || attemptedPasses.length
       },
       classification: {
         success: true,
@@ -272,7 +303,8 @@ export function parseQrPayload(
       imageLoaded: true,
       attemptedPasses,
       successfulPass: decodePass,
-      variantCount
+      variantCount,
+      attemptOutcomes
     }
   };
 }
@@ -397,6 +429,7 @@ export function parseQrFromUrl(url: URL): Partial<ReceiptHeaderExtraction> {
     const parsed = Number(value.replace(/,/g, ""));
     return Number.isFinite(parsed) ? roundCurrency(parsed) : 0;
   };
+  const inferredTraToken = readTraTokenFromPath(url);
 
   return {
     receiptNumber: valueFrom(
@@ -408,13 +441,18 @@ export function parseQrFromUrl(url: URL): Partial<ReceiptHeaderExtraction> {
       "receiptnumber",
       "receiptno"
     ),
-    verificationCode: valueFrom("verifyCode", "verificationCode", "code", "vcode", "verification"),
+    verificationCode:
+      valueFrom("verifyCode", "verificationCode", "code", "vcode", "verification") ||
+      inferredTraToken.verificationCode,
     supplierName: valueFrom("supplier", "merchant", "seller", "name", "supplierName", "businessName", "traderName"),
     tin: valueFrom("tin", "supplierTin", "merchantTin"),
     vrn: valueFrom("vrn", "vatNo", "vat"),
     serialNumber: valueFrom("serial", "serialNo", "sno", "serialNumber"),
     receiptDate: normalizeQrDate(valueFrom("date", "receiptDate", "issuedDate", "transactionDate")),
     receiptTime: valueFrom("time", "receiptTime", "issuedTime"),
+    traReceiptNumber:
+      valueFrom("zNo", "znumber", "zno", "traReceiptNumber", "controlNo", "controlNumber") ||
+      inferredTraToken.traReceiptNumber,
     taxOffice: valueFrom("office", "taxOffice", "taxAuthority"),
     subtotal: numberFrom("subtotal", "subTotal", "amountBeforeTax", "netAmount"),
     tax: numberFrom("tax", "vat", "vatAmount"),
@@ -422,10 +460,47 @@ export function parseQrFromUrl(url: URL): Partial<ReceiptHeaderExtraction> {
   };
 }
 
-function parseQrJson(raw: string): Partial<ReceiptHeaderExtraction> | null {
+function readTraTokenFromPath(url: URL) {
+  if (!isTraVerificationUrl(url.toString())) {
+    return { verificationCode: "", traReceiptNumber: "" };
+  }
+  const segments = url.pathname
+    .split("/")
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    })
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+  const token = segments[segments.length - 1] || "";
+  const matched = token.match(/^([0-9a-z\-]{6,32})[_]([0-9a-z\-]{1,16})$/i);
+  if (!matched) {
+    return { verificationCode: "", traReceiptNumber: "" };
+  }
+  const verificationCode = matched[1]?.trim().toUpperCase() || "";
+  const traReceiptNumber = matched[2]?.trim().toUpperCase() || "";
+  if (!verificationCode || !traReceiptNumber) {
+    return { verificationCode: "", traReceiptNumber: "" };
+  }
+  if (!/[0-9]/.test(verificationCode) || !/[a-z]/i.test(verificationCode)) {
+    return { verificationCode: "", traReceiptNumber: "" };
+  }
+  if (!/[0-9]/.test(traReceiptNumber)) {
+    return { verificationCode: "", traReceiptNumber: "" };
+  }
+  return {
+    verificationCode,
+    traReceiptNumber
+  };
+}
+
+function parseQrJson(raw: string): { fields: Partial<ReceiptHeaderExtraction>; verificationUrl: string } | null {
   try {
     const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") {
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return null;
     }
     const obj = parsed as Record<string, unknown>;
@@ -435,18 +510,21 @@ function parseQrJson(raw: string): Partial<ReceiptHeaderExtraction> | null {
     };
 
     return {
-      supplierName: toStringValue(obj.supplier || obj.merchant || obj.storeName),
-      tin: toStringValue(obj.tin),
-      vrn: toStringValue(obj.vrn || obj.vatNo),
-      serialNumber: toStringValue(obj.serialNo || obj.serial),
-      receiptNumber: toStringValue(obj.receiptNo || obj.receiptNumber || obj.receipt),
-      verificationCode: toStringValue(obj.verificationCode || obj.verifyCode || obj.code),
-      receiptDate: normalizeQrDate(toStringValue(obj.date || obj.receiptDate)),
-      receiptTime: toStringValue(obj.time || obj.receiptTime),
-      taxOffice: toStringValue(obj.taxOffice || obj.office),
-      subtotal: numberOf(obj.subtotal || obj.subTotal),
-      tax: numberOf(obj.tax || obj.vat),
-      total: numberOf(obj.total || obj.amount)
+      verificationUrl: toUrl(toStringValue(obj.verificationUrl || obj.verifyUrl))?.toString() || "",
+      fields: {
+        supplierName: toStringValue(obj.supplier || obj.merchant || obj.storeName),
+        tin: toStringValue(obj.tin),
+        vrn: toStringValue(obj.vrn || obj.vatNo),
+        serialNumber: toStringValue(obj.serialNo || obj.serial),
+        receiptNumber: toStringValue(obj.receiptNo || obj.receiptNumber || obj.receipt),
+        verificationCode: toStringValue(obj.verificationCode || obj.verifyCode || obj.code),
+        receiptDate: normalizeQrDate(toStringValue(obj.date || obj.receiptDate)),
+        receiptTime: toStringValue(obj.time || obj.receiptTime),
+        taxOffice: toStringValue(obj.taxOffice || obj.office),
+        subtotal: numberOf(obj.subtotal || obj.subTotal),
+        tax: numberOf(obj.tax || obj.vat),
+        total: numberOf(obj.total || obj.amount)
+      }
     };
   } catch {
     return null;

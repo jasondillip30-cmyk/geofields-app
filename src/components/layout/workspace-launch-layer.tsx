@@ -18,6 +18,14 @@ import {
   type AnalyticsScopeIntent
 } from "@/lib/analytics-scope";
 import { canAccess } from "@/lib/auth/permissions";
+import { advanceLaunchWheelGesture, EMPTY_LAUNCH_WHEEL_GESTURE, launchWheelPixels } from "@/lib/workspace-launch-gesture";
+import {
+  buildWorkshopScopedHref,
+  canUseWorkshopFromLaunch,
+  canUnlockAllProjectsFromLaunch,
+  resolveProjectLaunchDestination,
+  resolveWorkshopLaunchDestination
+} from "@/lib/auth/workspace-launch-access";
 import {
   buildDeterministicProjectMarkers,
   FALLBACK_WORKSPACE_MARKERS,
@@ -64,8 +72,7 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
   const suppressMarkerClicksUntilRef = useRef(0);
   const touchStartedOnInteractiveControlRef = useRef(false);
   const touchGestureArmedRef = useRef(false);
-  const lastPointerYRef = useRef<number | null>(null);
-  const wheelUnlockDirectionRef = useRef<1 | -1 | 0>(0);
+  const wheelGestureRef = useRef(EMPTY_LAUNCH_WHEEL_GESTURE);
 
   useEffect(() => {
     progressRef.current = progress;
@@ -77,7 +84,7 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
       setIsInteracting(false);
       setProgress(0);
       progressRef.current = 0;
-      wheelUnlockDirectionRef.current = 0;
+      wheelGestureRef.current = EMPTY_LAUNCH_WHEEL_GESTURE;
       touchGestureArmedRef.current = false;
       touchStartYRef.current = null;
       touchMovedRef.current = false;
@@ -88,7 +95,7 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
     setIsInteracting(false);
     setProgress(1);
     progressRef.current = 1;
-    wheelUnlockDirectionRef.current = 0;
+    wheelGestureRef.current = EMPTY_LAUNCH_WHEEL_GESTURE;
     touchGestureArmedRef.current = false;
     touchStartYRef.current = null;
     touchMovedRef.current = false;
@@ -161,14 +168,10 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
   }, [role]);
 
   const workshopDestination = useMemo(() => {
-    if (role && canAccess(role, "inventory:view")) {
-      return "/inventory";
-    }
-    if (role && canAccess(role, "maintenance:view")) {
-      return "/maintenance";
-    }
-    return "/rigs";
+    return resolveWorkshopLaunchDestination(role);
   }, [role]);
+  const canUseWorkshopEntry = useMemo(() => canUseWorkshopFromLaunch(role), [role]);
+  const canUnlockAllProjects = useMemo(() => canUnlockAllProjectsFromLaunch(role), [role]);
 
   const withSharedDateQuery = useCallback(
     (baseParams?: URLSearchParams) => {
@@ -195,7 +198,7 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
       setIsInteracting(false);
       setProgress(1);
       progressRef.current = 1;
-      wheelUnlockDirectionRef.current = 0;
+      wheelGestureRef.current = EMPTY_LAUNCH_WHEEL_GESTURE;
       window.setTimeout(() => {
         onRequestClose();
         router.push(href);
@@ -232,20 +235,24 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
   }, [allProjectsDestination, closeAndNavigate, filters.from, filters.to, withSharedDateQuery]);
 
   const handleOpenWorkshop = useCallback(() => {
-    const params = withSharedDateQuery();
-    params.set("workspace", "workshop");
-    params.set("projectId", "all");
-    params.set("clientId", "all");
-    params.set("rigId", "all");
-    closeAndNavigate(`${workshopDestination}?${params.toString()}`, {
+    if (!canUseWorkshopEntry) {
+      return;
+    }
+    closeAndNavigate(
+      buildWorkshopScopedHref(workshopDestination, {
+        from: filters.from,
+        to: filters.to
+      }),
+      {
       workspaceMode: "workshop",
       projectId: "all",
       clientId: "all",
       rigId: "all",
       from: filters.from,
       to: filters.to
-    });
-  }, [closeAndNavigate, filters.from, filters.to, withSharedDateQuery, workshopDestination]);
+      }
+    );
+  }, [canUseWorkshopEntry, closeAndNavigate, filters.from, filters.to, workshopDestination]);
 
   const handleOpenProjectOperations = useCallback(
     (markerId: string) => {
@@ -261,7 +268,8 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
       params.set("projectId", marker.id);
       params.set("clientId", "all");
       params.set("rigId", "all");
-      closeAndNavigate(`/spending?${params.toString()}`, {
+      const destination = resolveProjectLaunchDestination(role);
+      closeAndNavigate(`${destination}?${params.toString()}`, {
         workspaceMode: "project",
         projectId: marker.id,
         clientId: "all",
@@ -270,7 +278,7 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
         to: filters.to
       });
     },
-    [closeAndNavigate, filters.from, filters.to, hasLiveProjectMarkers, markers, withSharedDateQuery]
+    [closeAndNavigate, filters.from, filters.to, hasLiveProjectMarkers, markers, role, withSharedDateQuery]
   );
 
   const finalizeGesture = useCallback(() => {
@@ -278,14 +286,20 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
       return;
     }
     setIsInteracting(false);
+    if (!canUnlockAllProjects) {
+      setProgress(0);
+      progressRef.current = 0;
+      wheelGestureRef.current = EMPTY_LAUNCH_WHEEL_GESTURE;
+      return;
+    }
     if (progressRef.current >= UNLOCK_THRESHOLD) {
       handleUnlockToAllProjects();
       return;
     }
     setProgress(0);
     progressRef.current = 0;
-    wheelUnlockDirectionRef.current = 0;
-  }, [handleUnlockToAllProjects, open]);
+    wheelGestureRef.current = EMPTY_LAUNCH_WHEEL_GESTURE;
+  }, [canUnlockAllProjects, handleUnlockToAllProjects, open]);
 
   const scheduleFinalizeGesture = useCallback(() => {
     if (finalizeTimerRef.current !== null) {
@@ -294,7 +308,7 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
     finalizeTimerRef.current = window.setTimeout(() => {
       finalizeTimerRef.current = null;
       finalizeGesture();
-    }, 140);
+    }, 240);
   }, [finalizeGesture]);
 
   const adjustProgress = useCallback((nextValue: number) => {
@@ -304,42 +318,41 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
   }, []);
 
   const processWheelIntent = useCallback(
-    (deltaY: number, clientY: number, target: EventTarget | null, preventDefault?: () => void) => {
+    (event: WheelEvent) => {
       if (!open || commitInFlightRef.current) {
         return;
       }
-      if (isInteractiveGestureTarget(target)) {
+      if (!canUnlockAllProjects) {
         return;
       }
-      const effectiveClientY = resolveGestureClientY(clientY, lastPointerYRef.current);
-      if (requiresBottomZoneForWheelUnlock() && !isWithinBottomEdgeGestureZone(effectiveClientY)) {
+      if (isInteractiveGestureTarget(event.target)) {
         return;
       }
-      if (Math.abs(deltaY) < 0.5) {
+      const pixels = launchWheelPixels(event, window.innerHeight);
+      if (!pixels) {
         return;
       }
-      preventDefault?.();
+      event.preventDefault();
       setIsInteracting(true);
-      if (wheelUnlockDirectionRef.current === 0) {
-        wheelUnlockDirectionRef.current = deltaY >= 0 ? 1 : -1;
-      }
-      const normalizedDelta = deltaY * wheelUnlockDirectionRef.current;
-      if (progressRef.current <= 0.02 && normalizedDelta < 0) {
-        wheelUnlockDirectionRef.current = deltaY >= 0 ? 1 : -1;
-      }
-      const nextProgress = clamp(progressRef.current + normalizedDelta * PROGRESS_PER_WHEEL_PIXEL, 0, 1);
+      wheelGestureRef.current = advanceLaunchWheelGesture(wheelGestureRef.current, pixels, Date.now());
+      const nextProgress = clamp(wheelGestureRef.current.distance * PROGRESS_PER_WHEEL_PIXEL, 0, 1);
       adjustProgress(nextProgress);
-      if (nextProgress >= UNLOCK_THRESHOLD && wheelUnlockDirectionRef.current === 1) {
+      if (nextProgress >= UNLOCK_THRESHOLD) {
         handleUnlockToAllProjects();
         return;
       }
       scheduleFinalizeGesture();
     },
-    [adjustProgress, handleUnlockToAllProjects, open, scheduleFinalizeGesture]
+    [adjustProgress, canUnlockAllProjects, handleUnlockToAllProjects, open, scheduleFinalizeGesture]
   );
 
   const handleTouchStart = useCallback((event: React.TouchEvent<HTMLDivElement>) => {
     if (!open || commitInFlightRef.current) {
+      return;
+    }
+    if (!canUnlockAllProjects) {
+      setIsInteracting(false);
+      touchGestureArmedRef.current = false;
       return;
     }
     touchStartedOnInteractiveControlRef.current = isInteractiveGestureTarget(event.target);
@@ -347,7 +360,6 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
     touchLastYRef.current = touchStartY;
     touchStartYRef.current = touchStartY;
     touchMovedRef.current = false;
-    lastPointerYRef.current = touchStartY;
     touchGestureArmedRef.current = false;
     if (
       touchStartedOnInteractiveControlRef.current ||
@@ -359,7 +371,7 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
     }
     touchGestureArmedRef.current = true;
     setIsInteracting(true);
-  }, [open]);
+  }, [canUnlockAllProjects, open]);
 
   const handleTouchMove = useCallback(
     (event: React.TouchEvent<HTMLDivElement>) => {
@@ -390,6 +402,15 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
       if (!open || commitInFlightRef.current) {
         return;
       }
+      if (!canUnlockAllProjects) {
+        touchMovedRef.current = false;
+        touchLastYRef.current = null;
+        touchStartYRef.current = null;
+        touchStartedOnInteractiveControlRef.current = false;
+        touchGestureArmedRef.current = false;
+        setIsInteracting(false);
+        return;
+      }
       const touchStartY = touchStartYRef.current;
       const resolvedTouchEndY =
         typeof touchEndY === "number" ? touchEndY : touchLastYRef.current;
@@ -417,7 +438,7 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
       }
       finalizeGesture();
     },
-    [finalizeGesture, handleUnlockToAllProjects, open]
+    [canUnlockAllProjects, finalizeGesture, handleUnlockToAllProjects, open]
   );
 
   const handleTouchEnd = useCallback(
@@ -468,27 +489,11 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
       return;
     }
     const handleWindowWheel = (event: WheelEvent) => {
-      processWheelIntent(event.deltaY, event.clientY, event.target, () => event.preventDefault());
-    };
-    const handleWindowPointerMove = (event: PointerEvent) => {
-      if (!Number.isFinite(event.clientY) || event.clientY <= 0) {
-        return;
-      }
-      lastPointerYRef.current = event.clientY;
-    };
-    const handleWindowMouseMove = (event: MouseEvent) => {
-      if (!Number.isFinite(event.clientY) || event.clientY <= 0) {
-        return;
-      }
-      lastPointerYRef.current = event.clientY;
+      processWheelIntent(event);
     };
     window.addEventListener("wheel", handleWindowWheel, { passive: false });
-    window.addEventListener("pointermove", handleWindowPointerMove, { passive: true });
-    window.addEventListener("mousemove", handleWindowMouseMove, { passive: true });
     return () => {
       window.removeEventListener("wheel", handleWindowWheel);
-      window.removeEventListener("pointermove", handleWindowPointerMove);
-      window.removeEventListener("mousemove", handleWindowMouseMove);
     };
   }, [open, processWheelIntent]);
 
@@ -523,30 +528,41 @@ export function WorkspaceLaunchLayer({ open, onRequestClose }: WorkspaceLaunchLa
             markers={markers}
             markerSelectableById={markerSelectableById}
             isMarkerClickSuppressed={isMarkerClickSuppressed}
-            onWorkshopClick={handleOpenWorkshop}
+            onWorkshopClick={canUseWorkshopEntry ? handleOpenWorkshop : undefined}
             onMarkerSelect={handleOpenProjectOperations}
-            className="mx-auto"
+            className="mx-auto !max-w-[min(640px,calc(100svh-190px))]"
           />
+          {canUnlockAllProjects && (
+            <div className="relative z-50 mt-3 flex justify-center">
+              <button type="button" className="gf-btn-secondary min-h-11" onClick={handleUnlockToAllProjects}>
+                All projects
+              </button>
+            </div>
+          )}
         </div>
       </main>
-      <div
-        data-testid="workspace-launch-gesture-zone"
-        className="absolute inset-x-0 bottom-0 z-40"
-        style={{
-          height: `calc(${BOTTOM_EDGE_SWIPE_ZONE_PX}px + env(safe-area-inset-bottom) + 16px)`,
-          touchAction: "none"
-        }}
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-50 flex justify-center pb-3"
-        style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 10px)" }}
-      >
-        <span
-          data-testid="workspace-launch-swipe-handle"
-          className="h-1.5 w-28 rounded-full bg-slate-900/35 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.35)]"
-        />
-      </div>
+      {canUnlockAllProjects ? (
+        <>
+          <div
+            data-testid="workspace-launch-gesture-zone"
+            className="absolute inset-x-0 bottom-0 z-40"
+            style={{
+              height: `calc(${BOTTOM_EDGE_SWIPE_ZONE_PX}px + env(safe-area-inset-bottom) + 16px)`,
+              touchAction: "none"
+            }}
+          />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-50 flex justify-center pb-3"
+            style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 10px)" }}
+          >
+            <span
+              data-testid="workspace-launch-swipe-handle"
+              className="h-1.5 w-28 rounded-full bg-slate-900/35 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.35)]"
+            />
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -572,16 +588,6 @@ function isWithinBottomEdgeGestureZone(clientY: number) {
   return clientY >= Math.max(0, startY);
 }
 
-function requiresBottomZoneForWheelUnlock() {
-  if (typeof window === "undefined") {
-    return false;
-  }
-  return (
-    window.matchMedia("(pointer: coarse)").matches ||
-    window.matchMedia("(max-width: 1023px)").matches
-  );
-}
-
 function readSafeAreaInsetBottom() {
   if (typeof window === "undefined" || typeof document === "undefined" || !document.body) {
     return 0;
@@ -600,16 +606,6 @@ function readSafeAreaInsetBottom() {
   const computed = window.getComputedStyle(safeAreaProbeElement);
   const parsed = Number.parseFloat(computed.paddingBottom || "0");
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function resolveGestureClientY(clientY: number, fallbackY: number | null) {
-  if (Number.isFinite(clientY) && clientY > 0) {
-    return clientY;
-  }
-  if (typeof fallbackY === "number" && Number.isFinite(fallbackY) && fallbackY > 0) {
-    return fallbackY;
-  }
-  return Number.NaN;
 }
 
 function clamp(value: number, min: number, max: number) {

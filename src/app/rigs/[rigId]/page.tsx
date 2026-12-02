@@ -1,11 +1,17 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cookies } from "next/headers";
 
 import { AccessGate } from "@/components/layout/access-gate";
 import { Card, MetricCard } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
+import { AuthConfigurationError } from "@/lib/auth/secret";
+import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
+import { verifySessionToken } from "@/lib/auth/session";
 import { normalizeBreakdownStatus } from "@/lib/breakdown-lifecycle";
+import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
+import { buildRecognizedSpendContext } from "@/lib/recognized-spend-context";
 import {
   parsePurchaseRequisitionPayload,
   PURCHASE_REQUISITION_REPORT_TYPE,
@@ -13,6 +19,7 @@ import {
   type RequisitionStatus,
   type RequisitionType
 } from "@/lib/requisition-workflow";
+import type { UserRole } from "@/lib/types";
 import { formatCurrency, formatNumber, formatPercent } from "@/lib/utils";
 
 interface LinkedRequisitionRow {
@@ -26,11 +33,20 @@ interface LinkedRequisitionRow {
 }
 
 export default async function RigProfilePage({
-  params
+  params,
+  searchParams
 }: {
   params: Promise<{ rigId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { rigId } = await params;
+  const query = await searchParams;
+  const projectId = normalizeQueryValue(query.projectId);
+  const clientId = projectId ? null : normalizeQueryValue(query.clientId);
+  const fromDate = parseDateOrNull(normalizeQueryValue(query.from));
+  const toDate = parseDateOrNull(normalizeQueryValue(query.to), true);
+  const role = await resolveRigProfileRole();
+  const hideFinancials = role === "MECHANIC" || role === "FIELD";
 
   const rig = await prisma.rig.findUnique({
     where: { id: rigId }
@@ -46,9 +62,8 @@ export default async function RigProfilePage({
     inventoryUsageHistory,
     rigUsageHistory,
     requisitionSummaryRows,
-    revenueAgg,
-    expenseAgg,
-    metersAgg
+    approvedDrillingReports,
+    scopedProject
   ] = await Promise.all([
     prisma.maintenanceRequest.findMany({
       where: { rigId },
@@ -169,19 +184,68 @@ export default async function RigProfilePage({
         payloadJson: true
       }
     }),
-    prisma.revenue.aggregate({
-      where: { rigId },
-      _sum: { amount: true }
+    prisma.drillReport.findMany({
+      where: withFinancialDrillReportApproval({
+        rigId,
+        ...(projectId ? { projectId } : {}),
+        ...(clientId ? { clientId } : {}),
+        ...(fromDate || toDate
+          ? {
+              date: {
+                ...(fromDate ? { gte: fromDate } : {}),
+                ...(toDate ? { lte: toDate } : {})
+              }
+            }
+          : {})
+      }),
+      select: {
+        totalMetersDrilled: true,
+        billableAmount: true
+      }
     }),
-    prisma.expense.aggregate({
-      where: { rigId },
-      _sum: { amount: true }
-    }),
-    prisma.drillReport.aggregate({
-      where: { rigId },
-      _sum: { totalMetersDrilled: true }
-    })
+    projectId
+      ? prisma.project.findUnique({
+          where: { id: projectId },
+          select: { id: true, name: true }
+        })
+      : Promise.resolve(null)
   ]);
+
+  const totalApprovedMeters = approvedDrillingReports.reduce(
+    (sum, report) => sum + Number(report.totalMetersDrilled || 0),
+    0
+  );
+  const revenue = approvedDrillingReports.reduce(
+    (sum, report) => sum + Number(report.billableAmount || 0),
+    0
+  );
+  let expenses = 0;
+  if (!hideFinancials) {
+    const spendContext = await buildRecognizedSpendContext({
+      projectId,
+      clientId,
+      fromDate,
+      toDate
+    });
+    const expenseById = new Map(
+      spendContext.recognizedExpenses.map((expense) => [expense.id, expense])
+    );
+    expenses = spendContext.projectExpensePolicy.rows.reduce((sum, row) => {
+      const expense = expenseById.get(row.expenseId);
+      const linkedRigId = row.linkedRigId || expense?.rigId || null;
+      return linkedRigId === rigId ? sum + Number(row.amount || 0) : sum;
+    }, 0);
+  }
+  const profit = revenue - expenses;
+  const activityScopeLabel = scopedProject
+    ? `Approved activity for ${scopedProject.name}`
+    : "Approved activity across all projects";
+  const preservedQuery = new URLSearchParams();
+  if (projectId) preservedQuery.set("projectId", projectId);
+  if (clientId) preservedQuery.set("clientId", clientId);
+  if (normalizeQueryValue(query.from)) preservedQuery.set("from", normalizeQueryValue(query.from) || "");
+  if (normalizeQueryValue(query.to)) preservedQuery.set("to", normalizeQueryValue(query.to) || "");
+  const backHref = preservedQuery.size > 0 ? `/rigs?${preservedQuery.toString()}` : "/rigs";
 
   const linkedRequisitions: LinkedRequisitionRow[] = requisitionSummaryRows
     .map((row) => {
@@ -221,9 +285,6 @@ export default async function RigProfilePage({
     requisitionProjects.map((project) => [project.id, project.name])
   );
 
-  const revenue = revenueAgg._sum.amount || 0;
-  const expenses = expenseAgg._sum.amount || 0;
-  const profit = revenue - expenses;
   const utilization =
     rig.totalLifetimeDays > 0
       ? (rig.totalHoursWorked / (rig.totalLifetimeDays * 24)) * 100
@@ -238,9 +299,10 @@ export default async function RigProfilePage({
             <p className="text-sm text-ink-600">
               {rig.model} • Serial {rig.serialNumber}
             </p>
+            <p className="mt-1 text-xs font-medium text-slate-500">{activityScopeLabel}</p>
           </div>
           <Link
-            href="/rigs"
+            href={backHref}
             className="text-sm text-brand-700 underline-offset-2 hover:underline"
           >
             Back to rigs
@@ -261,16 +323,20 @@ export default async function RigProfilePage({
             value={formatNumber(rig.totalLifetimeDays)}
           />
           <MetricCard
-            label="Total Meters"
-            value={formatNumber(metersAgg._sum.totalMetersDrilled || 0)}
+            label="Approved Meters (Scope)"
+            value={formatNumber(totalApprovedMeters)}
           />
-          <MetricCard label="Revenue" value={formatCurrency(revenue)} tone="good" />
-          <MetricCard label="Expenses" value={formatCurrency(expenses)} tone="warn" />
-          <MetricCard
-            label="Profitability"
-            value={formatCurrency(profit)}
-            tone={profit >= 0 ? "good" : "danger"}
-          />
+          {!hideFinancials ? (
+            <>
+              <MetricCard label="Revenue" value={formatCurrency(revenue)} tone="good" />
+              <MetricCard label="Expenses" value={formatCurrency(expenses)} tone="warn" />
+              <MetricCard
+                label="Profitability"
+                value={formatCurrency(profit)}
+                tone={profit >= 0 ? "good" : "danger"}
+              />
+            </>
+          ) : null}
         </section>
 
         <section className="grid gap-5 lg:grid-cols-2">
@@ -279,7 +345,7 @@ export default async function RigProfilePage({
               <p>Utilization rate: {formatPercent(utilization)}</p>
               <p>Total hours worked: {formatNumber(rig.totalHoursWorked)}</p>
               <p>
-                Total meters drilled: {formatNumber(metersAgg._sum.totalMetersDrilled || 0)}
+                Approved meters in scope: {formatNumber(totalApprovedMeters)}
               </p>
               {rig.photoUrl && (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -291,17 +357,19 @@ export default async function RigProfilePage({
               )}
             </div>
           </Card>
-          <Card title="Profitability Snapshot">
-            <DataTable
-              columns={["Metric", "Value"]}
-              rows={[
-                ["Revenue", formatCurrency(revenue)],
-                ["Expenses", formatCurrency(expenses)],
-                ["Profit", formatCurrency(profit)],
-                ["Utilization", formatPercent(utilization)]
-              ]}
-            />
-          </Card>
+          {!hideFinancials ? (
+            <Card title="Profitability Snapshot" subtitle={activityScopeLabel}>
+              <DataTable
+                columns={["Metric", "Value"]}
+                rows={[
+                  ["Revenue", formatCurrency(revenue)],
+                  ["Expenses", formatCurrency(expenses)],
+                  ["Profit", formatCurrency(profit)],
+                  ["Utilization", formatPercent(utilization)]
+                ]}
+              />
+            </Card>
+          ) : null}
         </section>
 
         <Card title="Maintenance History">
@@ -422,22 +490,21 @@ export default async function RigProfilePage({
             </p>
           ) : (
             <DataTable
-              columns={[
-                "Requisition",
-                "Type",
-                "Status",
-                "Submitted",
-                "Project",
-                "Estimated Total"
-              ]}
-              rows={linkedRequisitions.map((entry) => [
-                entry.requisitionCode,
-                requisitionTypeLabel(entry.type),
-                entry.status,
-                entry.submittedAt.slice(0, 10),
-                entry.projectId ? requisitionProjectNameById.get(entry.projectId) || entry.projectId : "-",
-                formatCurrency(entry.estimatedTotalCost)
-              ])}
+              columns={
+                hideFinancials
+                  ? ["Requisition", "Type", "Status", "Submitted", "Project"]
+                  : ["Requisition", "Type", "Status", "Submitted", "Project", "Estimated Total"]
+              }
+              rows={linkedRequisitions.map((entry) => {
+                const baseRow = [
+                  entry.requisitionCode,
+                  requisitionTypeLabel(entry.type),
+                  entry.status,
+                  entry.submittedAt.slice(0, 10),
+                  entry.projectId ? requisitionProjectNameById.get(entry.projectId) || entry.projectId : "-"
+                ];
+                return hideFinancials ? baseRow : [...baseRow, formatCurrency(entry.estimatedTotalCost)];
+              })}
             />
           )}
         </Card>
@@ -483,4 +550,43 @@ function formatMaintenanceTypeLabel(value: string | null | undefined) {
   if (normalized === "PREVENTIVE_SERVICE") return "Preventive Service";
   if (normalized === "OTHER") return "Other";
   return value || "Maintenance";
+}
+
+async function resolveRigProfileRole(): Promise<UserRole | null> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  if (!token) {
+    return null;
+  }
+
+  try {
+    const session = await verifySessionToken(token);
+    return session?.role || null;
+  } catch (error) {
+    if (error instanceof AuthConfigurationError) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+function normalizeQueryValue(value: string | string[] | undefined) {
+  const normalized = Array.isArray(value) ? value[0] : value;
+  return normalized && normalized !== "all" ? normalized : null;
+}
+
+function parseDateOrNull(value: string | null, endOfDay = false) {
+  if (!value) {
+    return null;
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+  if (endOfDay) {
+    parsed.setUTCHours(23, 59, 59, 999);
+  } else {
+    parsed.setUTCHours(0, 0, 0, 0);
+  }
+  return parsed;
 }

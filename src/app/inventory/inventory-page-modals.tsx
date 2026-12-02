@@ -46,6 +46,7 @@ export function InventoryPageModals({
   onCloseManualMovementModal,
   submitMovementForm,
   savingMovement,
+  movementError,
   movementForm,
   setMovementForm,
   items,
@@ -70,7 +71,6 @@ export function InventoryPageModals({
   usageBatchDetailModalOpen,
   closeUsageBatchDetailModal,
   selectedUsageBatch,
-  continueToPurchaseRequest,
   useRequestForm,
   setUseRequestForm,
   openMaintenanceRequests,
@@ -99,6 +99,7 @@ export function InventoryPageModals({
   onCloseManualMovementModal: () => void;
   submitMovementForm: (event: FormEvent<HTMLFormElement>) => Promise<void>;
   savingMovement: boolean;
+  movementError?: string | null;
   movementForm: MovementFormState;
   setMovementForm: (patch: Partial<MovementFormState>) => void;
   items: InventoryItemRow[];
@@ -129,7 +130,6 @@ export function InventoryPageModals({
   usageBatchDetailModalOpen: boolean;
   closeUsageBatchDetailModal: () => void;
   selectedUsageBatch: InventoryUsageBatchRow | null;
-  continueToPurchaseRequest: () => void;
   useRequestForm: UseRequestFormState;
   setUseRequestForm: Dispatch<SetStateAction<UseRequestFormState>>;
   openMaintenanceRequests: MaintenanceContextOption[];
@@ -174,6 +174,7 @@ export function InventoryPageModals({
         onClose={onCloseManualMovementModal}
         onSubmit={submitMovementForm}
         saving={savingMovement}
+        error={movementError}
         form={movementForm}
         onFormChange={setMovementForm}
         items={items}
@@ -191,6 +192,7 @@ export function InventoryPageModals({
         movement={selectedMovementDetails}
         isProjectLocked={isSingleProjectScope}
         canApproveMovement={canApproveMovement}
+        canCorrectStock={canManage}
         onRefresh={refreshMovementDetails}
       />
 
@@ -198,7 +200,6 @@ export function InventoryPageModals({
         open={requestUseModalOpen}
         onClose={closeRequestUseModal}
         onSubmit={submitUseRequest}
-        onContinueToPurchaseRequest={continueToPurchaseRequest}
         form={useRequestForm}
         onFormChange={setUseRequestForm}
         projects={projects}

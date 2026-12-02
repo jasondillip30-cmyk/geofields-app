@@ -14,6 +14,9 @@ export const lineSkipKeywords = [
   "operator",
   "tra",
   "tin",
+  "vrn",
+  "verification code",
+  "z number",
   "tel",
   "phone"
 ];
@@ -171,14 +174,7 @@ export function findItemCount(text: string) {
   return Math.min(probableItemLines.length, 999);
 }
 
-export function findCurrency(text: string) {
-  const upper = text.toUpperCase();
-  if (upper.includes("USD")) return "USD";
-  if (upper.includes("TZS") || upper.includes("T SH") || upper.includes("TSH")) return "TZS";
-  if (upper.includes("KES")) return "KES";
-  if (upper.includes("EUR")) return "EUR";
-  return "USD";
-}
+export { suggestReceiptCurrency as resolveReceiptCurrencyHint } from "./receipt-currency";
 
 export function findLabeledAmount(text: string, labels: string[]) {
   const rows = text.split(/\r?\n/g);

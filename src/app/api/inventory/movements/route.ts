@@ -1,7 +1,3 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { randomUUID } from "node:crypto";
-
 import type { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -18,6 +14,9 @@ import {
   roundCurrency
 } from "@/lib/inventory-server";
 import { prisma } from "@/lib/prisma";
+import { postStockCorrection } from "@/lib/inventory-stock-corrections";
+import { lockInventoryStock } from "@/lib/inventory-stock-lock";
+import { savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
 
 export const runtime = "nodejs";
 
@@ -168,11 +167,17 @@ export async function POST(request: NextRequest) {
     return auth.response;
   }
 
-  const parsed = await parseMovementInput(request);
+  const parsed = await parseMovementInput(request, auth.session.userId);
   if (!parsed.ok) {
     return parsed.response;
   }
   const input = parsed.value;
+  if (input.movementType === "ADJUSTMENT") {
+    if (input.createExpense || input.expenseId || input.allowNegativeStock) {
+      return NextResponse.json({ message: "Stock adjustments cannot post expenses or allow negative stock." }, { status: 400 });
+    }
+    return postStockCorrection({ itemId: input.itemId, quantity: input.quantity }, input.notes, auth.session);
+  }
 
   const [item, project, rig, drillReport, maintenanceRequest, breakdownReport, expense, supplier, locationFrom, locationTo] =
     await Promise.all([
@@ -328,33 +333,29 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const deltaQuantity = resolveDeltaQuantity(input.movementType, input.quantity);
-  const nextStock = roundCurrency(item.quantityInStock + deltaQuantity);
-  if (nextStock < 0 && !(input.allowNegativeStock && auth.session.role === "ADMIN")) {
-    return NextResponse.json(
-      {
-        message: `Stock cannot go negative. Current stock: ${item.quantityInStock}, requested change: ${deltaQuantity}.`
-      },
-      { status: 409 }
-    );
-  }
-
-  const effectiveUnitCost = input.unitCost ?? item.unitCost;
   const resolvedBreakdownReportId =
     input.breakdownReportId || maintenanceRequest?.breakdownReportId || null;
-  const totalCost =
-    input.totalCost !== null
-      ? roundCurrency(input.totalCost)
-      : roundCurrency(Math.abs(input.quantity) * Math.max(0, effectiveUnitCost || 0));
-
-  const nextLocationId =
-    input.movementType === "TRANSFER"
-      ? input.locationToId || item.locationId
-      : input.movementType === "IN"
-        ? input.locationToId || item.locationId
-        : item.locationId;
 
   const result = await prisma.$transaction(async (tx) => {
+    await lockInventoryStock(tx, [item.id]);
+    const current = await tx.inventoryItem.findUnique({ where: { id: item.id } });
+    if (!current) return { status: 404, message: "Inventory item not found." } as const;
+    const deltaQuantity = resolveDeltaQuantity(input.movementType, input.quantity);
+    const nextStock = roundCurrency(current.quantityInStock + deltaQuantity);
+    if (nextStock < 0 && !(input.allowNegativeStock && auth.session.role === "ADMIN")) {
+      return {
+        status: 409,
+        message: `Stock cannot go negative. Current stock: ${current.quantityInStock}, requested change: ${deltaQuantity}.`
+      } as const;
+    }
+    const effectiveUnitCost = input.unitCost ?? current.unitCost;
+    const totalCost = input.totalCost !== null
+      ? roundCurrency(input.totalCost)
+      : roundCurrency(Math.abs(input.quantity) * Math.max(0, effectiveUnitCost || 0));
+    const nextLocationId = input.movementType === "TRANSFER" || input.movementType === "IN"
+      ? input.locationToId || current.locationId
+      : current.locationId;
+
     let createdExpenseId = input.expenseId;
     if (!createdExpenseId && input.createExpense) {
       const expenseApprovalStatus = resolveExpenseApprovalStatus({
@@ -441,33 +442,24 @@ export async function POST(request: NextRequest) {
         drillReportId: input.drillReportId,
         breakdownReportId: resolvedBreakdownReportId,
         totalCost,
-        previousStock: item.quantityInStock,
+        previousStock: current.quantityInStock,
         nextStock
       },
       actor: auditActorFromSession(auth.session)
     });
 
-    return createdMovement;
+    return { data: createdMovement, meta: { previousStock: current.quantityInStock, nextStock } };
   });
 
-  return NextResponse.json(
-    {
-      data: result,
-      meta: {
-        previousStock: item.quantityInStock,
-        nextStock
-      }
-    },
-    { status: 201 }
-  );
+  if ("message" in result) return NextResponse.json({ message: result.message }, { status: result.status });
+  return NextResponse.json(result, { status: 201 });
 }
 
-async function parseMovementInput(request: NextRequest) {
+async function parseMovementInput(request: NextRequest, owner: string) {
   const contentType = request.headers.get("content-type") || "";
 
   if (contentType.includes("multipart/form-data")) {
     const formData = await request.formData();
-    const savedReceipt = formData.get("receipt") instanceof File ? await saveReceiptFile(formData.get("receipt") as File) : null;
 
     const movementType = parseMovementType(asString(formData.get("movementType")));
     const quantity = parseNumeric(asString(formData.get("quantity")));
@@ -486,6 +478,16 @@ async function parseMovementInput(request: NextRequest) {
         ok: false as const,
         response: NextResponse.json({ message: validationError }, { status: 400 })
       };
+    }
+
+    const upload = formData.get("receipt");
+    let savedReceipt = null;
+    if (upload instanceof File && movementType !== "ADJUSTMENT") {
+      try {
+        savedReceipt = await savePrivateReceiptUpload(owner, upload);
+      } catch {
+        return { ok: false as const, response: NextResponse.json({ message: "Receipt could not be saved." }, { status: 503 }) };
+      }
     }
 
     return {
@@ -633,23 +635,4 @@ function nullableNumber(value: string) {
     return null;
   }
   return parsed;
-}
-
-async function saveReceiptFile(receipt: File) {
-  if (receipt.size <= 0) {
-    return null;
-  }
-
-  const uploadsDir = path.join(process.cwd(), "public", "uploads", "inventory-receipts");
-  await mkdir(uploadsDir, { recursive: true });
-  const extension = receipt.name.includes(".") ? receipt.name.split(".").pop() : "bin";
-  const safeFileName = `${Date.now()}-${randomUUID()}.${extension}`;
-  const absoluteFilePath = path.join(uploadsDir, safeFileName);
-  const arrayBuffer = await receipt.arrayBuffer();
-  await writeFile(absoluteFilePath, Buffer.from(arrayBuffer));
-
-  return {
-    receiptUrl: `/uploads/inventory-receipts/${safeFileName}`,
-    receiptFileName: receipt.name
-  };
 }

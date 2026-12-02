@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { WorkflowAssistPanel, type WorkflowAssistModel } from "@/components/layout/workflow-assist-panel";
-import { Card, MetricCard } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 
@@ -31,6 +31,7 @@ import {
 
 interface PendingSummary {
   counts: {
+    drilling: number;
     requisitions: number;
     receiptSubmissions: number;
     inventoryUsage: number;
@@ -41,10 +42,6 @@ interface PendingSummary {
     over24: number;
     over3d: number;
   };
-  mostAttention: {
-    label: string;
-    count: number;
-  } | null;
 }
 
 export interface ApprovalsWorkspaceCardProps {
@@ -53,7 +50,7 @@ export interface ApprovalsWorkspaceCardProps {
   actingRowId: string | null;
   canManageDrillingApprovals: boolean;
   canManageInventoryApprovals: boolean;
-  canManageRequisitionApprovals: boolean;
+  canReviewRequisitionRow: (row: RequisitionApprovalRow) => boolean;
   focusedRowId: string | null;
   focusedSectionId: string | null;
   highValueReceiptThreshold: number;
@@ -72,7 +69,7 @@ export interface ApprovalsWorkspaceCardProps {
   onDrillingStatus: (rowId: string, action: "approve" | "reject") => void;
   onOpenInventoryBatchReview: (batchId: string) => void;
   onInventoryNoteChange: (rowId: string, value: string) => void;
-  onInventoryStatus: (rowId: string, action: "approve" | "reject") => void;
+  onInventoryStatus: (rowId: string, action: "approve" | "issue" | "reject") => void;
   onRequisitionNoteChange: (rowId: string, value: string) => void;
   onRequisitionStatus: (rowId: string, action: "approve" | "reject") => void;
   onTabChange: (tab: ApprovalTab) => void;
@@ -84,7 +81,7 @@ export function ApprovalsWorkspaceCard({
   actingRowId,
   canManageDrillingApprovals,
   canManageInventoryApprovals,
-  canManageRequisitionApprovals,
+  canReviewRequisitionRow,
   focusedRowId,
   focusedSectionId,
   highValueReceiptThreshold,
@@ -108,61 +105,48 @@ export function ApprovalsWorkspaceCard({
   onRequisitionStatus,
   onTabChange
 }: ApprovalsWorkspaceCardProps) {
+  const counts: Record<ApprovalTab, number> = {
+    requisitions: pendingSummary.counts.requisitions,
+    drilling: pendingSummary.counts.drilling,
+    inventory: pendingSummary.counts.inventoryUsage,
+    receipts: pendingSummary.counts.receiptSubmissions
+  };
+  const activeLabel = APPROVAL_TABS.find(({ key }) => key === activeTab)?.label;
+
   return (
     <Card
-      title="Approvals Hub"
-      subtitle="Centralized approval workflow for requisitions, drilling reports, inventory usage, and receipt submissions."
+      title="Approval queues"
+      subtitle="Choose what to review."
     >
       <div className="space-y-4">
-        <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
-          This workspace handles requisitions, drilling, inventory usage, and receipt submissions.
-          Approved requisitions can then continue to receipt intake from Purchase Requests history.
-        </p>
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <MetricCard
-            label="Pending Requisition Approvals"
-            value={String(pendingSummary.counts.requisitions)}
-            tone={pendingSummary.counts.requisitions > 0 ? "warn" : "neutral"}
-          />
-          <MetricCard
-            label="Pending Receipt Submissions"
-            value={String(pendingSummary.counts.receiptSubmissions)}
-            tone={pendingSummary.counts.receiptSubmissions > 0 ? "warn" : "neutral"}
-          />
-          <MetricCard
-            label="Pending Inventory Usage"
-            value={String(pendingSummary.counts.inventoryUsage)}
-            tone={pendingSummary.counts.inventoryUsage > 0 ? "warn" : "neutral"}
-          />
-          <MetricCard
-            label="Total Pending Approvals"
-            value={String(pendingSummary.total)}
-            tone={pendingSummary.total > 0 ? "warn" : "neutral"}
-          />
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Pending Urgency Breakdown</p>
-            <span className="rounded-full border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-              Oldest pending first
-            </span>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-2 text-xs">
-            <StatusBadge label={`Under 24h: ${pendingSummary.buckets.under24}`} tone="green" />
-            <StatusBadge label={`Over 24h: ${pendingSummary.buckets.over24}`} tone="amber" />
-            <StatusBadge label={`Over 3 days: ${pendingSummary.buckets.over3d}`} tone="red" />
-          </div>
-          {pendingSummary.mostAttention && pendingSummary.mostAttention.count > 0 && (
-            <p className="mt-2 text-xs text-slate-700">
-              Most attention needed:{" "}
-              <span className="font-semibold text-ink-900">
-                {pendingSummary.mostAttention.label} ({pendingSummary.mostAttention.count})
+        <div role="group" aria-label="Choose an approval queue" className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          {APPROVAL_TABS.map((tab) => (
+            <button key={tab.key} type="button" onClick={() => onTabChange(tab.key)}
+              aria-pressed={activeTab === tab.key}
+              aria-controls="current-approval-queue"
+              aria-label={`${tab.label}, ${loading ? "loading" : `${counts[tab.key]} waiting`}`}
+              className={`flex min-h-12 min-w-0 items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm font-semibold focus-visible:ring-2 focus-visible:ring-brand-500 ${
+                activeTab === tab.key
+                  ? "border-brand-500 bg-brand-50 text-brand-800"
+                  : "border-slate-200 bg-white text-ink-700 hover:bg-slate-50"
+              }`}>
+              {tab.label}
+              <span aria-hidden="true" className="rounded-full bg-slate-100 px-2 py-0.5 text-xs tabular-nums text-ink-800">
+                {loading ? "-" : formatNumber(counts[tab.key])}
               </span>
-            </p>
-          )}
+            </button>
+          ))}
         </div>
 
+        <section id="current-approval-queue" aria-labelledby="active-approval-queue-title" className="space-y-3" aria-busy={loading}>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 id="active-approval-queue-title" className="font-semibold text-ink-900">{activeLabel}</h3>
+            <p className="text-xs text-ink-600">
+              {activeTab === "inventory" ? "Oldest first within each request type" : "Oldest first"}
+            </p>
+          </div>
+          <WorkflowAssistPanel model={approvalWorkflowAssist} />
+        {activeTab === "receipts" ? (
         <div
           id={APPROVAL_SECTION_IDS.receipts}
           className={`overflow-hidden rounded-xl border border-slate-200 ${
@@ -173,9 +157,8 @@ export function ApprovalsWorkspaceCard({
         >
           <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-2">
             <div>
-              <h3 className="text-sm font-semibold text-ink-900">Pending Receipt Submissions</h3>
               <p className="text-xs text-slate-600">
-                Spending visibility for stock and operational expense approvals.
+                Review receipt details before posting.
               </p>
             </div>
             <Link
@@ -243,7 +226,11 @@ export function ApprovalsWorkspaceCard({
                       ) : null}
                     </div>,
                     <div key={`total-${row.id}`} className="flex items-center justify-end gap-1">
-                      <span className="font-semibold text-ink-900">{formatCurrency(row.summary.total || 0)}</span>
+                      <span className="font-semibold text-ink-900">
+                        {row.summary.currency && row.summary.currency !== "USD"
+                          ? `${(row.summary.originalTotal ?? 0).toLocaleString()} ${row.summary.currency}${row.summary.total > 0 ? ` (≈ ${formatCurrency(row.summary.total)})` : " · USD rate pending"}`
+                          : formatCurrency(row.summary.total || 0)}
+                      </span>
                       {isHighValue ? <StatusBadge label="High value" tone="amber" /> : null}
                     </div>,
                     pendingMeta ? <StatusBadge key={`age-${row.id}`} label={pendingMeta.label} tone={pendingMeta.badgeTone} /> : "-",
@@ -275,26 +262,7 @@ export function ApprovalsWorkspaceCard({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/85 bg-slate-50/75 p-2">
-          {APPROVAL_TABS.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => onTabChange(tab.key)}
-              className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${
-                activeTab === tab.key
-                  ? "border-brand-500 bg-brand-50 text-brand-800"
-                  : "border-slate-200 bg-white text-ink-700 hover:bg-slate-50"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <WorkflowAssistPanel model={approvalWorkflowAssist} />
-
-        {activeTab === "requisitions" ? (
+        ) : activeTab === "requisitions" ? (
           loading ? (
             <p className="text-sm text-ink-600">Loading submitted requisitions...</p>
           ) : sortedRequisitionRows.length === 0 ? (
@@ -308,11 +276,9 @@ export function ApprovalsWorkspaceCard({
                   : ""
               }`}
             >
-              {!canManageRequisitionApprovals ? (
-                <div className="border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                  View only: requisition approval actions are available to ADMIN and MANAGER roles.
-                </div>
-              ) : null}
+              <p className="border-b border-slate-200 px-3 py-2 text-xs text-ink-600">
+                Workshop replenishment requires review by a Manager other than the requester.
+              </p>
               <div className="max-h-[620px] overflow-auto">
                 <DataTable
                   compact
@@ -330,6 +296,7 @@ export function ApprovalsWorkspaceCard({
                   ]}
                   rows={sortedRequisitionRows.map((row) => {
                     const pendingMeta = getPendingAgeMeta(row.submittedAt);
+                    const canReview = canReviewRequisitionRow(row);
                     return [
                       formatReceiptSubmissionDate(row.submittedAt, row.submittedAt),
                       row.requisitionCode,
@@ -341,18 +308,18 @@ export function ApprovalsWorkspaceCard({
                       </span>,
                       pendingMeta ? <StatusBadge key={`${row.id}-pending`} label={pendingMeta.label} tone={pendingMeta.badgeTone} /> : "-",
                       row.submittedBy.name || "-",
-                      <input
+                      canReview ? <input
                         key={`${row.id}-comment`}
                         type="text"
                         value={requisitionNotes[row.id] || ""}
                         onChange={(event) => onRequisitionNoteChange(row.id, event.target.value)}
-                        placeholder="Optional rejection reason"
+                        placeholder="Reason required to reject"
                         className="w-52 rounded-md border border-slate-200 px-2 py-1 text-xs"
-                      />,
-                      <div key={`${row.id}-actions`} className="flex flex-wrap gap-2">
+                      /> : "-",
+                      canReview ? <div key={`${row.id}-actions`} className="flex flex-wrap gap-2">
                         <button
                           type="button"
-                          disabled={!canManageRequisitionApprovals || actingRowId === row.id}
+                          disabled={actingRowId === row.id}
                           onClick={() => onRequisitionStatus(row.id, "approve")}
                           className="rounded-md border border-emerald-200 px-2 py-1 text-xs text-emerald-700 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60"
                         >
@@ -360,13 +327,13 @@ export function ApprovalsWorkspaceCard({
                         </button>
                         <button
                           type="button"
-                          disabled={!canManageRequisitionApprovals || actingRowId === row.id}
+                          disabled={actingRowId === row.id}
                           onClick={() => onRequisitionStatus(row.id, "reject")}
                           className="rounded-md border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           Reject
                         </button>
-                      </div>
+                      </div> : "View only"
                     ];
                   })}
                   rowIds={sortedRequisitionRows.map((row) => `ai-focus-${makeApprovalFocusRowId("requisition", row.id)}`)}
@@ -385,7 +352,9 @@ export function ApprovalsWorkspaceCard({
           loading ? (
             <p className="text-sm text-ink-600">Loading submitted drilling reports...</p>
           ) : sortedDrillingRows.length === 0 ? (
-            <p className="text-sm text-ink-600">No submitted drilling reports pending approval for current filters.</p>
+            <p className="text-sm text-ink-600">
+              No drilling reports are waiting for review in this view.
+            </p>
           ) : (
             <div
               id={APPROVAL_SECTION_IDS.drilling}
@@ -395,6 +364,9 @@ export function ApprovalsWorkspaceCard({
                   : ""
               }`}
             >
+              <p className="border-b border-slate-200 px-3 py-2 text-xs text-ink-600">
+                Approving a report recognizes its revenue and posts any listed consumables to stock and project costs.
+              </p>
               {!canManageDrillingApprovals ? (
                 <div className="border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
                   View only: drilling approval actions are available to ADMIN and MANAGER roles.
@@ -414,6 +386,7 @@ export function ApprovalsWorkspaceCard({
                     "Submitted By",
                     "Pending Age",
                     "Status",
+                    "Consumables",
                     "Comment",
                     "Actions"
                   ]}
@@ -434,6 +407,7 @@ export function ApprovalsWorkspaceCard({
                       row.submittedBy?.fullName || "-",
                       pendingMeta ? <StatusBadge key={`${row.id}-pending`} label={pendingMeta.label} tone={pendingMeta.badgeTone} /> : "-",
                       <StatusBadge key={`${row.id}-status`} label="Submitted" tone="blue" />,
+                      row.pendingConsumables?.map((line) => `${formatNumber(line.quantity)} × ${line.itemName}`).join(", ") || "-",
                       <input
                         key={`${row.id}-comment`}
                         type="text"
@@ -489,7 +463,7 @@ export function ApprovalsWorkspaceCard({
           >
             {!canManageInventoryApprovals ? (
               <div className="border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                View only: approval actions are available to ADMIN and MANAGER roles.
+                View only: Office reviews inventory usage requests and issues stock.
               </div>
             ) : null}
             <div className="max-h-[620px] overflow-auto space-y-3 p-3">
@@ -540,8 +514,14 @@ export function ApprovalsWorkspaceCard({
                         </span>,
                         <div key={`${row.id}-status`} className="flex flex-wrap items-center gap-1">
                           <StatusBadge
-                            label={row.status === "PENDING" ? "Pending" : "Submitted"}
-                            tone={row.status === "PENDING" ? "amber" : "blue"}
+                            label={
+                              row.status === "READY_TO_ISSUE"
+                                ? "Ready to issue"
+                                : row.status === "PENDING"
+                                  ? "Pending"
+                                  : "Submitted"
+                            }
+                            tone={row.status === "READY_TO_ISSUE" ? "green" : row.status === "PENDING" ? "amber" : "blue"}
                           />
                           {inventoryRowWarnings[row.id] ? <StatusBadge label={inventoryRowWarnings[row.id]} tone="red" /> : null}
                         </div>,
@@ -557,10 +537,10 @@ export function ApprovalsWorkspaceCard({
                           <button
                             type="button"
                             disabled={!canManageInventoryApprovals || actingRowId === row.id}
-                            onClick={() => onInventoryStatus(row.id, "approve")}
+                            onClick={() => onInventoryStatus(row.id, row.status === "READY_TO_ISSUE" ? "issue" : "approve")}
                             className="rounded-md border border-emerald-200 px-2 py-1 text-xs text-emerald-700 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60"
                           >
-                            Approve
+                            {row.status === "READY_TO_ISSUE" ? "Issue item" : "Approve"}
                           </button>
                           <button
                             type="button"
@@ -661,6 +641,17 @@ export function ApprovalsWorkspaceCard({
               </div>
             </div>
           </div>
+        )}
+        </section>
+        {!loading && pendingSummary.total > 0 && (
+          <details className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink-700">
+            <summary className="cursor-pointer font-semibold">Waiting time across all queues</summary>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <StatusBadge label={`Under 24h: ${pendingSummary.buckets.under24}`} tone="green" />
+              <StatusBadge label={`24h to under 3 days: ${pendingSummary.buckets.over24}`} tone="amber" />
+              <StatusBadge label={`3 days or more: ${pendingSummary.buckets.over3d}`} tone="red" />
+            </div>
+          </details>
         )}
       </div>
     </Card>

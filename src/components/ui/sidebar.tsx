@@ -56,7 +56,6 @@ const iconMap: Record<string, typeof LayoutDashboard> = {
   Approvals: ClipboardList,
   "Purchase Requests": Gauge,
   Inventory: Boxes,
-  "Inventory Overview": Boxes,
   Items: Boxes,
   "Stock Movements": ClipboardList,
   Vendors: Factory,
@@ -64,7 +63,9 @@ const iconMap: Record<string, typeof LayoutDashboard> = {
   "Activity Log": ClipboardList,
   Rigs: HardHat,
   Employees: Settings,
-  Maintenance: Wrench
+  Maintenance: Wrench,
+  "Workshop Updates": ClipboardList,
+  "Safety Incidents": HardHat
 };
 
 const navGroups: Array<{ title: string; labels: string[] }> = [
@@ -79,6 +80,8 @@ const navGroups: Array<{ title: string; labels: string[] }> = [
       "Rigs",
       "Breakdowns",
       "Maintenance",
+      "Workshop Updates",
+      "Safety Incidents",
       "Inventory",
       "Approvals"
     ]
@@ -590,6 +593,8 @@ function resolveCoreWorkflowSegment(label: string): "primary" | "secondary" | "o
     label === "Drilling Reports" ||
     label === "Breakdowns" ||
     label === "Maintenance" ||
+    label === "Workshop Updates" ||
+    label === "Safety Incidents" ||
     label === "Inventory" ||
     label === "Approvals"
   ) {
@@ -605,18 +610,18 @@ function resolveActiveInventoryChildHref({
   pathname: string;
   children: Array<{ href: string }>;
 }) {
-  if (pathname === "/inventory/items") return "/inventory/items";
+  if (pathname === "/inventory" || pathname === "/inventory/items") {
+    const items = children.find((child) => child.href === "/inventory/items");
+    return items ? items.href : "";
+  }
   if (pathname === "/inventory/stock-movements") return "/inventory/stock-movements";
   if (pathname.startsWith("/inventory/suppliers")) return "/inventory/suppliers";
   if (pathname.startsWith("/inventory/locations")) return "/inventory/locations";
   if (pathname === "/inventory/expenses") {
-    const overview = children.find((child) => child.href === "/inventory");
-    return overview ? overview.href : "";
+    const items = children.find((child) => child.href === "/inventory/items");
+    return items ? items.href : "";
   }
-  if (pathname !== "/inventory") return "";
-
-  const overview = children.find((child) => child.href === "/inventory");
-  return overview ? overview.href : "";
+  return "";
 }
 
 function getInitials(value: string) {

@@ -110,6 +110,12 @@ export function formatUsageRequestDecision(requestRow: UsageRequestLike) {
   if (requestRow.status === "PENDING") {
     return "Pending manager review";
   }
+  if (requestRow.status === "WAITING_FOR_STOCK") {
+    return "Waiting for workshop replenishment";
+  }
+  if (requestRow.status === "READY_TO_ISSUE") {
+    return "Stock replenished • ready for issue";
+  }
   return "Awaiting review";
 }
 
@@ -293,6 +299,13 @@ export function deriveMovementRecognitionStatus(movement: InventoryMovementLike)
 } {
   const linkedExpense = movement.expense;
   if (!linkedExpense) {
+    if (movement.movementType === "ADJUSTMENT") {
+      return {
+        label: "Stock Movement Only",
+        detail: "This stock correction does not change recognized expenses.",
+        tone: "neutral"
+      };
+    }
     if (movement.movementType === "IN") {
       return {
         label: "Stock Movement Only",

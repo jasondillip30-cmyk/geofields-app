@@ -1,9 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
-import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
+import {
+  withFinancialActualUseMovementApproval,
+  withFinancialDrillReportApproval
+} from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
-import { resolveSpendingMovementCategory } from "@/lib/spending-expense-category";
+import { assessProjectBudgetHealth } from "@/lib/project-budget-health";
+import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
+import { calculateProjectRevenueFromBillableLines } from "@/lib/project-revenue-calculator";
+import { buildRecognizedSpendContext } from "@/lib/recognized-spend-context";
+import {
+  buildSpendingMovementCategories,
+  resolveSpendingExpenseCategory
+} from "@/lib/spending-expense-category";
 
 interface RevenueTrendPoint {
   bucketStart: string;
@@ -29,6 +39,14 @@ interface FrequentUsageRow {
   itemId: string;
   itemName: string;
   usageCount: number;
+}
+
+interface ProjectExpenseRecord {
+  id: string;
+  date: Date;
+  amount: number;
+  label: string;
+  category: string;
 }
 
 type RevenueRateCardMode =
@@ -67,6 +85,7 @@ export async function GET(request: NextRequest) {
   const rigId = projectId ? null : rawRigId;
   const fromDate = parseDateOrNull(fromParam);
   const toDate = parseDateOrNull(toParam, true);
+  const includeBudgetHealth = request.nextUrl.searchParams.get("includeBudgetHealth") === "1" && !fromParam && !toParam;
 
   const drillWhere = withFinancialDrillReportApproval({
     ...(projectId ? { projectId } : {}),
@@ -82,7 +101,7 @@ export async function GET(request: NextRequest) {
       : {})
   });
 
-  const [reports, expenseMovements, usageMovements, projectRateCard] = await Promise.all([
+  const [reports, spendContext, usageMovements, projectRateCard, budgetContext] = await Promise.all([
     prisma.drillReport.findMany({
       where: drillWhere,
       orderBy: [{ date: "asc" }, { createdAt: "asc" }],
@@ -90,43 +109,26 @@ export async function GET(request: NextRequest) {
         id: true,
         date: true,
         holeNumber: true,
-        billableAmount: true
-      }
-    }),
-    prisma.inventoryMovement.findMany({
-      where: {
-        movementType: "OUT",
-        expenseId: {
-          not: null
-        },
-        ...(projectId ? { projectId } : {}),
-        ...(clientId ? { clientId } : {}),
-        ...(rigId ? { rigId } : {}),
-        ...(fromDate || toDate
-          ? {
-              date: {
-                ...(fromDate ? { gte: fromDate } : {}),
-                ...(toDate ? { lte: toDate } : {})
-              }
-            }
-          : {})
-      },
-      orderBy: [{ date: "asc" }, { createdAt: "asc" }],
-      select: {
-        id: true,
-        date: true,
-        totalCost: true,
-        item: {
+        totalMetersDrilled: true,
+        billableAmount: true,
+        billableLines: {
           select: {
-            name: true,
-            category: true
+            itemCode: true,
+            quantity: true,
+            unit: true
           }
         }
       }
     }),
+    buildRecognizedSpendContext({
+      clientId,
+      rigId,
+      projectId,
+      fromDate,
+      toDate
+    }),
     prisma.inventoryMovement.findMany({
-      where: {
-        movementType: "OUT",
+      where: withFinancialActualUseMovementApproval({
         ...(projectId ? { projectId } : {}),
         ...(clientId ? { clientId } : {}),
         ...(rigId ? { rigId } : {}),
@@ -138,7 +140,7 @@ export async function GET(request: NextRequest) {
               }
             }
           : {})
-      },
+      }),
       select: {
         itemId: true,
         item: {
@@ -161,6 +163,7 @@ export async function GET(request: NextRequest) {
               orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
               select: {
                 id: true,
+                itemCode: true,
                 label: true,
                 unit: true,
                 unitRate: true,
@@ -172,30 +175,122 @@ export async function GET(request: NextRequest) {
             }
           }
         })
+      : Promise.resolve(null),
+    projectId && includeBudgetHealth
+      ? prisma.project.findUnique({
+          where: { id: projectId },
+          select: {
+            startDate: true, endDate: true, closedAt: true, status: true, estimatedMeters: true,
+            budgetPlans: {
+              where: { scopeType: "PROJECT", isActive: true },
+              take: 2,
+              select: { amount: true, currency: true, periodStart: true, periodEnd: true }
+            }
+          }
+        })
       : Promise.resolve(null)
   ]);
 
+  const recognizedExpenseById = new Map(
+    spendContext.recognizedExpenses.map((expense) => [expense.id, expense])
+  );
+  const movementByExpenseId = new Map<
+    string,
+    (typeof spendContext.movements)[number]
+  >();
+  const movementCategoryByExpenseId = buildSpendingMovementCategories(spendContext.movements);
+  for (const movement of spendContext.movements) {
+    if (!movement.expenseId || movementByExpenseId.has(movement.expenseId)) {
+      continue;
+    }
+    movementByExpenseId.set(movement.expenseId, movement);
+  }
+  const projectExpenses = spendContext.projectExpensePolicy.rows.flatMap<ProjectExpenseRecord>((row) => {
+    const expense = recognizedExpenseById.get(row.expenseId);
+    if (!expense) {
+      return [];
+    }
+    const movement = movementByExpenseId.get(row.expenseId);
+    return [
+      {
+        id: expense.id,
+        date: expense.date,
+        amount: safeNumber(expense.amount),
+        label: normalizeLabel(
+          movement?.item?.name,
+          normalizeLabel(expense.subcategory, normalizeLabel(expense.category, "Expense"))
+        ),
+        category: resolveSpendingExpenseCategory({ expense, movementCategoryByExpenseId })
+      }
+    ];
+  });
+
   const totalIncome = reports.reduce((sum, report) => sum + safeNumber(report.billableAmount), 0);
-  const totalExpenses = expenseMovements.reduce((sum, movement) => sum + safeNumber(movement.totalCost), 0);
+  const totalExpenses = spendContext.projectExpensePolicy.total;
   const netCashFlow = totalIncome - totalExpenses;
+  const totalMetersDrilled = reports.reduce(
+    (sum, report) => sum + safeNumber(report.totalMetersDrilled),
+    0
+  );
 
   const revenueTrend = buildRevenueTrend(reports);
-  const expenseByCategory = buildExpenseCategoryRows(expenseMovements, totalExpenses);
+  const expenseByCategory = buildExpenseCategoryRows(projectExpenses, totalExpenses);
+  const budgetHealth = budgetContext ? (() => {
+    const day = (date: Date) => date.toISOString().slice(0, 10);
+    let firstActualDate: string | null = null;
+    let lastActualDate: string | null = null;
+    for (const entry of [...reports, ...projectExpenses]) {
+      const date = day(entry.date);
+      if (firstActualDate === null || date < firstActualDate) firstActualDate = date;
+      if (lastActualDate === null || date > lastActualDate) lastActualDate = date;
+    }
+    const end = budgetContext.endDate;
+    const closed = budgetContext.closedAt;
+    const projectEnd = closed && (!end || closed < end) ? closed : end;
+    const [plan] = budgetContext.budgetPlans;
+    const budgetPeriodPosted = budgetContext.budgetPlans.length === 1
+      ? roundCurrency(projectExpenses.reduce((sum, expense) => {
+          const date = day(expense.date);
+          return date >= day(plan.periodStart) && date <= day(plan.periodEnd) ? sum + expense.amount : sum;
+        }, 0))
+      : undefined;
+    return assessProjectBudgetHealth({
+      plans: budgetContext.budgetPlans.map((plan) => ({
+        ...plan, periodStart: day(plan.periodStart), periodEnd: day(plan.periodEnd)
+      })),
+      projectStart: day(budgetContext.startDate),
+      projectEnd: projectEnd ? day(projectEnd) : null,
+      firstActualDate,
+      lastActualDate,
+      completed: resolveProjectOperationalStatus(budgetContext) === "COMPLETED",
+      actual: roundCurrency(totalExpenses),
+      approvedMeters: roundCurrency(totalMetersDrilled),
+      plannedMeters: budgetContext.estimatedMeters || null,
+      budgetPeriodPosted
+    });
+  })() : undefined;
   const incomeByHole = buildIncomeByHoleRows(reports, totalIncome);
   const timePeriod = buildTimePeriodBuckets(
     reports,
-    expenseMovements.map((movement) => ({
-      date: movement.date,
-      amount: safeNumber(movement.totalCost)
+    projectExpenses.map((expense) => ({
+      date: expense.date,
+      amount: expense.amount
     }))
   );
-  const largestExpenses = buildLargestExpenses(expenseMovements);
+  const largestExpenses = buildLargestExpenses(projectExpenses);
   const mostFrequentUsage = buildMostFrequentUsage(usageMovements);
   const revenueRateCard = buildRevenueRateCard(projectRateCard);
+  const revenueBreakdown = projectRateCard
+    ? calculateProjectRevenueFromBillableLines({
+        approvedReports: reports,
+        activeRateItems: projectRateCard.billingRateItems
+      }).lineItems
+    : [];
 
   return NextResponse.json({
     meta: {
-      expenseBasis: "actual-use" as const
+      expenseBasis: "project-expenses" as const,
+      excludedStockReplenishment: spendContext.projectExpensePolicy.excludedStockReplenishmentTotal
     },
     filters: {
       projectId: projectId || "all",
@@ -207,15 +302,18 @@ export async function GET(request: NextRequest) {
     totals: {
       income: roundCurrency(totalIncome),
       expenses: roundCurrency(totalExpenses),
-      netCashFlow: roundCurrency(netCashFlow)
+      netCashFlow: roundCurrency(netCashFlow),
+      metersDrilled: roundCurrency(totalMetersDrilled)
     },
     revenueTrend,
     timePeriod,
     expenseByCategory,
+    ...(budgetHealth ? { budgetHealth } : {}),
     incomeByHole,
     largestExpenses,
     mostFrequentUsage,
-    revenueRateCard
+    revenueRateCard,
+    revenueBreakdown
   });
 }
 
@@ -228,6 +326,7 @@ function buildRevenueRateCard(
         contractLumpSumValue: number;
         billingRateItems: Array<{
           id: string;
+          itemCode: string;
           label: string;
           unit: string;
           unitRate: number;
@@ -355,23 +454,15 @@ function buildRevenueTrend(
 }
 
 function buildExpenseCategoryRows(
-  movements: Array<{
-    totalCost: number | null;
-    item:
-      | {
-          category: string | null;
-        }
-      | null;
-  }>,
+  expenses: ProjectExpenseRecord[],
   totalExpenses: number
 ) {
   const categoryMap = new Map<string, number>();
-  for (const movement of movements) {
-    const category = resolveSpendingMovementCategory({
-      itemCategory: movement.item?.category,
-      fallbackCategory: "Uncategorized"
-    });
-    categoryMap.set(category, (categoryMap.get(category) || 0) + safeNumber(movement.totalCost));
+  for (const expense of expenses) {
+    categoryMap.set(
+      expense.category,
+      (categoryMap.get(expense.category) || 0) + expense.amount
+    );
   }
 
   return Array.from(categoryMap.entries())
@@ -459,30 +550,14 @@ function buildTimePeriodBuckets(
 }
 
 function buildLargestExpenses(
-  movements: Array<{
-    id: string;
-    totalCost: number | null;
-    date: Date;
-    item:
-      | {
-          name: string | null;
-          category: string | null;
-        }
-      | null;
-  }>
+  expenses: ProjectExpenseRecord[]
 ) {
-  return [...movements]
-    .map<LargestExpenseRow>((movement) => ({
-      id: movement.id,
-      label: normalizeLabel(
-        movement.item?.name,
-        resolveSpendingMovementCategory({
-          itemCategory: movement.item?.category,
-          fallbackCategory: "Uncategorized"
-        })
-      ),
-      dateLabel: formatDateLabel(movement.date),
-      amount: roundCurrency(safeNumber(movement.totalCost))
+  return [...expenses]
+    .map<LargestExpenseRow>((expense) => ({
+      id: expense.id,
+      label: expense.label,
+      dateLabel: formatDateLabel(expense.date),
+      amount: roundCurrency(expense.amount)
     }))
     .sort((left, right) => right.amount - left.amount)
     .slice(0, 3);

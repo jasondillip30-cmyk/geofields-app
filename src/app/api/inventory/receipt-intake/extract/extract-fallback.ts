@@ -13,7 +13,7 @@ export function buildFallbackExtraction() {
       invoiceReference: "",
       paymentMethod: "",
       taxOffice: "",
-      currency: "USD",
+      currency: "",
       itemCount: 0,
       subtotal: 0,
       tax: 0,

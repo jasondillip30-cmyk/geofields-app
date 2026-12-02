@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 
 import { useRegisterCopilotContext } from "@/components/layout/ai-copilot-context";
 import { AccessGate } from "@/components/layout/access-gate";
@@ -15,7 +16,8 @@ import { useRole } from "@/components/layout/role-provider";
 import type { WorkflowAssistModel } from "@/components/layout/workflow-assist-panel";
 import {
   canManageDrillingApprovalActions,
-  canManageExpenseApprovalActions,
+  canManageRequisitionApprovalActions,
+  canReviewRequisition,
   canManageInventoryApprovalActions
 } from "@/lib/auth/approval-policy";
 import { REQUISITION_APPROVAL_QUEUE_STATUS } from "@/lib/requisition-lifecycle";
@@ -47,17 +49,35 @@ import {
   getPendingAgeMeta,
   getReceiptSubmissionPendingDate,
   makeApprovalFocusRowId,
+  parseApprovalTab,
   readApiError,
   resolveApprovalSectionFromTargetId,
   resolveApprovalTabForFocus,
+  sortApprovalsOldestFirst,
   toPendingTimestamp
 } from "./approvals-page-utils";
 
 
 export default function ApprovalsPage() {
+  return (
+    <Suspense fallback={<p role="status" className="text-sm text-ink-600">Loading approvals...</p>}>
+      <ApprovalsPageContent />
+    </Suspense>
+  );
+}
+
+function ApprovalsPageContent() {
   const { user } = useRole();
   const { filters } = useAnalyticsFilters();
-  const [activeTab, setActiveTab] = useState<ApprovalTab>("requisitions");
+  const searchParams = useSearchParams();
+  const activeTab = parseApprovalTab(searchParams.get("tab")) ?? "requisitions";
+  const setActiveTab = (tab: ApprovalTab, replace = false) => {
+    const url = new URL(window.location.href);
+    if (parseApprovalTab(url.searchParams.get("tab")) === tab) return;
+    url.searchParams.set("tab", tab);
+    if (replace) window.history.replaceState(null, "", url);
+    else window.history.pushState(null, "", url);
+  };
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -84,8 +104,16 @@ export default function ApprovalsPage() {
   const [focusedSectionId, setFocusedSectionId] = useState<string | null>(null);
   const [assistTarget, setAssistTarget] = useState<CopilotFocusTarget | null>(null);
   const canManageDrillingApprovals = canManageDrillingApprovalActions(user?.role);
-  const canManageRequisitionApprovals = canManageExpenseApprovalActions(user?.role);
+  const canManageRequisitionApprovals = canManageRequisitionApprovalActions(user?.role);
+  const canReviewRequisitionRow = useCallback(
+    (row: RequisitionApprovalRow) => canReviewRequisition(user?.role, user?.id, row),
+    [user?.role, user?.id]
+  );
   const canManageInventoryApprovals = canManageInventoryApprovalActions(user?.role);
+  const isApprovalWorkspaceViewOnly =
+    !canManageDrillingApprovals &&
+    !canManageRequisitionApprovals &&
+    !canManageInventoryApprovals;
 
   const loadDrillingApprovals = useCallback(async () => {
     const search = new URLSearchParams();
@@ -236,7 +264,8 @@ export default function ApprovalsPage() {
 
   const updateRequisitionStatus = useCallback(
     async (requisitionId: string, action: "approve" | "reject") => {
-      if (!canManageRequisitionApprovals) {
+      const row = requisitionRows.find((entry) => entry.id === requisitionId);
+      if (!row || !canReviewRequisitionRow(row)) {
         setActionError("You do not have permission to approve or reject purchase requisitions.");
         return;
       }
@@ -278,7 +307,7 @@ export default function ApprovalsPage() {
         setActingRowId(null);
       }
     },
-    [canManageRequisitionApprovals, requisitionNotes, refreshApprovalsWorkspace]
+    [canReviewRequisitionRow, requisitionRows, requisitionNotes, refreshApprovalsWorkspace]
   );
 
   const updateDrillingStatus = useCallback(
@@ -324,7 +353,7 @@ export default function ApprovalsPage() {
   );
 
   const updateInventoryStatus = useCallback(
-    async (requestId: string, action: "approve" | "reject") => {
+    async (requestId: string, action: "approve" | "issue" | "reject") => {
       if (!canManageInventoryApprovals) {
         const message = "You do not have permission to approve or reject inventory usage requests.";
         setInventoryActionError(message);
@@ -366,16 +395,20 @@ export default function ApprovalsPage() {
         }
 
         setNotice(
-          action === "approve"
-            ? "Inventory usage request approved and stock updated."
-            : "Inventory usage request rejected."
+          action === "issue"
+            ? "Inventory item issued and stock updated."
+            : action === "approve"
+              ? "Inventory usage request approved and stock updated."
+              : "Inventory usage request rejected."
         );
         setInventoryActionToast({
           tone: "success",
           message:
-            action === "approve"
-              ? "Inventory usage request approved. Stock was updated and history recorded."
-              : "Inventory usage request rejected. No stock movement was recorded."
+            action === "issue"
+              ? "Inventory item issued. Stock, movement history, and linked cost were recorded."
+              : action === "approve"
+                ? "Inventory usage request approved. Stock was updated and history recorded."
+                : "Inventory usage request rejected. No stock movement was recorded."
         });
         setInventoryActionError(null);
         setInventoryRowWarnings((current) => {
@@ -537,38 +570,23 @@ export default function ApprovalsPage() {
   );
 
   const sortedDrillingRows = useMemo(
-    () => [...drillingRows].sort((a, b) => toPendingTimestamp(getDrillingPendingDate(a)) - toPendingTimestamp(getDrillingPendingDate(b))),
+    () => sortApprovalsOldestFirst(drillingRows, getDrillingPendingDate),
     [drillingRows]
   );
   const sortedRequisitionRows = useMemo(
-    () =>
-      [...requisitionRows].sort(
-        (a, b) => toPendingTimestamp(b.submittedAt) - toPendingTimestamp(a.submittedAt)
-      ),
+    () => sortApprovalsOldestFirst(requisitionRows, (row) => row.submittedAt),
     [requisitionRows]
   );
   const sortedInventoryRows = useMemo(
-    () =>
-      [...inventoryRows].sort(
-        (a, b) => toPendingTimestamp(getInventoryPendingDate(a)) - toPendingTimestamp(getInventoryPendingDate(b))
-      ),
+    () => sortApprovalsOldestFirst(inventoryRows, getInventoryPendingDate),
     [inventoryRows]
   );
   const sortedInventoryBatchRows = useMemo(
-    () =>
-      [...inventoryBatchRows].sort(
-        (a, b) =>
-          toPendingTimestamp(getInventoryBatchPendingDate(a)) -
-          toPendingTimestamp(getInventoryBatchPendingDate(b))
-      ),
+    () => sortApprovalsOldestFirst(inventoryBatchRows, getInventoryBatchPendingDate),
     [inventoryBatchRows]
   );
   const sortedReceiptSubmissionRows = useMemo(
-    () =>
-      [...receiptSubmissionRows].sort(
-        (a, b) =>
-          toPendingTimestamp(getReceiptSubmissionPendingDate(a)) - toPendingTimestamp(getReceiptSubmissionPendingDate(b))
-      ),
+    () => sortApprovalsOldestFirst(receiptSubmissionRows, getReceiptSubmissionPendingDate),
     [receiptSubmissionRows]
   );
   const highValueReceiptThreshold = useMemo(() => {
@@ -619,18 +637,10 @@ export default function ApprovalsPage() {
       }
     }
 
-    const attentionEntries = [
-      { key: "drilling", label: "Drilling Reports", count: counts.drilling },
-      { key: "requisitions", label: "Purchase Requisitions", count: counts.requisitions },
-      { key: "inventory", label: "Inventory Usage", count: counts.inventoryUsage },
-      { key: "receipt", label: "Receipt Submissions", count: counts.receiptSubmissions }
-    ].sort((a, b) => b.count - a.count);
-
     return {
       counts,
       total,
-      buckets,
-      mostAttention: attentionEntries[0] || null
+      buckets
     };
   }, [
     drillingRows,
@@ -891,7 +901,7 @@ export default function ApprovalsPage() {
         },
         {
           label: "Open receipt submissions",
-          href: buildApprovalHref(),
+          href: buildApprovalHref({ tab: "receipts" }),
           reason: "Review pending receipt submissions first.",
           actionLabel: "Review approval",
           inspectHint: "Inspect receipt type, amount, and operational context.",
@@ -952,7 +962,7 @@ export default function ApprovalsPage() {
       setAssistTarget(target);
       const nextTab = resolveApprovalTabForFocus(target.sectionId, target.targetId);
       if (nextTab) {
-        setActiveTab(nextTab);
+        setActiveTab(nextTab, true);
       }
       const nextSectionId = target.sectionId || resolveApprovalSectionFromTargetId(target.targetId);
       setFocusedRowId(target.targetId || null);
@@ -1052,6 +1062,14 @@ export default function ApprovalsPage() {
             {inventoryActionError}
           </div>
         )}
+        {isApprovalWorkspaceViewOnly && (
+          <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+            <p className="font-semibold">View-only approval access</p>
+            <p className="mt-1 text-xs leading-5 text-sky-800">
+              You can review submitted requests and their status, but only Admin and Manager roles can approve or reject them.
+            </p>
+          </div>
+        )}
         {inventoryActionToast && (
           <aside className="pointer-events-none fixed bottom-5 right-5 z-[91] w-[min(420px,calc(100vw-2rem))]">
             <div
@@ -1076,7 +1094,7 @@ export default function ApprovalsPage() {
           </aside>
         )}
 
-        <FilterScopeBanner filters={filters} clientLabel={selectedClientName} rigLabel={selectedRigLabel} />
+        <FilterScopeBanner filters={filters} clientLabel={selectedClientName} rigLabel={selectedRigLabel} additionalFiltersOnly />
 
         <div
           id={APPROVAL_SECTION_IDS.summary}
@@ -1092,7 +1110,7 @@ export default function ApprovalsPage() {
           actingRowId={actingRowId}
           canManageDrillingApprovals={canManageDrillingApprovals}
           canManageInventoryApprovals={canManageInventoryApprovals}
-          canManageRequisitionApprovals={canManageRequisitionApprovals}
+          canReviewRequisitionRow={canReviewRequisitionRow}
           focusedRowId={focusedRowId}
           focusedSectionId={focusedSectionId}
           highValueReceiptThreshold={highValueReceiptThreshold}

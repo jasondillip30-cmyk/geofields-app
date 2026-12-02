@@ -9,9 +9,11 @@ import { useRegisterCopilotContext } from "@/components/layout/ai-copilot-contex
 import { FilterScopeBanner, hasActiveScopeFilters } from "@/components/layout/filter-scope-banner";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
 import { scrollToFocusElement, useCopilotFocusTarget } from "@/components/layout/copilot-focus-target";
+import { useRole } from "@/components/layout/role-provider";
 import { Card, MetricCard } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import type { CopilotPageContext } from "@/lib/ai/contextual-copilot";
+import { canAccess } from "@/lib/auth/permissions";
 import { buildScopedHref } from "@/lib/drilldown";
 import { cn, formatCurrency } from "@/lib/utils";
 
@@ -42,18 +44,26 @@ interface ExpenseRigBucket {
   amount: number;
 }
 
+interface ApprovedMetersRigBucket {
+  id: string;
+  meters: number;
+}
+
 export default function RigsPage() {
   const { filters } = useAnalyticsFilters();
+  const { role } = useRole();
   const pathname = usePathname();
   const [rigs, setRigs] = useState<RigRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [revenueByRig, setRevenueByRig] = useState<RevenueRigBucket[]>([]);
   const [expensesByRig, setExpensesByRig] = useState<ExpenseRigBucket[]>([]);
+  const [approvedMetersByRig, setApprovedMetersByRig] = useState<ApprovedMetersRigBucket[]>([]);
   const [focusedRowId, setFocusedRowId] = useState<string | null>(null);
   const [focusedSectionId, setFocusedSectionId] = useState<string | null>(null);
   const scopeProjectId = filters.projectId !== "all" ? filters.projectId : "";
   const isSingleProjectScope = scopeProjectId.length > 0;
+  const canManageRigs = role ? canAccess(role, "rigs:manage") : false;
 
   const visibleRigs = useMemo(() => {
     if (isSingleProjectScope) {
@@ -120,35 +130,40 @@ export default function RigsPage() {
     const suffix = query ? `?${query}` : "";
 
     try {
-      const [revenueResponse, expenseResponse] = await Promise.all([
-        fetch(`/api/revenue/summary${suffix}`, { cache: "no-store" }),
-        fetch(`/api/expenses/analytics${suffix}`, { cache: "no-store" })
+      const [profitResponse, drillingResponse] = await Promise.all([
+        fetch(`/api/profit/summary${suffix}`, { cache: "no-store" }),
+        fetch(`/api/drilling-reports${suffix ? `${suffix}&` : "?"}approvalStatus=APPROVED`, { cache: "no-store" })
       ]);
 
-      const revenuePayload = revenueResponse.ok ? await revenueResponse.json() : null;
-      const expensePayload = expenseResponse.ok ? await expenseResponse.json() : null;
+      const profitPayload = profitResponse.ok ? await profitResponse.json() : null;
+      const drillingPayload = drillingResponse.ok ? await drillingResponse.json() : null;
+      const profitRows = Array.isArray(profitPayload?.profitByRig) ? profitPayload.profitByRig : [];
 
       setRevenueByRig(
-        Array.isArray(revenuePayload?.revenueByRig)
-          ? revenuePayload.revenueByRig.map((entry: { id: string; name: string; revenue: number }) => ({
+        profitRows.map((entry: { id: string; name: string; revenue: number }) => ({
               id: entry.id,
               name: entry.name,
               revenue: Number(entry.revenue || 0)
             }))
-          : []
       );
       setExpensesByRig(
-        Array.isArray(expensePayload?.expensesByRig)
-          ? expensePayload.expensesByRig.map((entry: { id: string; name: string; amount: number }) => ({
+        profitRows.map((entry: { id: string; name: string; expenses: number }) => ({
               id: entry.id,
               name: entry.name,
-              amount: Number(entry.amount || 0)
+              amount: Number(entry.expenses || 0)
             }))
-          : []
       );
+      const meterMap = new Map<string, number>();
+      for (const report of Array.isArray(drillingPayload?.data) ? drillingPayload.data : []) {
+        const reportRigId = typeof report?.rigId === "string" ? report.rigId : "";
+        if (!reportRigId) continue;
+        meterMap.set(reportRigId, (meterMap.get(reportRigId) || 0) + Number(report.totalMetersDrilled || 0));
+      }
+      setApprovedMetersByRig(Array.from(meterMap, ([id, meters]) => ({ id, meters })));
     } catch {
       setRevenueByRig([]);
       setExpensesByRig([]);
+      setApprovedMetersByRig([]);
     }
   }, [filters.clientId, filters.from, filters.projectId, filters.rigId, filters.to]);
 
@@ -172,23 +187,6 @@ export default function RigsPage() {
       buildScopedHref(filters, path, overrides),
     [filters]
   );
-  const spendingHref = useMemo(() => {
-    const params = new URLSearchParams();
-    if (scopeProjectId) params.set("projectId", scopeProjectId);
-    if (filters.from) params.set("from", filters.from);
-    if (filters.to) params.set("to", filters.to);
-    const query = params.toString();
-    return query ? `/spending?${query}` : "/spending";
-  }, [filters.from, filters.to, scopeProjectId]);
-  const drillingReportsHref = useMemo(() => {
-    const params = new URLSearchParams();
-    if (scopeProjectId) params.set("projectId", scopeProjectId);
-    if (filters.from) params.set("from", filters.from);
-    if (filters.to) params.set("to", filters.to);
-    params.set("view", "drilling-reports");
-    return `/spending?${params.toString()}`;
-  }, [filters.from, filters.to, scopeProjectId]);
-
   const rigRevenueMap = useMemo(
     () => new Map(revenueByRig.map((entry) => [entry.id, entry.revenue])),
     [revenueByRig]
@@ -196,6 +194,10 @@ export default function RigsPage() {
   const rigExpenseMap = useMemo(
     () => new Map(expensesByRig.map((entry) => [entry.id, entry.amount])),
     [expensesByRig]
+  );
+  const rigApprovedMetersMap = useMemo(
+    () => new Map(approvedMetersByRig.map((entry) => [entry.id, entry.meters])),
+    [approvedMetersByRig]
   );
   const topRevenueRig = revenueByRig[0] || null;
   const topExpenseRig = expensesByRig[0] || null;
@@ -485,7 +487,7 @@ export default function RigsPage() {
                   href="/rigs/setup"
                   className="rounded-md border border-brand-300 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-800 hover:bg-brand-100"
                 >
-                  New
+                  Add a Rig Setup
                 </Link>
               </AccessGate>
             }
@@ -531,35 +533,15 @@ export default function RigsPage() {
                           ],
                           ["Total hours", String(rig.totalHoursWorked)],
                           ["Lifetime days", String(rig.totalLifetimeDays)],
-                          ["Total meters", String(rig.totalMetersDrilled)],
+                          ["Approved meters (scope)", String(rigApprovedMetersMap.get(rig.id) || 0)],
                           ["Revenue", formatCurrency(revenue)],
                           ["Expenses", formatCurrency(expenses)],
                           ["Profitability", formatCurrency(profitability)]
                         ]}
                       />
                       <div className="mt-3 flex flex-wrap gap-2">
-                        <AccessGate permission="rigs:manage">
-                          <Link
-                            href={`/rigs/setup?editRigId=${rig.id}`}
-                            className="rounded-md border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-800 hover:bg-brand-100"
-                          >
-                            Edit rig setup
-                          </Link>
-                        </AccessGate>
                         <Link
-                          href={spendingHref}
-                          className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-ink-700 hover:bg-slate-50"
-                        >
-                          Open spending
-                        </Link>
-                        <Link
-                          href={drillingReportsHref}
-                          className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-ink-700 hover:bg-slate-50"
-                        >
-                          Open drilling reports
-                        </Link>
-                        <Link
-                          href={`/rigs/${rig.id}`}
+                          href={buildHref(`/rigs/${rig.id}`)}
                           className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-ink-700 hover:bg-slate-50"
                         >
                           Open rig details
@@ -643,9 +625,18 @@ export default function RigsPage() {
                   <p className="text-sm text-ink-600">Loading rigs...</p>
                 ) : (
                   <DataTable
-                    columns={["Rig", "Model", "Status", "Condition", "Score", "Hours", "Meters", "Actions"]}
+                    columns={[
+                      "Rig",
+                      "Model",
+                      "Status",
+                      "Condition",
+                      "Score",
+                      "Hours",
+                      "Approved Meters (Scope)",
+                      ...(canManageRigs ? ["Actions"] : [])
+                    ]}
                     rows={visibleRigs.map((rig) => [
-                      <Link key={rig.id} href={`/rigs/${rig.id}`} className="text-brand-700 underline-offset-2 hover:underline">
+                      <Link key={rig.id} href={buildHref(`/rigs/${rig.id}`)} className="text-brand-700 underline-offset-2 hover:underline">
                         {rig.rigCode}
                       </Link>,
                       rig.model,
@@ -653,24 +644,26 @@ export default function RigsPage() {
                       rig.condition,
                       String(rig.conditionScore),
                       String(rig.totalHoursWorked),
-                      String(rig.totalMetersDrilled),
-                      <div key={`actions-${rig.id}`} className="flex gap-2">
-                        <AccessGate permission="rigs:manage">
-                          <Link
-                            href={`/rigs/setup?editRigId=${rig.id}`}
-                            className="rounded-md border border-slate-200 px-2 py-1 text-xs text-ink-700 hover:bg-slate-50"
-                          >
-                            Edit
-                          </Link>
-                        </AccessGate>
-                        <button
-                          type="button"
-                          className="rounded-md border border-amber-200 px-2 py-1 text-xs text-amber-800 hover:bg-amber-50"
-                          onClick={() => void markRigOutOfService(rig)}
-                        >
-                          Mark Out of Service
-                        </button>
-                      </div>
+                      String(rigApprovedMetersMap.get(rig.id) || 0),
+                      ...(canManageRigs
+                        ? [
+                            <div key={`actions-${rig.id}`} className="flex gap-2">
+                              <Link
+                                href={`/rigs/setup?editRigId=${rig.id}`}
+                                className="rounded-md border border-slate-200 px-2 py-1 text-xs text-ink-700 hover:bg-slate-50"
+                              >
+                                Edit
+                              </Link>
+                              <button
+                                type="button"
+                                className="rounded-md border border-amber-200 px-2 py-1 text-xs text-amber-800 hover:bg-amber-50"
+                                onClick={() => void markRigOutOfService(rig)}
+                              >
+                                Mark Out of Service
+                              </button>
+                            </div>
+                          ]
+                        : [])
                     ])}
                     rowIds={visibleRigs.map((rig) => `ai-focus-${rig.id}`)}
                     rowClassNames={visibleRigs.map((rig) =>
