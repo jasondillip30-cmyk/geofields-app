@@ -7,7 +7,7 @@ import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
 import { AuthConfigurationError } from "@/lib/auth/secret";
 import { verifyEdgeSessionToken } from "@/lib/auth/session-edge";
 
-const publicPaths = ["/login", "/unauthorized"];
+const publicPaths = ["/login", "/unauthorized", "/api/health/db-host"];
 
 function isPublicPath(pathname: string) {
   return publicPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
