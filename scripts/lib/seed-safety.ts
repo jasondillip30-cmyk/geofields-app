@@ -5,6 +5,8 @@
  * synthetic data. It must only ever run against a disposable local or isolated QA database.
  */
 
+import { isListedProdDbHost, readProdDbHosts } from "../../src/lib/prod-db-guard";
+
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "host.docker.internal"]);
 const PRODUCTION_LIKE_NAME = /(^|[^a-z])(prod|production|live|main)([^a-z]|$)/i;
 const DISPOSABLE_NAME = /(qa|test|sandbox|scratch|demo|dev|local)/i;
@@ -52,6 +54,10 @@ export function assertSafeSeedTarget(env: Env = process.env): SeedTarget {
   const target = describeSeedTarget(databaseUrl);
   if (!target.database) {
     throw new Error("Seed refused: DATABASE_URL has no database name.");
+  }
+  const prodHosts = readProdDbHosts(env);
+  if (isListedProdDbHost(target.host, prodHosts)) {
+    throw new Error(`Seed refused: ${target.host} is a production database host.`);
   }
   if (PRODUCTION_LIKE_NAME.test(target.database) || PRODUCTION_LIKE_NAME.test(target.host)) {
     throw new Error(

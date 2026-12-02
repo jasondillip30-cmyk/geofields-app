@@ -29,6 +29,16 @@ refuses(
   /not a local host/
 );
 
+// Listed production hosts are refused even with a remote allow-list and a disposable name
+refuses(
+  {
+    DATABASE_URL: "postgresql://u:p@ep-fake-alpha-00000000.example.neon.tech/geofields_qa",
+    GEOFIELDS_SEED_ALLOW_REMOTE: "ep-fake-alpha-00000000.example.neon.tech/geofields_qa",
+    GEOFIELDS_PROD_DB_HOSTS: "ep-fake-alpha-00000000.example.neon.tech"
+  },
+  /production database host/
+);
+
 // Allowed targets
 assert.equal(assertSafeSeedTarget({ DATABASE_URL: "postgresql://u:p@127.0.0.1:5432/geofields_seed_test" }).isLocal, true);
 assert.equal(assertSafeSeedTarget({ DATABASE_URL: "postgresql://u:p@localhost/geofields" }).database, "geofields");
