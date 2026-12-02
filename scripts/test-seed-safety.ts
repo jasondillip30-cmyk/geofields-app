@@ -57,6 +57,7 @@ const previewEnv = {
   VERCEL_ENV: "preview",
   DATABASE_URL: `postgresql://u:p@${previewTarget}/neondb`,
   GEOFIELDS_PROD_DB_HOSTS: "ep-fake-alpha-00000000.example.neon.tech",
+  GEOFIELDS_PREVIEW_DB_HOST: previewTarget,
   GEOFIELDS_PREVIEW_SEED_OK: `${previewTarget}/neondb`
 };
 assert.equal(assertSafePreviewSeedTarget(previewEnv).host, previewTarget);
@@ -66,6 +67,15 @@ previewRefuses({ ...previewEnv, VERCEL_ENV: "production" }, /not a Vercel previe
 previewRefuses({ ...previewEnv, VERCEL_ENV: undefined }, /not a Vercel preview build/);
 previewRefuses({ ...previewEnv, GEOFIELDS_PROD_DB_HOSTS: undefined }, /Fail closed/);
 previewRefuses({ ...previewEnv, GEOFIELDS_PROD_DB_HOSTS: previewTarget }, /production database host/);
+previewRefuses({ ...previewEnv, GEOFIELDS_PREVIEW_DB_HOST: undefined }, /GEOFIELDS_PREVIEW_DB_HOST is not set/);
+previewRefuses({ ...previewEnv, GEOFIELDS_PREVIEW_DB_HOST: "ep-fake-other-22222222.example.neon.tech" }, /does not match GEOFIELDS_PREVIEW_DB_HOST/);
+{
+  // The refusal for a listed host carries a mask, never the full host.
+  assert.throws(
+    () => assertSafePreviewSeedTarget({ ...previewEnv, GEOFIELDS_PROD_DB_HOSTS: previewTarget }),
+    (error: Error) => /production database host/.test(error.message) && !error.message.includes(previewTarget)
+  );
+}
 previewRefuses({ ...previewEnv, GEOFIELDS_PREVIEW_SEED_OK: undefined }, /has not approved/);
 previewRefuses({ ...previewEnv, GEOFIELDS_PREVIEW_SEED_OK: "other-host/neondb" }, /has not approved/);
 previewRefuses(

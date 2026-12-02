@@ -5,7 +5,7 @@
  * synthetic data. It must only ever run against a disposable local or isolated QA database.
  */
 
-import { isListedProdDbHost, readProdDbHosts } from "../../src/lib/prod-db-guard";
+import { isListedProdDbHost, maskHost, PREVIEW_DB_HOST_ENV, readPreviewDbHosts, readProdDbHosts } from "../../src/lib/prod-db-guard";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "host.docker.internal"]);
 const PRODUCTION_LIKE_NAME = /(^|[^a-z])(prod|production|live|main)([^a-z]|$)/i;
@@ -57,11 +57,11 @@ export function assertSafeSeedTarget(env: Env = process.env): SeedTarget {
   }
   const prodHosts = readProdDbHosts(env);
   if (isListedProdDbHost(target.host, prodHosts)) {
-    throw new Error(`Seed refused: ${target.host} is a production database host.`);
+    throw new Error(`Seed refused: ${maskHost(target.host)} is a production database host.`);
   }
   if (PRODUCTION_LIKE_NAME.test(target.database) || PRODUCTION_LIKE_NAME.test(target.host)) {
     throw new Error(
-      `Seed refused: database "${target.database}" on ${target.host} looks like a production target.`
+      `Seed refused: database "${target.database}" on ${maskHost(target.host)} looks like a production target.`
     );
   }
   if (target.isLocal) {
@@ -109,7 +109,14 @@ export function assertSafePreviewSeedTarget(env: Env = process.env): SeedTarget 
     throw new Error("Preview seed refused: GEOFIELDS_PROD_DB_HOSTS is not set. Fail closed.");
   }
   if (isListedProdDbHost(target.host, prodHosts)) {
-    throw new Error(`Preview seed refused: ${target.host} is a production database host.`);
+    throw new Error(`Preview seed refused: ${maskHost(target.host)} is a production database host.`);
+  }
+  const previewHosts = readPreviewDbHosts(env);
+  if (previewHosts.length === 0) {
+    throw new Error(`Preview seed refused: ${PREVIEW_DB_HOST_ENV} is not set. Fail closed.`);
+  }
+  if (!isListedProdDbHost(target.host, previewHosts)) {
+    throw new Error(`Preview seed refused: ${maskHost(target.host)} does not match ${PREVIEW_DB_HOST_ENV}.`);
   }
   if (PRODUCTION_LIKE_NAME.test(target.database)) {
     throw new Error(`Preview seed refused: database "${target.database}" looks like a production target.`);

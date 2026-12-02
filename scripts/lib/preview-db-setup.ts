@@ -7,9 +7,13 @@
  * users. Production and development builds skip all of it. Logs carry only a masked host and a
  * short fingerprint, never a URL, user or password.
  */
-import { createHash } from "node:crypto";
-
-import { assertPreviewNotOnProdDatabase, parseDatabaseUrl } from "../../src/lib/prod-db-guard";
+import {
+  assertPreviewNotOnProdDatabase,
+  hostFingerprint,
+  maskHost,
+  parseDatabaseUrl,
+  scrubHosts
+} from "../../src/lib/prod-db-guard";
 import { PREVIEW_SEED_OK_ENV } from "./seed-safety";
 
 type Env = Record<string, string | undefined>;
@@ -39,14 +43,8 @@ export function isPreviewBuild(env: Env = process.env) {
   return env.VERCEL_ENV?.trim() === "preview";
 }
 
-export function maskHost(host: string) {
-  if (host.length <= 12) return `${host.slice(0, 2)}…`;
-  return `${host.slice(0, 6)}…${host.slice(-9)}`;
-}
-
-export function hostFingerprint(host: string) {
-  return createHash("sha256").update(host.trim().toLowerCase()).digest("hex").slice(0, 12);
-}
+// maskHost and hostFingerprint live in the guard (shared); re-exported for existing callers.
+export { hostFingerprint, maskHost };
 
 /** Neon serves the pooled endpoint as `<name>-pooler.<rest>`; both must be the same database endpoint. */
 function endpointOf(host: string) {
@@ -80,7 +78,7 @@ export function resolvePreviewDbTarget(env: Env = process.env): PreviewDbTarget 
 
 /** Removes URLs, hosts, the database user/password and the seed password from captured output. */
 export function scrubOutput(text: string, env: Env = process.env) {
-  let out = text.replace(/postgres(?:ql)?:\/\/[^\s'"`)]+/gi, "<database url hidden>");
+  let out = scrubHosts(text, env);
   const hiddenValues = new Set<string>();
   for (const key of ["DATABASE_URL", "DATABASE_URL_UNPOOLED", "POSTGRES_URL_NON_POOLING"]) {
     const value = env[key]?.trim();

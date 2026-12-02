@@ -26,6 +26,7 @@ const LIST = `${PROD_HOST},${PROD_POOLER}`;
 const goodEnv = {
   VERCEL_ENV: "preview",
   GEOFIELDS_PROD_DB_HOSTS: LIST,
+  GEOFIELDS_PREVIEW_DB_HOST: PREVIEW_HOST,
   DATABASE_URL: url(PREVIEW_POOLER),
   DATABASE_URL_UNPOOLED: url(PREVIEW_HOST),
   SEED_DEFAULT_PASSWORD: SEED_PASSWORD
@@ -106,8 +107,15 @@ async function unitTests() {
   await rejects({ ...goodEnv, DATABASE_URL: url(PROD_POOLER) }, /production database host/, "prod pooled only");
   await rejects({ ...goodEnv, GEOFIELDS_PROD_DB_HOSTS: undefined }, /Fail closed/, "missing list");
   await rejects({ ...goodEnv, GEOFIELDS_PROD_DB_HOSTS: "   " }, /Fail closed/, "blank list");
+  // Positive match: the expected Preview host must be named and every host variable must equal it.
+  const OTHER = "ep-fake-charlie-22222222.c-5.us-east-1.aws.neon.tech";
+  await rejects({ ...goodEnv, GEOFIELDS_PREVIEW_DB_HOST: undefined }, /GEOFIELDS_PREVIEW_DB_HOST is not set/, "missing expected preview host");
+  await rejects({ ...goodEnv, GEOFIELDS_PROD_DB_HOSTS: "ep-fake-typo-99999999.c-5.us-east-1.aws.neon.tech", DATABASE_URL: url(PROD_POOLER), DATABASE_URL_UNPOOLED: url(PROD_HOST) }, /does not match the expected Preview/, "prod host missing from a mistyped list");
+  await rejects({ ...goodEnv, DATABASE_URL: url(OTHER), DATABASE_URL_UNPOOLED: url(OTHER) }, /does not match the expected Preview/, "unknown host");
+  await rejects({ ...goodEnv, PGHOST: OTHER }, /does not match the expected Preview/, "PGHOST mismatch");
+  await rejects({ ...goodEnv, POSTGRES_HOST: PROD_HOST }, /production database host/, "POSTGRES_HOST on a listed host");
   await rejects({ ...goodEnv, DATABASE_URL_UNPOOLED: undefined }, /unpooled database URL/, "missing unpooled url");
-  await rejects({ ...goodEnv, DATABASE_URL_UNPOOLED: url("ep-fake-charlie-22222222.c-5.us-east-1.aws.neon.tech") }, /different databases/, "two different databases");
+  await rejects({ ...goodEnv, DATABASE_URL_UNPOOLED: url("ep-fake-charlie-22222222.c-5.us-east-1.aws.neon.tech") }, /does not match the expected Preview/, "two different databases (the positive match now catches it first)");
   await rejects({ ...goodEnv, DATABASE_URL_UNPOOLED: url(PREVIEW_HOST, "other_db") }, /different databases/, "two different database names");
 
   // The fall-back unpooled name Neon also provides.
@@ -119,6 +127,12 @@ async function unitTests() {
 
   // Scrubbing
   const scrubbed = scrubOutput(`connect ${url(PREVIEW_HOST)} as preview_owner pw ${SECRET} at ${PREVIEW_HOST}`, goodEnv);
+  {
+    // PGHOST*, POSTGRES_HOST and POSTGRES_URL hosts, and the listed hosts, are masked too.
+    const extra = { ...goodEnv, PGHOST: PROD_HOST, POSTGRES_HOST: PROD_POOLER, POSTGRES_URL: url("ep-fake-charlie-22222222.c-5.us-east-1.aws.neon.tech") };
+    const text = scrubOutput(`a ${PROD_HOST} b ${PROD_POOLER} c ep-fake-charlie-22222222.c-5.us-east-1.aws.neon.tech`, extra);
+    for (const host of [PROD_HOST, PROD_POOLER, "ep-fake-charlie-22222222.c-5.us-east-1.aws.neon.tech"]) assert.equal(text.includes(host), false);
+  }
   assert.doesNotMatch(scrubbed, /postgres(ql)?:\/\/|preview_owner|synthetic-preview-secret-pw/);
   assert.equal(scrubbed.includes(PREVIEW_HOST), false);
 }
@@ -145,15 +159,20 @@ async function processTests() {
   assert.equal(production.status, 0, production.stderr);
   assert.match(production.stdout, /skipped/);
   // Preview with no list: exits 1, fail closed, prints no URL.
-  const noList = spawnSetup({ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_POOLER), DATABASE_URL_UNPOOLED: url(PREVIEW_HOST) });
+  const noList = spawnSetup({ VERCEL_ENV: "preview", GEOFIELDS_PREVIEW_DB_HOST: PREVIEW_HOST, DATABASE_URL: url(PREVIEW_POOLER), DATABASE_URL_UNPOOLED: url(PREVIEW_HOST) });
   assert.equal(noList.status, 1);
   assert.match(noList.stderr, /Fail closed/);
   assert.doesNotMatch(noList.stdout + noList.stderr, /postgres(ql)?:\/\/|synthetic-preview-secret-pw/);
   // Preview on a listed host: exits 1 before any connection.
-  const listed = spawnSetup({ VERCEL_ENV: "preview", GEOFIELDS_PROD_DB_HOSTS: LIST, DATABASE_URL: url(PROD_POOLER), DATABASE_URL_UNPOOLED: url(PROD_HOST) });
+  const listed = spawnSetup({ VERCEL_ENV: "preview", GEOFIELDS_PROD_DB_HOSTS: LIST, GEOFIELDS_PREVIEW_DB_HOST: PREVIEW_HOST, DATABASE_URL: url(PROD_POOLER), DATABASE_URL_UNPOOLED: url(PROD_HOST) });
   assert.equal(listed.status, 1);
   assert.match(listed.stderr, /production database host/);
   assert.doesNotMatch(listed.stdout + listed.stderr, /postgres(ql)?:\/\/|synthetic-preview-secret-pw/);
+  assert.equal((listed.stdout + listed.stderr).includes(PROD_HOST), false, "no full prod host in the build log");
+  // Preview without the expected host: exits 1 before any connection.
+  const noHost = spawnSetup({ VERCEL_ENV: "preview", GEOFIELDS_PROD_DB_HOSTS: LIST, DATABASE_URL: url(PREVIEW_POOLER), DATABASE_URL_UNPOOLED: url(PREVIEW_HOST) });
+  assert.equal(noHost.status, 1);
+  assert.match(noHost.stderr, /GEOFIELDS_PREVIEW_DB_HOST is not set/);
 }
 
 async function realDatabaseTest() {
@@ -171,6 +190,7 @@ async function realDatabaseTest() {
   const env = {
     VERCEL_ENV: "preview",
     GEOFIELDS_PROD_DB_HOSTS: LIST,
+    GEOFIELDS_PREVIEW_DB_HOST: "127.0.0.1",
     DATABASE_URL: freshUrl.toString(),
     DATABASE_URL_UNPOOLED: freshUrl.toString(),
     SEED_DEFAULT_PASSWORD: SEED_PASSWORD

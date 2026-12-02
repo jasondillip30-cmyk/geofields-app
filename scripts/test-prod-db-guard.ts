@@ -1,15 +1,24 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 
 import {
   assertCliNotOnProdDatabase,
   assertPreviewNotOnProdDatabase,
+  hostFingerprint,
   isListedProdDbHost,
-  readProdDbHosts
+  maskHost,
+  readProdDbHosts,
+  scrubHosts,
+  sha256Hex
 } from "../src/lib/prod-db-guard";
 
 const PROD_HOST = "ep-fake-alpha-00000000.c-5.us-east-1.aws.neon.tech";
 const PROD_POOLER = "ep-fake-alpha-00000000-pooler.c-5.us-east-1.aws.neon.tech";
-const OTHER_HOST = "ep-fake-bravo-11111111.c-5.us-east-1.aws.neon.tech";
+const OTHER_HOST = "ep-fake-delta-33333333.c-5.us-east-1.aws.neon.tech";
+const PREVIEW_HOST = "ep-fake-bravo-11111111.c-5.us-east-1.aws.neon.tech";
+const PREVIEW_POOLER = "ep-fake-bravo-11111111-pooler.c-5.us-east-1.aws.neon.tech";
+const PREVIEW = { GEOFIELDS_PREVIEW_DB_HOST: PREVIEW_HOST };
 const LIST = { GEOFIELDS_PROD_DB_HOSTS: `${PROD_HOST},${PROD_POOLER}` };
 const url = (host: string, database = "geofields_preview") => `postgresql://u:p@${host}/${database}`;
 
@@ -23,14 +32,14 @@ function allows(env: Record<string, string | undefined>, fn = assertPreviewNotOn
 
 // preview + listed production host throws; preview + any other host starts
 refuses(
-  { VERCEL_ENV: "preview", DATABASE_URL: url(PROD_HOST), ...LIST },
+  { VERCEL_ENV: "preview", DATABASE_URL: url(PROD_HOST), ...LIST, ...PREVIEW },
   /production database host/
 );
 refuses(
   { VERCEL_ENV: "development", DATABASE_URL: url(PROD_HOST), ...LIST },
   /production database host/
 );
-allows({ VERCEL_ENV: "preview", DATABASE_URL: url(OTHER_HOST), ...LIST });
+allows({ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_HOST), ...LIST, ...PREVIEW });
 
 // unpooled URL is checked even when the pooled URL is not listed
 refuses(
@@ -54,6 +63,104 @@ refuses(
 refuses({ VERCEL_ENV: "preview", DATABASE_URL: url(OTHER_HOST) }, /Fail closed/);
 refuses({ VERCEL_ENV: "development", DATABASE_URL: url(OTHER_HOST), GEOFIELDS_PROD_DB_HOSTS: "  " }, /Fail closed/);
 refuses({ VERCEL_ENV: "preview", GEOFIELDS_PROD_DB_HOSTS: PROD_HOST }, /no database host is set/);
+
+// ---- Positive match (GEOFIELDS_PREVIEW_DB_HOST) ----
+// Preview needs the expected host named: fail closed when it is missing, even for an unlisted host.
+refuses({ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_HOST), ...LIST }, /GEOFIELDS_PREVIEW_DB_HOST is not set/);
+refuses({ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_HOST), ...LIST, GEOFIELDS_PREVIEW_DB_HOST: "  " }, /GEOFIELDS_PREVIEW_DB_HOST is not set/);
+// Development only enforces it when it is set
+allows({ VERCEL_ENV: "development", DATABASE_URL: url(OTHER_HOST), ...LIST });
+refuses({ VERCEL_ENV: "development", DATABASE_URL: url(OTHER_HOST), ...LIST, ...PREVIEW }, /does not match the expected Preview/);
+// A host that is neither listed as production nor the expected preview host is refused (the deny-list gap)
+refuses({ VERCEL_ENV: "preview", DATABASE_URL: url(OTHER_HOST), ...LIST, ...PREVIEW }, /does not match the expected Preview/);
+// A production endpoint missing from a mistyped list is refused too
+refuses({ VERCEL_ENV: "preview", DATABASE_URL: url(PROD_HOST), GEOFIELDS_PROD_DB_HOSTS: "ep-fake-typo-99999999.c-5.us-east-1.aws.neon.tech", ...PREVIEW }, /does not match the expected Preview/);
+// Pooled and unpooled aliases of the expected host both pass
+allows({ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_POOLER), DATABASE_URL_UNPOOLED: url(PREVIEW_HOST), ...LIST, ...PREVIEW });
+// Every URL variable must match, not only DATABASE_URL
+for (const key of ["DATABASE_URL_UNPOOLED", "POSTGRES_URL", "POSTGRES_PRISMA_URL", "POSTGRES_URL_NON_POOLING"]) {
+  refuses({ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_HOST), [key]: url(OTHER_HOST), ...LIST, ...PREVIEW }, /does not match the expected Preview/);
+}
+// PGHOST* and POSTGRES_HOST are checked, for the listed-host deny-list and the positive match
+for (const key of ["PGHOST", "PGHOST_UNPOOLED", "POSTGRES_HOST"]) {
+  refuses({ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_HOST), [key]: PROD_HOST, ...LIST, ...PREVIEW }, /production database host/);
+  refuses({ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_HOST), [key]: OTHER_HOST, ...LIST, ...PREVIEW }, /does not match the expected Preview/);
+  allows({ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_HOST), [key]: PREVIEW_POOLER, ...LIST, ...PREVIEW });
+}
+refuses({ VERCEL_ENV: "preview", PGHOST: PROD_HOST, ...LIST, ...PREVIEW }, /production database host/);
+// A local host is not a free pass on preview once the expected host is required
+refuses({ VERCEL_ENV: "preview", DATABASE_URL: url("127.0.0.1"), ...LIST, ...PREVIEW }, /does not match the expected Preview/);
+// The expected host must not itself be a listed production host
+refuses({ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_HOST), ...LIST, GEOFIELDS_PREVIEW_DB_HOST: PROD_POOLER }, /names a production database host/);
+// Production Neon project id
+refuses({ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_HOST), ...LIST, ...PREVIEW, GEOFIELDS_PROD_NEON_PROJECT_ID: "fake-project-1", NEON_PROJECT_ID: "fake-project-1" }, /production Neon project/);
+allows({ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_HOST), ...LIST, ...PREVIEW, GEOFIELDS_PROD_NEON_PROJECT_ID: "fake-project-1", NEON_PROJECT_ID: "fake-project-2" });
+assert.throws(
+  () => assertCliNotOnProdDatabase({ DATABASE_URL: url(OTHER_HOST), ...LIST, GEOFIELDS_PROD_NEON_PROJECT_ID: "fake-project-1", NEON_PROJECT_ID: "fake-project-1" }),
+  (error: Error) => /production Neon project/.test(error.message) && !error.message.includes("fake-project-1")
+);
+// Production builds and local builds ignore the positive match
+allows({ VERCEL_ENV: "production", DATABASE_URL: url(PROD_HOST), ...LIST, ...PREVIEW });
+allows({ DATABASE_URL: url(OTHER_HOST), ...LIST, ...PREVIEW });
+
+// ---- Masking: no refusal message carries a full host, a URL or the project id ----
+const maskCases: Array<[Record<string, string | undefined>, (env: Record<string, string | undefined>) => void]> = [
+  [{ VERCEL_ENV: "preview", DATABASE_URL: url(PROD_HOST), ...LIST, ...PREVIEW }, assertPreviewNotOnProdDatabase],
+  [{ VERCEL_ENV: "preview", PGHOST: PROD_POOLER, ...LIST, ...PREVIEW }, assertPreviewNotOnProdDatabase],
+  [{ VERCEL_ENV: "preview", DATABASE_URL: url(OTHER_HOST), ...LIST, ...PREVIEW }, assertPreviewNotOnProdDatabase],
+  [{ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_HOST), ...LIST, GEOFIELDS_PREVIEW_DB_HOST: PROD_HOST }, assertPreviewNotOnProdDatabase],
+  [{ DATABASE_URL: url(PROD_HOST), ...LIST }, assertCliNotOnProdDatabase]
+];
+for (const [env, fn] of maskCases) {
+  assert.throws(
+    () => fn(env),
+    (error: Error) => {
+      for (const host of [PROD_HOST, PROD_POOLER, PREVIEW_HOST, OTHER_HOST]) assert.equal(error.message.includes(host), false, "full host in message");
+      assert.doesNotMatch(error.message, /postgres(ql)?:\/\/|u:p@/);
+      assert.match(error.message, /fingerprint [0-9a-f]{12}/);
+      return true;
+    }
+  );
+}
+assert.equal(maskHost(PROD_HOST), "ep-fak…neon.tech");
+assert.match(hostFingerprint(PROD_HOST), /^[0-9a-f]{12}$/);
+// The dependency-free SHA-256 equals node:crypto (and so `sha256sum`), including multi-block and non-ASCII input
+for (const text of ["", "abc", PROD_HOST, "x".repeat(55), "x".repeat(56), "x".repeat(64), "x".repeat(1000), "héllo ✓"]) {
+  assert.equal(sha256Hex(text), createHash("sha256").update(text).digest("hex"), `sha256 of length ${text.length}`);
+}
+assert.equal(hostFingerprint(`  ${PROD_HOST.toUpperCase()} `), createHash("sha256").update(PROD_HOST).digest("hex").slice(0, 12));
+
+// scrubHosts masks every host variable (URLs, PGHOST*, the list, the expected host) and any URL
+{
+  const env = { DATABASE_URL: url(PREVIEW_POOLER), POSTGRES_URL: url(OTHER_HOST), PGHOST: PROD_HOST, POSTGRES_HOST: PROD_POOLER, ...LIST, ...PREVIEW };
+  const text = `failed ${url(PREVIEW_HOST)} at ${PREVIEW_POOLER} ${OTHER_HOST} ${PROD_HOST} ${PROD_POOLER} ${PREVIEW_HOST}`;
+  const scrubbed = scrubHosts(text, env);
+  for (const host of [PROD_HOST, PROD_POOLER, PREVIEW_HOST, PREVIEW_POOLER, OTHER_HOST]) assert.equal(scrubbed.includes(host), false, "host scrubbed");
+  assert.doesNotMatch(scrubbed, /postgres(ql)?:\/\/|u:p@/);
+  assert.equal(scrubHosts("nothing here", {}), "nothing here");
+}
+
+// The guard script prints only masked hosts and exits 1
+{
+  const run = (env: Record<string, string>, args: string[] = []) =>
+    spawnSync("node", ["--import", "tsx", "scripts/assert-prod-db-guard.ts", ...args], {
+      env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...env } as unknown as NodeJS.ProcessEnv,
+      encoding: "utf8"
+    });
+  const bad = run({ VERCEL_ENV: "preview", DATABASE_URL: url(OTHER_HOST), PGHOST: PROD_HOST, ...LIST, ...PREVIEW });
+  assert.equal(bad.status, 1);
+  const output = bad.stdout + bad.stderr;
+  for (const host of [PROD_HOST, PROD_POOLER, PREVIEW_HOST, OTHER_HOST]) assert.equal(output.includes(host), false, "script output has no full host");
+  assert.doesNotMatch(output, /postgres(ql)?:\/\/|u:p@/);
+  assert.match(output, /production database host/);
+  const notSet = run({ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_HOST), ...LIST });
+  assert.equal(notSet.status, 1);
+  assert.match(notSet.stderr, /GEOFIELDS_PREVIEW_DB_HOST is not set/);
+  const good = run({ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_POOLER), PGHOST: PREVIEW_HOST, ...LIST, ...PREVIEW });
+  assert.equal(good.status, 0, good.stderr);
+  const production = run({ VERCEL_ENV: "production", DATABASE_URL: url(PROD_HOST), ...LIST });
+  assert.equal(production.status, 0, production.stderr);
+}
 
 // Production must still start, including on a listed host
 allows({ VERCEL_ENV: "production", DATABASE_URL: url(PROD_HOST), ...LIST });
