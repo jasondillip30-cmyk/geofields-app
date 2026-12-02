@@ -88,7 +88,7 @@ export function ProjectShiftGrid({ projectId, reportsHref }: { projectId: string
             ))}
             <li><span className="mr-1 rounded bg-slate-100 px-1.5 py-0.5">-</span>No report recorded</li>
           </ul>
-          <div ref={scrollerRef} className="overflow-x-auto" role="region" aria-label="Shift grid by rig and date" tabIndex={0}>
+          <div ref={scrollerRef} className="relative overflow-x-auto" role="region" aria-label="Shift grid by rig and date" tabIndex={0}>
             <table className="w-full min-w-[400px] table-fixed border-separate border-spacing-1 text-center text-xs">
               <thead>
                 <tr>

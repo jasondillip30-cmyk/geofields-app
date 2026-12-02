@@ -282,3 +282,10 @@ a {
     min-height: 44px;
   }
 }
+
+/* An absolutely positioned sr-only child of a non-positioned scroller escapes the scroller's clip
+   and widens the page (the 19px sideways scroll at 390px). Any scroller holding one clips it. */
+.overflow-x-auto:has(.sr-only),
+.overflow-auto:has(.sr-only) {
+  position: relative;
+}
