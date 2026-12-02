@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { logLegacyFinanceApiUsage, withLegacyFinanceDeprecationHeaders } from "@/lib/api-deprecation";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { canViewIndividualPay, isPayExpenseCategory, withLaborSplit } from "@/lib/pay-visibility";
 import { withPayVisibility } from "@/lib/pay-visibility-server";
 import {
   buildBudgetDateOverlapWhere,
@@ -43,6 +44,18 @@ async function getHandler(request: NextRequest) {
     fromDate,
     toDate
   });
+
+  // F-A: viewers without pay access get an exact, nameless Labor total lifted out of the category
+  // totals (they sum to recognized spend), instead of the redaction heuristic double counting it.
+  const laborExpenseIds = canViewIndividualPay(auth.session.role)
+    ? new Set<string>()
+    : new Set(spendContext.recognizedExpenses.filter((entry) => isPayExpenseCategory(entry.category)).map((entry) => entry.id));
+  const categoryTotals = laborExpenseIds.size
+    ? withLaborSplit(spendContext.categoryTotals as Record<string, number>, spendContext.classifiedRows, laborExpenseIds)
+    : spendContext.categoryTotals;
+  const auditCategoryTotals = laborExpenseIds.size
+    ? withLaborSplit(spendContext.classificationAudit.categoryTotals as Record<string, number>, spendContext.classifiedRows, laborExpenseIds)
+    : spendContext.classificationAudit.categoryTotals;
 
   const budgetWhere = {
     isActive: true,
@@ -228,8 +241,8 @@ async function getHandler(request: NextRequest) {
         legacyFlags: row.legacyFlags
       })),
       purposeTotals: spendContext.purposeTotals,
-      categoryTotals: spendContext.categoryTotals,
-      audit: spendContext.classificationAudit
+      categoryTotals,
+      audit: { ...spendContext.classificationAudit, categoryTotals: auditCategoryTotals }
     }
   };
 

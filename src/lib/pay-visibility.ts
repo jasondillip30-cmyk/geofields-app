@@ -347,7 +347,9 @@ function redactNode(value: unknown, context: WalkContext, parentKey = "", parent
       output[key] = laborValue(context, scope, typeof entry === "number" ? entry : undefined);
       continue;
     }
-    if ((key === "miscellaneous" || key === "other") && typeof entry === "number" && amountIsPayInfected(entry, context.paySums, context.payloadCents)) {
+    // A producer that already lifted labour out (see withLaborSplit) is exact: leave the rest alone.
+    const laborAlreadySplit = typeof record.labor === "number";
+    if ((key === "miscellaneous" || key === "other") && typeof entry === "number" && !laborAlreadySplit && amountIsPayInfected(entry, context.paySums, context.payloadCents)) {
       const remainder = remainderAfterPay(entry, context.paySums, context.payloadCents);
       output[key] = remainder;
       output.labor = laborValue(context, scope, entry - remainder);
@@ -413,6 +415,33 @@ export function redactPayDetail<T>(
     defaultScope: defaultScopeFromPayload(value)
   };
   return redactNode(value, context) as T;
+}
+
+export function isPayExpenseCategory(category: unknown) {
+  return typeof category === "string" && PAY_EXPENSE_CATEGORIES.includes(category);
+}
+
+/**
+ * Exact labour split for category totals (F-A). The classifier folds labour into
+ * "miscellaneous" (or whichever key its expense maps to); for viewers without pay access we
+ * subtract the real labour rows from their own key and add one nameless `labor` total, so
+ * the keys still sum to the recognized spend. No names, rates or ids are involved.
+ */
+export function withLaborSplit<T extends Record<string, number>>(
+  totals: T,
+  rows: ReadonlyArray<{ expenseId: string; amount: number; accountingCategoryKey: string }>,
+  laborExpenseIds: ReadonlySet<string>
+): T & { labor?: number } {
+  let labor = 0;
+  const output: Record<string, number> = { ...totals };
+  for (const row of rows) {
+    if (!laborExpenseIds.has(row.expenseId)) continue;
+    labor += row.amount;
+    output[row.accountingCategoryKey] = Math.round(((output[row.accountingCategoryKey] ?? 0) - row.amount) * 100) / 100;
+  }
+  if (labor <= 0) return totals;
+  output.labor = Math.round(labor * 100) / 100;
+  return output as T & { labor?: number };
 }
 
 /** Applies the pay rule for the viewer: Admin/Manager get the payload unchanged. */
