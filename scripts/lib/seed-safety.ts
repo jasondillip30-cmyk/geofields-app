@@ -83,6 +83,43 @@ export function assertSafeSeedTarget(env: Env = process.env): SeedTarget {
   return target;
 }
 
+export const PREVIEW_SEED_OK_ENV = "GEOFIELDS_PREVIEW_SEED_OK";
+
+/**
+ * Seed target check for the Vercel Preview build step only (scripts/vercel-preview-db-setup.ts).
+ * The generic check refuses anything inside Vercel, so Preview needs its own, stricter path:
+ * VERCEL_ENV must be preview, GEOFIELDS_PROD_DB_HOSTS must be set (fail closed) and must not list
+ * the target host, the database name must not look like production, and the caller must have
+ * acknowledged the exact "<host>/<database>" after its own checks (including "database is empty").
+ */
+export function assertSafePreviewSeedTarget(env: Env = process.env): SeedTarget {
+  if (env.VERCEL_ENV !== "preview") {
+    throw new Error("Preview seed refused: not a Vercel preview build.");
+  }
+  const databaseUrl = env.DATABASE_URL?.trim();
+  if (!databaseUrl) {
+    throw new Error("Preview seed refused: DATABASE_URL is not set.");
+  }
+  const target = describeSeedTarget(databaseUrl);
+  if (!target.database) {
+    throw new Error("Preview seed refused: DATABASE_URL has no database name.");
+  }
+  const prodHosts = readProdDbHosts(env);
+  if (prodHosts.length === 0) {
+    throw new Error("Preview seed refused: GEOFIELDS_PROD_DB_HOSTS is not set. Fail closed.");
+  }
+  if (isListedProdDbHost(target.host, prodHosts)) {
+    throw new Error(`Preview seed refused: ${target.host} is a production database host.`);
+  }
+  if (PRODUCTION_LIKE_NAME.test(target.database)) {
+    throw new Error(`Preview seed refused: database "${target.database}" looks like a production target.`);
+  }
+  if (env[PREVIEW_SEED_OK_ENV]?.trim() !== `${target.host}/${target.database}`) {
+    throw new Error("Preview seed refused: the preview setup step has not approved this exact target.");
+  }
+  return target;
+}
+
 /** Returns the shared synthetic-account password from the environment, never from source. */
 export function requireSeedPassword(env: Env = process.env): string {
   const value = env[SEED_PASSWORD_ENV];

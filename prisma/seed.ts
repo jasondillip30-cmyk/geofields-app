@@ -22,7 +22,9 @@ import { calculateDrillReportBillableAmount } from "../src/lib/drill-report-bill
 import { buildRecognizedSpendContext } from "../src/lib/recognized-spend-context";
 import {
   assertNoForeignUsers,
+  assertSafePreviewSeedTarget,
   assertSafeSeedTarget,
+  PREVIEW_SEED_OK_ENV,
   requireSeedPassword
 } from "../scripts/lib/seed-safety";
 
@@ -2476,7 +2478,8 @@ function iso(date: Date) {
 
 async function main() {
   // The seed deletes users, projects, inventory, expenses and reports. Verify the target first.
-  const target = assertSafeSeedTarget();
+  // Only the Vercel Preview setup step sets the approval variable, and that path has its own stricter check.
+  const target = process.env[PREVIEW_SEED_OK_ENV] ? assertSafePreviewSeedTarget() : assertSafeSeedTarget();
   const seedPassword = requireSeedPassword();
   assertNoForeignUsers(
     (await prisma.user.findMany({ select: { id: true } })).map((user) => user.id),

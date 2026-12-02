@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import {
   assertNoForeignUsers,
+  assertSafePreviewSeedTarget,
   assertSafeSeedTarget,
   requireSeedPassword
 } from "./lib/seed-safety";
@@ -49,6 +50,30 @@ assert.equal(
   }).isLocal,
   false
 );
+
+// Preview-only seed path (used by the Vercel preview build step)
+const previewTarget = "ep-fake-bravo-11111111.example.neon.tech";
+const previewEnv = {
+  VERCEL_ENV: "preview",
+  DATABASE_URL: `postgresql://u:p@${previewTarget}/neondb`,
+  GEOFIELDS_PROD_DB_HOSTS: "ep-fake-alpha-00000000.example.neon.tech",
+  GEOFIELDS_PREVIEW_SEED_OK: `${previewTarget}/neondb`
+};
+assert.equal(assertSafePreviewSeedTarget(previewEnv).host, previewTarget);
+const previewRefuses = (env: Record<string, string | undefined>, pattern: RegExp) =>
+  assert.throws(() => assertSafePreviewSeedTarget(env), pattern);
+previewRefuses({ ...previewEnv, VERCEL_ENV: "production" }, /not a Vercel preview build/);
+previewRefuses({ ...previewEnv, VERCEL_ENV: undefined }, /not a Vercel preview build/);
+previewRefuses({ ...previewEnv, GEOFIELDS_PROD_DB_HOSTS: undefined }, /Fail closed/);
+previewRefuses({ ...previewEnv, GEOFIELDS_PROD_DB_HOSTS: previewTarget }, /production database host/);
+previewRefuses({ ...previewEnv, GEOFIELDS_PREVIEW_SEED_OK: undefined }, /has not approved/);
+previewRefuses({ ...previewEnv, GEOFIELDS_PREVIEW_SEED_OK: "other-host/neondb" }, /has not approved/);
+previewRefuses(
+  { ...previewEnv, DATABASE_URL: `postgresql://u:p@${previewTarget}/geofields_production`, GEOFIELDS_PREVIEW_SEED_OK: `${previewTarget}/geofields_production` },
+  /production target/
+);
+// The generic seed check still refuses everything inside Vercel, preview included
+refuses({ ...previewEnv }, /Vercel/);
 
 // Seed password comes from the environment only
 assert.throws(() => requireSeedPassword({}), /SEED_DEFAULT_PASSWORD/);
