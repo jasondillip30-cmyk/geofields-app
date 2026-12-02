@@ -64,6 +64,13 @@ export default function ApprovalsPage() {
   );
 }
 
+function scrollActionErrorIntoView() {
+  if (typeof window === "undefined") return;
+  window.requestAnimationFrame(() => {
+    document.querySelector("[data-action-error]")?.scrollIntoView({ block: "center" });
+  });
+}
+
 function ApprovalsPageContent() {
   const { user } = useRole();
   const { filters } = useAnalyticsFilters();
@@ -78,7 +85,14 @@ function ApprovalsPageContent() {
   };
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionErrorState] = useState<string | null>(null);
+  // F-C: a blocked action (for example Reject without a reason) must be seen even when the row is
+  // far below the banner on a long list, at 390px included. Every non-null error scrolls the banner
+  // into view, and repeating the same message scrolls again.
+  const setActionError = useCallback((message: string | null) => {
+    setActionErrorState(message);
+    if (message) scrollActionErrorIntoView();
+  }, []);
   const { drilling: drillingQueue, requisitions: requisitionQueue } = useApprovalsQueuePaging(filters);
   const drillingRows = drillingQueue.rows;
   const requisitionRows = requisitionQueue.rows;
@@ -90,7 +104,11 @@ function ApprovalsPageContent() {
   const [drillingNotes, setDrillingNotes] = useState<Record<string, string>>({});
   const [requisitionNotes, setRequisitionNotes] = useState<Record<string, string>>({});
   const [inventoryNotes, setInventoryNotes] = useState<Record<string, string>>({});
-  const [inventoryActionError, setInventoryActionError] = useState<string | null>(null);
+  const [inventoryActionError, setInventoryActionErrorState] = useState<string | null>(null);
+  const setInventoryActionError = useCallback((message: string | null) => {
+    setInventoryActionErrorState(message);
+    if (message) scrollActionErrorIntoView();
+  }, []);
   const [inventoryRowWarnings, setInventoryRowWarnings] = useState<Record<string, string>>({});
   const [inventoryActionToast, setInventoryActionToast] = useState<{
     tone: "success" | "error";
@@ -227,7 +245,7 @@ function ApprovalsPageContent() {
   }, [activeTab, inventoryActionError]);
 
   useEffect(() => {
-    setActionError((current) => (current ? null : current));
+    setActionErrorState((current) => (current ? null : current));
   }, [activeTab]);
 
   const selectedClientName = useMemo(() => {
@@ -1045,12 +1063,12 @@ function ApprovalsPageContent() {
           </div>
         )}
         {actionError && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          <div role="alert" data-action-error className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
             {actionError}
           </div>
         )}
         {inventoryActionError && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          <div role="alert" data-action-error className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
             {inventoryActionError}
           </div>
         )}

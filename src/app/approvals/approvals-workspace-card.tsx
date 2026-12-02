@@ -441,7 +441,7 @@ export function ApprovalsWorkspaceCard({
                         type="text"
                         value={drillingNotes[row.id] || ""}
                         onChange={(event) => onDrillingNoteChange(row.id, event.target.value)}
-                        placeholder="Optional rejection reason"
+                        placeholder="Rejection reason (required, min 3 characters)"
                         className="w-52 rounded-md border border-slate-200 px-2 py-1 text-xs"
                       /> : "—",
                       canDecideDrillingRow(row, "approve") || canDecideDrillingRow(row, "reject") ? (
