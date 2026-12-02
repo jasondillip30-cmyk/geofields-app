@@ -2,7 +2,8 @@ import { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
-import { canManageDrillingApprovalActions, canUseElevatedDrillingEdit } from "@/lib/auth/approval-policy";
+import { loadWorkflowSettingsForDecision } from "@/lib/app-settings/read";
+import { canDecideDrillingReport, canUseElevatedDrillingEdit } from "@/lib/auth/approval-policy";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import {
@@ -56,6 +57,28 @@ export async function POST(
 
   if (!existing) {
     return NextResponse.json({ message: "Drilling report not found." }, { status: 404 });
+  }
+
+  let selfApprovedRule: string | null = null;
+  if (action === "approve" || action === "reject") {
+    // GF-6: S1-S3 are read fresh on every decision; a failed read approves nothing (503).
+    const loaded = await loadWorkflowSettingsForDecision();
+    if (!loaded.ok) return loaded.response;
+    const decision = canDecideDrillingReport({
+      role: auth.session.role,
+      actorId: auth.session.userId,
+      submittedById: existing.submittedById,
+      action,
+      settings: {
+        officeCanDecide: loaded.settings["drilling.office_can_decide"],
+        officeCanApproveOwn: loaded.settings["drilling.office_can_approve_own"],
+        managerAdminCanApproveOwn: loaded.settings["drilling.manager_admin_can_approve_own"]
+      }
+    });
+    if (!decision.ok) {
+      return NextResponse.json({ message: decision.message }, { status: 403 });
+    }
+    selfApprovedRule = decision.selfApprovedRule;
   }
 
   const authorization = ensureAllowedAction({
@@ -117,7 +140,10 @@ export async function POST(
       action,
       description: buildAuditDescription(action, auth.session.name, reportId),
       before: reportAuditSnapshot(existing),
-      after: reportAuditSnapshot(next),
+      after: {
+        ...reportAuditSnapshot(next),
+        ...(selfApprovedRule ? { selfApproved: true, rule: selfApprovedRule } : {})
+      },
       actor: auditActorFromSession(auth.session)
     });
 
@@ -155,13 +181,7 @@ function ensureAllowedAction({
   currentUserId: string;
 }) {
   if (action === "approve" || action === "reject") {
-    if (!canManageDrillingApprovalActions(role)) {
-      return {
-        ok: false as const,
-        status: 403,
-        message: "Only Admin or Manager can approve or reject drilling reports."
-      };
-    }
+    // Checked above by canDecideDrillingReport with the current Settings values.
     return { ok: true as const };
   }
 

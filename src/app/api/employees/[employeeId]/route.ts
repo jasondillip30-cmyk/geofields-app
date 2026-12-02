@@ -3,7 +3,7 @@ import { UserRole } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
-import { auditSafetyReviewerChange, EmployeeAccessError, employeeAccessFailure, lockEmployeeAccess, resolveSafetyReviewerFlag } from "@/lib/employee-reviewer-access";
+import { assertEmployeeChangeAllowed, auditSafetyReviewerChange, EmployeeAccessError, employeeAccessFailure, lockEmployeeAccess, resolveSafetyReviewerFlag } from "@/lib/employee-reviewer-access";
 import { prisma } from "@/lib/prisma";
 
 function parseRole(value: unknown): UserRole {
@@ -46,6 +46,7 @@ export async function PUT(
       if (!target) throw new EmployeeAccessError("Employee not found.", 404);
       const isActive = body?.isActive !== false;
       const isSafetyReviewer = resolveSafetyReviewerFlag(body?.isSafetyReviewer, role, isActive, target.isSafetyReviewer);
+      assertEmployeeChangeAllowed(actor, target, { role, isSafetyReviewer, passwordChanged: Boolean(passwordHash) });
       const employee = await tx.user.update({
         where: { id: employeeId },
         data: {
@@ -93,8 +94,9 @@ export async function DELETE(
   const { employeeId } = await params;
   try {
     await prisma.$transaction(async (tx) => {
-      const { target } = await lockEmployeeAccess(tx, auth.session.userId, employeeId);
+      const { actor, target } = await lockEmployeeAccess(tx, auth.session.userId, employeeId);
       if (!target) throw new EmployeeAccessError("Employee not found.", 404);
+      assertEmployeeChangeAllowed(actor, target, "delete");
       if (target.isSafetyReviewer) throw new EmployeeAccessError("Remove safety reviewer access before deleting this employee.", 409);
       await tx.user.delete({ where: { id: employeeId } });
     });

@@ -86,9 +86,21 @@ async function main() {
   ]);
   assert.ok(audit.every((entry) => entry.beforeValueJson && entry.afterValueJson));
 
-  const issued = await post(endpoint, { itemId, movementType: "OUT", quantity: 2, createExpense: true }, admin);
-  assert.equal(issued.status, 201, "Create synthetic posted issue");
-  const { data: postedIssue } = await issued.json();
+  // C1: raw OUT through the movements API is closed for every role; stock leaves only through an
+  // Office-approved usage request.
+  for (const cookie of [admin, manager]) {
+    assert.equal((await post(endpoint, { itemId, movementType: "OUT", quantity: 2, createExpense: true }, cookie)).status, 400);
+  }
+  const maintenance = await db.maintenanceRequest.findUniqueOrThrow({ where: { id: "qa-maintenance-routine" } });
+  const usage = await post("/api/inventory/usage-requests", {
+    reasonType: "MAINTENANCE", maintenanceRequestId: maintenance.id, projectId: maintenance.projectId,
+    rigId: maintenance.rigId, itemId, quantity: 2, reasonDetails: sku
+  }, mechanic);
+  assert.equal(usage.status, 201, "Create synthetic usage request");
+  const { data: usageRequest } = await usage.json();
+  const approvedUsage = await post(`/api/inventory/usage-requests/${usageRequest.id}/status`, { action: "approve", note: sku }, office);
+  assert.equal(approvedUsage.status, 200, "Office issues the synthetic usage request");
+  const postedIssue = await db.inventoryMovement.findFirstOrThrow({ where: { itemId, movementType: "OUT" }, orderBy: { createdAt: "desc" } });
   assert.ok(postedIssue.expenseId);
   const expenseBefore = await db.expense.findUniqueOrThrow({ where: { id: postedIssue.expenseId } });
   const originalBefore = await db.inventoryMovement.findUniqueOrThrow({ where: { id: postedIssue.id } });

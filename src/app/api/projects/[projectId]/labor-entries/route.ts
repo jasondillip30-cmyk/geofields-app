@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { requireAnyApiPermission, requireApiPermission } from "@/lib/auth/api-guard";
+import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 
@@ -8,7 +8,8 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string }> }
 ) {
-  const auth = await requireAnyApiPermission(request, ["projects:view", "finance:view"]);
+  // Individual pay (names, hours, rates) is Admin/Manager only (A6, Sentinel H4).
+  const auth = await requireApiPermission(request, "finance:edit");
   if (!auth.ok) {
     return auth.response;
   }
@@ -48,7 +49,8 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string }> }
 ) {
-  const auth = await requireApiPermission(request, "projects:manage");
+  // Office and field roles must not write named pay (A6, Sentinel H4).
+  const auth = await requireApiPermission(request, "finance:edit");
   if (!auth.ok) {
     return auth.response;
   }

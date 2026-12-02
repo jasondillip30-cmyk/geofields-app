@@ -4,6 +4,7 @@ import type { ComponentProps, Dispatch, SetStateAction } from "react";
 
 import { AccessGate } from "@/components/layout/access-gate";
 import { Card } from "@/components/ui/card";
+import { ListPager, type ListPagerProps } from "@/components/ui/list-pager";
 import { DataTable } from "@/components/ui/table";
 import {
   BreakdownStatusChip,
@@ -53,6 +54,7 @@ interface BreakdownsPageViewProps {
   projects: ProjectOption[];
   rigFilterOptions: RigOption[];
   loading: boolean;
+  pager: Omit<ListPagerProps, "noun">;
   rigHistoryRows: Array<{
     rigId: string;
     resolvedRigId: string | null;
@@ -115,6 +117,7 @@ export function BreakdownsPageView({
   projects,
   rigFilterOptions,
   loading,
+  pager,
   rigHistoryRows,
   selectedRigHistoryId,
   openRigDetail,
@@ -458,7 +461,7 @@ export function BreakdownsPageView({
                   <p className="text-sm text-ink-600">Loading breakdown records...</p>
                 ) : rigHistoryRows.length === 0 ? (
                   <p className="text-sm text-slate-600">
-                    No breakdown records found for the selected filters.
+                    No loaded breakdown records match the selected filters.
                   </p>
                 ) : (
                   <DataTable
@@ -503,6 +506,7 @@ export function BreakdownsPageView({
                     )}
                   />
                 )}
+                <ListPager {...pager} noun="breakdown records" />
               </Card>
             </div>
           ) : null}

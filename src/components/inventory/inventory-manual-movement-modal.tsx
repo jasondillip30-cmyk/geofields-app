@@ -115,6 +115,11 @@ export function InventoryManualMovementModal({
   }, [form.clientId, projects]);
   const availableItems = items.length > 0 ? items : fallbackItems;
   const isAdjustment = form.movementType === "ADJUSTMENT";
+  // C1: manual movements are audited adjustments or location transfers only. Stock issue goes
+  // through Office usage approval and stock receipt through receipt follow-up.
+  const manualMovementTypeOptions = inventoryMovementTypeOptions
+    .filter((entry) => entry.value === "TRANSFER" || entry.value === "ADJUSTMENT")
+    .map((entry) => ({ value: entry.value, label: entry.label }));
 
   if (!isMounted) {
     return null;
@@ -191,7 +196,7 @@ export function InventoryManualMovementModal({
                 label="Movement Type"
                 value={form.movementType}
                 onChange={(value) => onFormChange({ movementType: value as MovementFormState["movementType"] })}
-                options={inventoryMovementTypeOptions.map((entry) => ({ value: entry.value, label: entry.label }))}
+                options={manualMovementTypeOptions}
               />}
               <InputField
                 label={isAdjustment ? "Quantity change (+ add / - remove)" : "Quantity"}
@@ -348,24 +353,6 @@ export function InventoryManualMovementModal({
                   rows={3}
                 />
               </label>
-              {!isAdjustment && <>
-              <label className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={form.createExpense}
-                  onChange={(event) => onFormChange({ createExpense: event.target.checked })}
-                />
-                Create linked expense record
-              </label>
-              <label className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={form.allowNegativeStock}
-                  onChange={(event) => onFormChange({ allowNegativeStock: event.target.checked })}
-                />
-                Allow negative stock for this adjustment
-              </label>
-              </>}
             </div>
           </section>
 

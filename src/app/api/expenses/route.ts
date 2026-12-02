@@ -2,9 +2,11 @@ import type { EntryApprovalStatus, Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { withPayVisibility } from "@/lib/pay-visibility-server";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { isSupportedExpenseCategory } from "@/lib/expense-categories";
 import { filterRecognizedApprovedExpenses } from "@/lib/financial-expense-recognition";
+import { andWhere, cursorFromRow, keysetWhere, listPagingMetaForAppliedWindow, parseListPaging, prismaPageArgs, sliceListPage, windowedDateFilter } from "@/lib/list-paging";
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
 import { savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
@@ -21,7 +23,7 @@ const expenseInclude = {
 
 type SubmissionMode = "draft" | "submit";
 
-export async function GET(request: NextRequest) {
+async function getHandler(request: NextRequest) {
   const auth = await requireApiPermission(request, "expenses:manual");
   if (!auth.ok) {
     return auth.response;
@@ -36,6 +38,16 @@ export async function GET(request: NextRequest) {
   const category = nullableFilter(request.nextUrl.searchParams.get("category"));
   const status = parseApprovalStatus(request.nextUrl.searchParams.get("status"));
   const recognizedOnly = parseBooleanQuery(request.nextUrl.searchParams.get("recognizedOnly"));
+  const search = request.nextUrl.searchParams;
+  const parsedPaging = parseListPaging(search, { hasExplicitRange: search.has("from") || search.has("to") });
+  if (!parsedPaging.ok) {
+    return NextResponse.json({ message: parsedPaging.message }, { status: 400 });
+  }
+  const { paging } = parsedPaging;
+  const range = fromDate || toDate
+    ? { gte: fromDate ? startOfDayUtc(fromDate) : undefined, lte: toDate ? endOfDayUtc(toDate) : undefined }
+    : null;
+  const date = windowedDateFilter(status === "SUBMITTED" ? null : paging, range);
   const appliedFilters = {
     from: fromDate ? startOfDayUtc(fromDate).toISOString() : null,
     to: toDate ? endOfDayUtc(toDate).toISOString() : null,
@@ -56,25 +68,34 @@ export async function GET(request: NextRequest) {
         ...(projectId ? { projectId } : {}),
         ...(category ? { category } : {}),
         ...(status ? { approvalStatus: status } : {}),
-        ...(fromDate || toDate
-          ? {
-              date: {
-                ...(fromDate ? { gte: startOfDayUtc(fromDate) } : {}),
-                ...(toDate ? { lte: endOfDayUtc(toDate) } : {})
-              }
-            }
-          : {})
+        ...(date && (paging?.windowFrom && !status
+          ? { OR: [{ date }, { approvalStatus: "SUBMITTED" }] }
+          : { date }))
       };
 
-  const rawExpenses = await prisma.expense.findMany({
-    where,
-    orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-    include: expenseInclude
-  });
+  const listWhere = andWhere(where, keysetWhere(paging?.cursor ?? null, ["date", "createdAt"]));
+  const [rawExpenses, statsRows] = await Promise.all([
+    prisma.expense.findMany({
+      where: listWhere,
+      orderBy: [{ date: "desc" }, { createdAt: "desc" }, ...(paging ? [{ id: "desc" } as const] : [])],
+      include: expenseInclude,
+      ...(paging ? prismaPageArgs(paging) : {})
+    }),
+    paging ? prisma.expense.findMany({
+      where,
+      select: { id: true, amount: true, approvalStatus: true }
+    }) : null
+  ]);
+  const page = paging
+    ? sliceListPage(rawExpenses, paging.limit, (row) => cursorFromRow(row, [row.date, row.createdAt], paging.direction))
+    : { rows: rawExpenses, nextCursor: null };
+  const statsInput = statsRows ?? rawExpenses;
   const recognizedResult = recognizedOnly
-    ? await filterRecognizedApprovedExpenses(rawExpenses)
+    ? await filterRecognizedApprovedExpenses(statsInput)
     : null;
-  const expenses = recognizedResult ? recognizedResult.expenses : rawExpenses;
+  const recognizedIds = recognizedResult && new Set(recognizedResult.expenses.map((expense) => expense.id));
+  const expenses = recognizedIds ? page.rows.filter((expense) => recognizedIds.has(expense.id)) : page.rows;
+  const aggregateRows = recognizedResult?.expenses ?? statsInput;
 
   const statusCounts: Record<EntryApprovalStatus, number> = {
     DRAFT: 0,
@@ -85,7 +106,7 @@ export async function GET(request: NextRequest) {
   let totalExpenses = 0;
   let approvedIntentAmount = 0;
 
-  for (const expense of expenses) {
+  for (const expense of aggregateRows) {
     totalExpenses += expense.amount;
     statusCounts[expense.approvalStatus] += 1;
     if (expense.approvalStatus === "APPROVED") {
@@ -97,8 +118,8 @@ export async function GET(request: NextRequest) {
     "[expense-visibility][expenses-list]",
     {
       appliedFilters,
-      expenseRecordCount: rawExpenses.length,
-      recognizedExpenseRecordCount: expenses.length,
+      expenseRecordCount: statsInput.length,
+      recognizedExpenseRecordCount: aggregateRows.length,
       recognition: recognizedResult?.stats || null,
       totalExpenses,
       approvedIntentAmount,
@@ -111,12 +132,14 @@ export async function GET(request: NextRequest) {
     data: expenses.map(serializeExpenseForClient),
     meta: {
       appliedFilters,
-      expenseRecordCount: rawExpenses.length,
-      recognizedExpenseRecordCount: expenses.length,
+      expenseRecordCount: statsInput.length,
+      recognizedExpenseRecordCount: aggregateRows.length,
       recognition: recognizedResult?.stats || null,
       totalExpenses,
       approvedIntentAmount,
-      statusCounts
+      statusCounts,
+      counts: { total: aggregateRows.length, ...statusCounts },
+      ...(paging ? { paging: listPagingMetaForAppliedWindow(paging, page.nextCursor, date) } : {})
     }
   });
 }
@@ -587,3 +610,6 @@ function expenseAuditSnapshot(expense: {
     rigId: expense.rigId
   };
 }
+
+// Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
+export const GET = withPayVisibility(getHandler);

@@ -7,7 +7,7 @@ import { Card, MetricCard } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { AuthConfigurationError } from "@/lib/auth/secret";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
-import { verifySessionToken } from "@/lib/auth/session";
+import { verifyActiveSessionToken } from "@/lib/auth/active-session";
 import { normalizeBreakdownStatus } from "@/lib/breakdown-lifecycle";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
@@ -560,7 +560,7 @@ async function resolveRigProfileRole(): Promise<UserRole | null> {
   }
 
   try {
-    const session = await verifySessionToken(token);
+    const session = await verifyActiveSessionToken(token);
     return session?.role || null;
   } catch (error) {
     if (error instanceof AuthConfigurationError) {

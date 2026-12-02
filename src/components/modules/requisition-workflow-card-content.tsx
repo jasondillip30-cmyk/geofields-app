@@ -37,7 +37,6 @@ import {
   type InventoryLocationOption,
   type MaintenanceLinkOption,
   type RequisitionCategoryOption,
-  type RequisitionRow,
   type RequisitionStatus,
   type RequisitionSubcategoryOption,
   type RequisitionWizardStep,
@@ -45,10 +44,10 @@ import {
 } from "./requisition-workflow-types";
 import {
   buildCreateRequisitionPayload,
-  buildRequisitionHistorySearchParams,
   validateRequisitionWizardStep
 } from "./requisition-workflow-state-utils";
 import { RequisitionWorkflowLayout } from "./requisition-workflow-layout";
+import { useRequisitionHistoryPaging } from "./use-requisition-history-paging";
 
 
 export function RequisitionWorkflowCard({
@@ -80,7 +79,6 @@ export function RequisitionWorkflowCard({
       initialContext?.shortageRequestId
   );
 
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -90,7 +88,6 @@ export function RequisitionWorkflowCard({
     suggestedName?: string;
   } | null>(null);
   const [statusFilter, setStatusFilter] = useState<RequisitionStatus | "all">("all");
-  const [rows, setRows] = useState<RequisitionRow[]>([]);
   const [setupCategories, setSetupCategories] = useState<RequisitionCategoryOption[]>([]);
   const [setupSubcategories, setSetupSubcategories] = useState<RequisitionSubcategoryOption[]>([]);
   const [breakdownOptions, setBreakdownOptions] = useState<BreakdownLinkOption[]>([]);
@@ -233,62 +230,19 @@ export function RequisitionWorkflowCard({
     [form.estimatedUnitCost, form.itemName, form.itemNote, form.quantity, form.unit]
   );
 
-  const pendingCount = useMemo(
-    () => rows.filter((row) => isRequisitionPendingApproval(row.status)).length,
-    [rows]
-  );
-  const approvedReadyCount = useMemo(
-    () => rows.filter((row) => isRequisitionAwaitingReceipt(row.status)).length,
-    [rows]
-  );
-  const completedCount = useMemo(
-    () => rows.filter((row) => isRequisitionPostedComplete(row.status)).length,
-    [rows]
-  );
-
-  const loadRequisitions = useCallback(async () => {
-    setLoading(true);
-    try {
-      const query = buildRequisitionHistorySearchParams({
-        filters,
-        isProjectLocked,
-        statusFilter,
-        historyTypeFilter,
-        isWorkshopMode,
-        hasMaintenanceEntryContext,
-        maintenanceRequestId: initialContext?.maintenanceRequestId || ""
-      });
-      const response = await fetch(`/api/requisitions?${query.toString()}`, {
-        cache: "no-store"
-      });
-      const payload = (await response.json().catch(() => null)) as
-        | { data?: RequisitionRow[]; message?: string }
-        | null;
-      if (!response.ok) {
-        throw new Error(payload?.message || "Failed to load requisitions.");
-      }
-      setRows(Array.isArray(payload?.data) ? payload.data : []);
-    } catch (loadError) {
-      setRows([]);
-      setError(
-        loadError instanceof Error ? loadError.message : "Failed to load requisitions."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [
+  const { rows, counts: historyCounts, loading, pager, error: historyError, refresh: loadRequisitions } = useRequisitionHistoryPaging({
     filters,
-    hasMaintenanceEntryContext,
-    historyTypeFilter,
-    initialContext?.maintenanceRequestId,
     isProjectLocked,
+    statusFilter,
+    historyTypeFilter,
     isWorkshopMode,
-    statusFilter
-  ]);
+    hasMaintenanceEntryContext,
+    maintenanceRequestId: initialContext?.maintenanceRequestId || ""
+  });
 
-  useEffect(() => {
-    void loadRequisitions();
-  }, [loadRequisitions]);
+  const pendingCount = Number(historyCounts?.PENDING_APPROVAL ?? rows.filter((row) => isRequisitionPendingApproval(row.status)).length);
+  const approvedReadyCount = Number(historyCounts?.APPROVED_AWAITING_RECEIPT ?? rows.filter((row) => isRequisitionAwaitingReceipt(row.status)).length);
+  const completedCount = Number(historyCounts?.POSTED_COMPLETE ?? rows.filter((row) => isRequisitionPostedComplete(row.status)).length);
 
   const loadRequisitionSetup = useCallback(async () => {
     setSetupLoading(true);
@@ -1015,7 +969,7 @@ export function RequisitionWorkflowCard({
     <RequisitionWorkflowLayout
       notice={notice}
       onDismissNotice={() => setNotice(null)}
-      error={error}
+      error={error || historyError}
       requestCardTitle={requestCardTitle}
       wizardStep={wizardStep}
       minimumWizardStep={minimumWizardStep}
@@ -1051,6 +1005,7 @@ export function RequisitionWorkflowCard({
       unitOptions={unitOptions}
       hasStartedRequest={hasStartedRequest}
       loading={loading}
+      historyPager={pager}
       rows={rows}
       pendingCount={pendingCount}
       approvedReadyCount={approvedReadyCount}

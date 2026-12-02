@@ -1,4 +1,5 @@
 import type { OperationalMaintenanceStatus } from "@/app/maintenance/maintenance-page-utils";
+import { localDateInputValue } from "@/lib/local-date";
 
 export type MaintenanceWizardStep = 1 | 2 | 3;
 
@@ -129,7 +130,7 @@ export interface RigMaintenanceHistoryRow {
 }
 
 export const INITIAL_FORM_STATE: MaintenanceFormState = {
-  requestDate: new Date().toISOString().slice(0, 10),
+  requestDate: localDateInputValue(),
   rigId: "",
   linkedBreakdownId: "",
   maintenanceType: "",

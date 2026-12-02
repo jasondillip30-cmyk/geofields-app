@@ -59,6 +59,7 @@ import { createInventoryIssueHandlers } from "./inventory-page-issue-handlers";
 import { createInventoryUseRequestHandlers } from "./inventory-page-use-request-handlers";
 import { buildInventorySectionState } from "./inventory-page-section-state";
 import { useInventoryDerivedState } from "./inventory-page-derived-state";
+import { localDateInputValue } from "@/lib/local-date";
 
 export type {
   BreakdownContextOption,
@@ -186,11 +187,11 @@ function InventoryPageContent() {
 
   const [movementForm, setMovementForm] = useState<MovementFormState>(() => ({
     itemId: "",
-    movementType: "OUT",
+    movementType: "ADJUSTMENT",
     quantity: "",
     unitCost: "",
     totalCost: "",
-    date: new Date().toISOString().slice(0, 10),
+    date: localDateInputValue(),
     clientId: "",
     projectId: "",
     rigId: "",
@@ -202,7 +203,7 @@ function InventoryPageContent() {
     supplierInvoiceNumber: "",
     receiptUrl: "",
     notes: "",
-    createExpense: true,
+    createExpense: false,
     allowNegativeStock: false,
     receiptFile: null
   }));
@@ -577,7 +578,8 @@ function InventoryPageContent() {
       ...current,
       itemId: movementItemId || current.itemId,
       movementType:
-        movementType === "IN" || movementType === "OUT" || movementType === "ADJUSTMENT" || movementType === "TRANSFER"
+        // C1: deep links can only open an adjustment or a transfer, never a raw IN/OUT.
+        movementType === "ADJUSTMENT" || movementType === "TRANSFER"
           ? (movementType as MovementFormState["movementType"])
           : current.movementType
     }));

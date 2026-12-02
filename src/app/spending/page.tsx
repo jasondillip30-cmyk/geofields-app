@@ -8,6 +8,7 @@ import Link from "next/link";
 import { AccessGate } from "@/components/layout/access-gate";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
 import { useRole } from "@/components/layout/role-provider";
+import { projectOperationsLabel } from "@/lib/project-operations-label";
 import { Card } from "@/components/ui/card";
 import { canAccess } from "@/lib/auth/permissions";
 import { cn, formatCurrency, formatPercent } from "@/lib/utils";
@@ -583,14 +584,7 @@ export default function SpendingPage() {
               ))}
             </span>
           </button>
-        ) : (
-          <span
-            key={`${entry.holeNumber}-stage-na`}
-            className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700"
-          >
-            Not configured
-          </span>
-        )
+        ) : "—"
       ]),
     [drillingSummary.metersByHole]
   );
@@ -901,7 +895,7 @@ export default function SpendingPage() {
         {!isSingleProjectScope ? (
           <Card title="Select one project to continue">
             <p className="text-sm text-ink-700">
-              Open a project to view operations or record drilling.
+              Open a project to view {projectOperationsLabel(role).toLowerCase()} or record drilling.
             </p>
             <Link href="/projects" className="gf-btn-primary mt-3 min-h-11">Open Projects</Link>
           </Card>

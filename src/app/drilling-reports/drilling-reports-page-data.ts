@@ -1,3 +1,4 @@
+import { applyListPaging, readListPaging, type ListPagingMeta, type ListPagingOptions } from "@/lib/paged-list-client";
 import { buildHoleProgressSummaries } from "./drilling-reports-page-utils";
 import { emptyStats, type DrillReportRecord, type DrillStats, type HoleProgressSummary, type ProjectConsumablePoolItem, type ProjectOption, type RigOption } from "./drilling-reports-page-types";
 
@@ -16,6 +17,7 @@ export interface DrillingReferenceData {
 export interface DrillingReportsData {
   rows: DrillReportRecord[];
   stats: DrillStats;
+  paging: ListPagingMeta | null;
 }
 
 export async function loadDrillingReferenceData(): Promise<DrillingReferenceData> {
@@ -38,16 +40,19 @@ export async function loadDrillingReferenceData(): Promise<DrillingReferenceData
 export async function loadDrillingReportsData({
   scopedProjectId,
   filters,
-  isSingleProjectScope
+  isSingleProjectScope,
+  cursor,
+  widen
 }: {
   scopedProjectId: string;
   filters: DrillingPageFilterScope;
   isSingleProjectScope: boolean;
-}): Promise<DrillingReportsData> {
+} & ListPagingOptions): Promise<DrillingReportsData> {
   if (!scopedProjectId) {
     return {
       rows: [],
-      stats: emptyStats
+      stats: emptyStats,
+      paging: null
     };
   }
 
@@ -57,13 +62,16 @@ export async function loadDrillingReportsData({
   if (!isSingleProjectScope && filters.clientId !== "all") search.set("clientId", filters.clientId);
   if (!isSingleProjectScope && filters.rigId !== "all") search.set("rigId", filters.rigId);
   search.set("projectId", scopedProjectId);
+  applyListPaging(search, { cursor, widen });
 
   const response = await fetch(`/api/drilling-reports?${search.toString()}`, { cache: "no-store" });
-  const payload = response.ok ? await response.json() : { data: [], stats: emptyStats };
+  if (!response.ok) throw new Error("Failed to load drilling reports.");
+  const payload = await response.json();
 
   return {
     rows: payload.data || [],
-    stats: payload.stats || emptyStats
+    stats: payload.stats || emptyStats,
+    paging: readListPaging(payload)
   };
 }
 

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { CalendarDays, PanelLeft, PanelLeftClose, X } from "lucide-react";
 
 import { roleLabels } from "@/lib/auth/roles";
+import { pageTitleForRole } from "@/lib/project-operations-label";
 import { canUseLaunchGlobe } from "@/lib/auth/workspace-launch-access";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
 import { formatScopeDate } from "@/components/layout/filter-scope-banner";
@@ -181,6 +182,10 @@ const PAGE_META: Array<{ test: (pathname: string) => boolean; meta: PageMeta }> 
     meta: {
       title: "Activity Log"
     }
+  },
+  {
+    test: (pathname) => pathname.startsWith("/settings"),
+    meta: { title: "Settings" }
   },
   {
     test: (pathname) => pathname.startsWith("/employees"),
@@ -395,7 +400,10 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
   const showDateFilters = !["/purchasing/receipt-follow-up", "/inventory/receipt-intake"]
     .some((route) => pathname === route || pathname.startsWith(`${route}/`));
 
-  const pageMeta = useMemo(() => resolvePageMeta(pathname), [pathname]);
+  const pageMeta = useMemo(() => {
+    const meta = resolvePageMeta(pathname);
+    return { ...meta, title: pageTitleForRole(meta.title, role) };
+  }, [pathname, role]);
   const workspaceLaunchEnabled = isWorkspaceLaunchEnabled();
   const canOpenLaunchGlobe = useMemo(
     () => workspaceLaunchEnabled && canUseLaunchGlobe(role),

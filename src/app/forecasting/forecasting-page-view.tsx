@@ -73,29 +73,17 @@ export default function ForecastingPage() {
     [expenseCategories]
   );
 
+  // Sentinel L1: audit rows are server-written only, so forecasting what-if scenarios (kept in the
+  // browser, not saved to the database) are no longer posted to the activity log from the client.
   const logScenarioAudit = useCallback(
-    (payload: {
+    (_payload: {
       action: string;
       entityId: string;
       description: string;
       before?: unknown;
       after?: unknown;
     }) => {
-      void fetch("/api/audit-logs", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          module: "forecasting",
-          entityType: "scenario",
-          entityId: payload.entityId,
-          action: payload.action,
-          description: payload.description,
-          before: payload.before,
-          after: payload.after
-        })
-      }).catch(() => undefined);
+      void _payload;
     },
     []
   );

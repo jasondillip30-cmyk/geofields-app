@@ -22,6 +22,13 @@ const config = [
   },
   ...compat.extends("next/core-web-vitals", "next/typescript"),
   {
+    // Node QA helper scripts are CommonJS by design.
+    files: ["scripts/**/*.cjs"],
+    rules: {
+      "@typescript-eslint/no-require-imports": "off"
+    }
+  },
+  {
     rules: {
       "@typescript-eslint/no-unused-vars": [
         "warn",

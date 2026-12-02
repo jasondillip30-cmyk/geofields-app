@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { getSessionFromRequest } from "@/lib/auth/session";
+import { getActiveSessionFromRequest } from "@/lib/auth/active-session";
 import {
   normalizeScopeMode,
   toThreadSummaryDto,
@@ -9,7 +9,7 @@ import {
 import { prisma } from "@/lib/prisma";
 
 export async function GET(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
+  const session = await getActiveSessionFromRequest(request);
   if (!session) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
+  const session = await getActiveSessionFromRequest(request);
   if (!session) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }

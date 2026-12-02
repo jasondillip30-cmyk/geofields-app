@@ -7,6 +7,7 @@ import { applyWorkflowSelectionUpdate, formatReceiptPurposeLabel, mapRequisition
 import { calmMessage, evaluateAutoSaveEligibility, evaluateSaveReadiness, markFrontendMappingGap, readApiError, readJsonPayload, readPayloadMessage, resolveScanFailureNotice } from "@/components/inventory/receipt-intake-save-readiness";
 import { asString, buildManualAssistReview, buildReviewStateFromPayload, buildReviewStateFromSubmission, deriveAllocationStatus, extractReceiptPurposeFromDetails, formatDateTimeText, formatMoneyText, hasMeaningfulExtractedPayload, hasMeaningfulReviewData, isReceiptCommitSuccessPayload, isReceiptExtractSuccessPayload, isDuplicateCommitPayload, normalizeAllocationStatus, readDuplicateReviewPayload } from "@/components/inventory/receipt-intake-review-state";
 import { evaluateRequisitionComparison } from "@/components/inventory/receipt-intake-comparison";
+import { resolveReceiptCommitNotice } from "@/components/inventory/receipt-intake-commit-notice";
 import { ReceiptIntakePanelContent } from "@/components/inventory/receipt-intake-panel-content";
 import { applyReviewLinePatch, createManualSeededReview, fetchFocusedRecordPayload, handleReceiptCaptureModeSwitch, handleQrPointerDownSelection, handleQrPointerMoveSelection, handleQrPointerUpSelection, handleReceiptFileSelection, resetFocusedRecordOverlayState, resetScanSessionStateValues } from "@/components/inventory/receipt-intake-panel-actions";
 import { RECEIPT_INTAKE_DEBUG_ENABLED, SCAN_FALLBACK_MESSAGE, type DuplicatePromptState, type ExtractState, type FocusedRecordPayload, type IntakeAllocationStatus, type NoticeTone, type QrCropSelection, type ReceiptClassification, type ReceiptCaptureMode, type ReceiptFollowUpStage, type ReceiptIntakePanelProps, type ReceiptWorkflowChoice, type ReviewLineState, type ScanDiagnosticsState, type ReviewState } from "@/components/inventory/receipt-intake-panel-types";
@@ -875,32 +876,17 @@ export function ReceiptIntakePanel({
           outcomeReasons
         });
       }
-      if (movementCount === 0) {
-        setNoticeTone("WARNING");
-        setNotice(
-          outcomeReasons[0] ||
-            "Receipt saved as evidence only. No stock-in movement was created because all lines were set to evidence-only or skipped."
-        );
-      } else {
-        if (allocationStatus === "UNALLOCATED") {
-          setNoticeTone("WARNING");
-          setNotice(
-            `${allocationMessage || "Saved with missing project/client context"} ${movementCount} stock-in movement(s) created (${formatCurrency(totalValue)}). You can complete linkage later.`
-          );
-        } else if (allocationStatus === "PARTIALLY_ALLOCATED") {
-          setNoticeTone("WARNING");
-          setNotice(
-            `${allocationMessage || "Saved with partial project/client context"} ${movementCount} stock-in movement(s) created (${formatCurrency(totalValue)}).`
-          );
-        } else {
-          setNoticeTone("SUCCESS");
-          setNotice(
-            options.auto
-              ? `Saved automatically. ${movementCount} stock-in movement(s) created (${formatCurrency(totalValue)}).`
-              : `Saved to inventory. ${movementCount} stock-in movement(s) created (${formatCurrency(totalValue)}).`
-          );
-        }
-      }
+      const commitNotice = resolveReceiptCommitNotice({
+        receipt: nextReview,
+        movementCount,
+        totalValue,
+        allocationStatus,
+        allocationMessage,
+        outcomeReasons,
+        auto: options.auto
+      });
+      setNoticeTone(commitNotice.tone);
+      setNotice(commitNotice.message);
       setLastSavedAllocationStatus(allocationStatus);
       setFinalizeSuccess(completionDetails);
       setReview(null);

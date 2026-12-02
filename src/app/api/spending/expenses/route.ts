@@ -40,6 +40,8 @@ export async function GET(request: NextRequest) {
   };
 
   if (categoryParam.toLowerCase() === LABOR_EXPENSE_CATEGORY.toLowerCase()) {
+    // Jason's 11:54 rule (2 Dec 2026): a labour total with no name attached is fine for
+    // finance:view roles (Office), even when it is one person's pay. No rows, dates or ids.
     if (!projectId) {
       return NextResponse.json({ error: "Select a project to view its labor total." }, { status: 400 });
     }

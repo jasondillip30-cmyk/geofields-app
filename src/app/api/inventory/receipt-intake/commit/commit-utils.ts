@@ -374,7 +374,7 @@ export function deriveWorkflowTypeFromContext({
 }
 
 export function mapRequisitionTypeToWorkflowType(
-  requisitionType: "LIVE_PROJECT_PURCHASE" | "INVENTORY_STOCK_UP" | "MAINTENANCE_PURCHASE"
+  requisitionType: "LIVE_PROJECT_PURCHASE" | "INVENTORY_STOCK_UP" | "MAINTENANCE_PURCHASE" | "PROJECT_SERVICE"
 ): ReceiptWorkflowType {
   if (requisitionType === "MAINTENANCE_PURCHASE") {
     return "MAINTENANCE_PURCHASE";

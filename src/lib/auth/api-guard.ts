@@ -1,12 +1,22 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { resolveActiveSession } from "@/lib/auth/active-session";
 import { canAccess, type Permission } from "@/lib/auth/permissions";
 import { AuthConfigurationError } from "@/lib/auth/secret";
 import { getSessionFromRequest } from "@/lib/auth/session";
 
 async function getSafeSession(request: NextRequest) {
   try {
-    return { ok: true as const, session: await getSessionFromRequest(request) };
+    // Sentinel H2: never trust the token alone. The user must still exist and be
+    // active, and permissions use the role stored in the database right now.
+    const active = await resolveActiveSession(await getSessionFromRequest(request));
+    if (active.status === "inactive") {
+      return {
+        ok: false as const,
+        response: NextResponse.json({ message: "This account is not active." }, { status: 403 })
+      };
+    }
+    return { ok: true as const, session: active.status === "active" ? active.session : null };
   } catch (error) {
     if (error instanceof AuthConfigurationError) {
       return {
@@ -79,4 +89,19 @@ export async function requireAnyApiPermission(
   }
 
   return { ok: true as const, session };
+}
+
+/** Signed-in, existing, active user (role from the database); no permission check. */
+export async function requireActiveApiSession(request: NextRequest) {
+  const sessionResult = await getSafeSession(request);
+  if (!sessionResult.ok) {
+    return sessionResult;
+  }
+  if (!sessionResult.session) {
+    return {
+      ok: false as const,
+      response: NextResponse.json({ message: "Unauthorized" }, { status: 401 })
+    };
+  }
+  return { ok: true as const, session: sessionResult.session };
 }

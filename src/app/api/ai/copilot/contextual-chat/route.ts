@@ -5,10 +5,10 @@ import {
   type ContextualCopilotRequestBody
 } from "@/lib/ai/contextual-copilot";
 import { fallbackCopilotContext, normalizeCopilotContext } from "@/lib/ai/contextual-copilot-context";
-import { getSessionFromRequest } from "@/lib/auth/session";
+import { getActiveSessionFromRequest } from "@/lib/auth/active-session";
 
 export async function POST(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
+  const session = await getActiveSessionFromRequest(request);
   if (!session) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }

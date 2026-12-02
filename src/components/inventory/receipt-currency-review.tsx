@@ -4,6 +4,7 @@ import { useState, type Dispatch, type SetStateAction } from "react";
 import type { ReviewState } from "./receipt-intake-panel-types";
 import { convertReceiptAmount, isReceiptDate, readReceiptFx } from "@/lib/receipt-currency";
 import { formatCurrency } from "@/lib/utils";
+import { localDateInputValue } from "@/lib/local-date";
 
 export function ReceiptCurrencyReview({ review, setReview, canManage }: {
   review: ReviewState;
@@ -62,7 +63,7 @@ export function ReceiptCurrencyReview({ review, setReview, canManage }: {
           setReview((current) => {
             if (!current) return current;
             const receiptDate = currency === "TZS" && !current.scannedSnapshot.receiptDate &&
-              current.receiptDate === new Date().toISOString().slice(0, 10) ? "" : current.receiptDate;
+              current.receiptDate === localDateInputValue() ? "" : current.receiptDate;
             const clearEstimates = currency === "TZS" && current.estimatedLinePrices;
             if (clearEstimates) {
               return { ...current, currency, receiptDate, fx: null, estimatedLinePrices: false,

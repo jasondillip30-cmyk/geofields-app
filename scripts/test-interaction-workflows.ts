@@ -1,12 +1,12 @@
 import { PrismaClient } from "@prisma/client";
 import { chromium, type BrowserContext, type Page } from "playwright";
+import { requireQaEnv } from "./lib/qa-credentials";
 
 const prisma = new PrismaClient();
 
 const SESSION_COOKIE_NAME = "gf_session";
 const DEFAULT_BASE_URL = "http://127.0.0.1:3000";
 const DEFAULT_ADMIN_EMAIL = "admin@geofields.co.tz";
-const DEFAULT_ADMIN_PASSWORD = "Admin123!";
 const DEFAULT_VIEWPORT = { width: 1365, height: 900 };
 
 interface InteractionFixtures {
@@ -33,7 +33,7 @@ async function main() {
 
   const baseUrl = (process.env.INTERACTION_BASE_URL || process.env.SMOKE_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, "");
   const adminEmail = process.env.SMOKE_ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL;
-  const adminPassword = process.env.SMOKE_ADMIN_PASSWORD || DEFAULT_ADMIN_PASSWORD;
+  const adminPassword = requireQaEnv("SMOKE_ADMIN_PASSWORD");
   const runToken = `interaction-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const viewport = resolveInteractionViewport();
 
@@ -81,7 +81,7 @@ async function main() {
       const managerCookie = await loginAndGetCookie(
         baseUrl,
         process.env.SMOKE_MANAGER_EMAIL || "manager@geofields.co.tz",
-        process.env.SMOKE_MANAGER_PASSWORD || "Manager123!"
+        requireQaEnv("SMOKE_MANAGER_PASSWORD")
       );
       await setSessionCookie(context!, baseUrl, managerCookie);
       try {
@@ -131,7 +131,9 @@ async function testManualMovementModal(page: Page, baseUrl: string, fixtures: In
   );
   await page.getByText("Movement History").first().waitFor({ state: "visible", timeout: 60_000 });
 
-  await page.getByRole("button", { name: "New Manual Adjustment" }).click();
+  // Manual stock changes from this page are now a guided "Adjust stock" correction (movement type fixed to
+  // ADJUSTMENT): signed quantity change plus a required correction reason.
+  await page.getByRole("button", { name: "Adjust stock" }).click();
   const modal = page.getByTestId("inventory-manual-movement-modal");
   await modal.waitFor({ state: "visible" });
 
@@ -181,16 +183,31 @@ async function testManualMovementModal(page: Page, baseUrl: string, fixtures: In
       );
     }
   }
-  await modal.getByLabel("Quantity").fill("1");
-  assert(!(await submitButton.isDisabled()), "Manual movement submit should enable after item + quantity are provided.");
+  await modal.getByLabel("Quantity change").fill("1");
+  assert(
+    await submitButton.isDisabled(),
+    "Adjustment submit should stay disabled until a correction reason is provided."
+  );
+  await modal.getByLabel("Correction reason").fill(`Interaction test correction ${fixtures.itemId}`);
+  assert(
+    !(await submitButton.isDisabled()),
+    "Adjustment submit should enable after item + quantity change + correction reason are provided."
+  );
 
   let createCalls = 0;
+  const postedMovementBodies: Array<Record<string, unknown>> = [];
   await page.route("**/api/inventory/movements", async (route) => {
     if (route.request().method() !== "POST") {
       await route.continue();
       return;
     }
     createCalls += 1;
+    const posted = route.request().postDataJSON();
+    postedMovementBodies.push(
+      posted && typeof posted === "object" && !Array.isArray(posted)
+        ? (posted as Record<string, unknown>)
+        : {}
+    );
     await sleep(500);
     await route.fulfill({
       status: 201,
@@ -206,6 +223,23 @@ async function testManualMovementModal(page: Page, baseUrl: string, fixtures: In
   await page.unroute("**/api/inventory/movements");
 
   assert(createCalls === 1, `Manual movement submit should issue exactly one POST request (got ${createCalls}).`);
+  const postedMovement = postedMovementBodies[0] || {};
+  assert(
+    postedMovement.movementType === "ADJUSTMENT",
+    `Adjustment POST must send movementType ADJUSTMENT, got ${JSON.stringify(postedMovement)}`
+  );
+  assert(
+    Number(postedMovement.quantity) === 1,
+    `Adjustment POST must send quantity 1, got ${JSON.stringify(postedMovement)}`
+  );
+  assert(
+    String(postedMovement.itemId || "") === fixtures.itemId,
+    `Adjustment POST must send the selected itemId, got ${JSON.stringify(postedMovement)}`
+  );
+  assert(
+    String(postedMovement.notes || "").includes("Interaction test correction"),
+    `Adjustment POST must include the correction reason, got ${JSON.stringify(postedMovement)}`
+  );
 }
 
 async function testIssueWorkflowModal(page: Page, baseUrl: string, fixtures: InteractionFixtures) {
@@ -276,7 +310,7 @@ async function testReceiptIntakeStageFlow(page: Page, baseUrl: string, fixtures:
   await continueToItemsButton.waitFor({ state: "visible" });
   await continueToItemsButton.click();
 
-  const reviewStep = page.getByText("Step 2: Confirm items from requisition").first();
+  const reviewStep = page.getByText("Step 2: Review receipt items").first();
   await reviewStep.waitFor({ state: "visible" });
 
   const continueToFinalize = page.getByRole("button", { name: "Continue to finalize" });
@@ -290,7 +324,13 @@ async function testReceiptIntakeStageFlow(page: Page, baseUrl: string, fixtures:
 
   await page.getByText("Step 4: Review and finalize posting").first().waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Finalize posting" }).click();
-  await page.getByText(/before saving/i).first().waitFor({ state: "visible" });
+  // Finalize is blocked until required receipt context is complete. Receipt currency must now be confirmed first
+  // ("Confirm the currency printed on the receipt."); other gaps still surface as "... before saving." messages.
+  await page
+    .getByText(/confirm the currency printed on the receipt|before saving/i)
+    .first()
+    .waitFor({ state: "visible" });
+  await page.getByText("Step 4: Review and finalize posting").first().waitFor({ state: "visible" });
 }
 
 async function testExpenseStatusActions(page: Page, baseUrl: string, fixtures: InteractionFixtures) {
@@ -360,6 +400,10 @@ async function testRequisitionStatusActions(page: Page, baseUrl: string, fixture
     .first();
   await row.waitFor({ state: "visible" });
 
+  // GF-8 (4601396): the first Reject click reveals the reason box; a second click with no
+  // reason shows the validation message.
+  await row.getByRole("button", { name: "Reject" }).click();
+  await row.getByPlaceholder("Reason required to reject").waitFor({ state: "visible" });
   await row.getByRole("button", { name: "Reject" }).click();
   await page.getByText("Please enter a rejection reason (minimum 3 characters).").first().waitFor({ state: "visible" });
 
@@ -629,7 +673,12 @@ async function testWorkspaceLaunchRoundTrip(page: Page, baseUrl: string, fixture
         `button[data-marker-id="${markerId}"]:not([disabled])`
       ) as HTMLButtonElement | null;
       marker?.click();
-    }, selectedMarkerProjectId);
+    }, selectedMarkerProjectId).catch((error: unknown) => {
+      // The second click navigates; on slow hosts the page can be torn down before evaluate() returns its result.
+      if (!/Execution context was destroyed/i.test(String(error))) {
+        throw error;
+      }
+    });
 
     await waitFor(
       () => page.url().includes("/spending?"),
@@ -651,26 +700,19 @@ async function testWorkspaceLaunchRoundTrip(page: Page, baseUrl: string, fixture
       "Project marker navigation must not land in all-projects prompt state."
     );
 
-    await page.evaluate(() => {
-      const host = document.getElementById("gf-app-main-scroll");
-      if (host) {
-        host.scrollTop = 0;
-        return;
-      }
-      window.scrollTo(0, 0);
-    });
-    const topbar = page.locator("header").first();
-    await topbar.hover();
-    await page.mouse.wheel(0, -130);
-    await page.mouse.wheel(0, -130);
-    await launchLayer.waitFor({ state: "visible", timeout: 30_000 });
+    // Close-and-navigate keeps the launch layer "open" (and commitInFlight true) for 210ms, and
+    // Playwright treats a translateY(-100%) layer as visible. Wait until it is actually closed
+    // before reopening, then wait until the open animation settles.
+    const viewport = page.viewportSize();
+    const isMobileViewport = (viewport?.width || 0) < 1024;
+    await waitForLaunchLayerClosed(page);
+    await reopenLaunchLayerFromTopbar(page, isMobileViewport);
+    await waitForLaunchLayerReady(page);
     await page.getByText("Choose your operations view").first().waitFor({ state: "visible", timeout: 30_000 });
     await launchLayer.getByTestId("workspace-launch-swipe-handle").waitFor({ state: "visible", timeout: 30_000 });
 
     const launchLayerBox = await launchLayer.boundingBox();
     assert(Boolean(launchLayerBox), "Workspace launch layer bounds unavailable for gesture verification.");
-    const viewport = page.viewportSize();
-    const isMobileViewport = (viewport?.width || 0) < 1024;
 
     if (launchLayerBox && isMobileViewport) {
       const centerX = Math.floor(launchLayerBox.x + launchLayerBox.width / 2);
@@ -725,11 +767,7 @@ async function testWorkspaceLaunchRoundTrip(page: Page, baseUrl: string, fixture
       }
     }
     const unlockTimeoutMs = isMobileViewport ? 60_000 : 20_000;
-    await waitFor(
-      () => !page.url().includes("launch=1") && !page.url().includes("/spending?workspace=project"),
-      unlockTimeoutMs,
-      "Swipe-up unlock from launch layer did not transition to all-projects destination."
-    );
+    await waitForLaunchUnlock(page, unlockTimeoutMs);
     const unlockedUrl = new URL(page.url());
     assert(
       unlockedUrl.searchParams.get("workspace") === "all-projects",
@@ -738,6 +776,140 @@ async function testWorkspaceLaunchRoundTrip(page: Page, baseUrl: string, fixture
   } finally {
     await page.unroute("**/api/projects**");
   }
+}
+
+
+
+async function reopenLaunchLayerFromTopbar(page: Page, isMobileViewport: boolean) {
+  await page.evaluate(() => {
+    const host = document.getElementById("gf-app-main-scroll");
+    if (host) {
+      host.scrollTop = 0;
+      return;
+    }
+    window.scrollTo(0, 0);
+  });
+
+  const topbar = page.locator("header").first();
+  await topbar.waitFor({ state: "visible" });
+
+  if (!isMobileViewport) {
+    // Desktop: pull the globe back down with an upward wheel on the topbar.
+    await topbar.hover();
+    await page.mouse.wheel(0, -130);
+    await page.mouse.wheel(0, -130);
+    return;
+  }
+
+  // Mobile / narrow viewport: the app opens the launch layer from a downward touch
+  // swipe on the topbar (endY - startY >= 70) or the Globe view button. mouse.wheel
+  // does not open it at 390x844, so the identity-transform wait previously timed out.
+  const swipeOpen = async () => {
+    const title = topbar.locator("h1").first();
+    const box = await title.boundingBox();
+    assert(Boolean(box), "Topbar title bounds unavailable for mobile reopen swipe.");
+    const titleBox = box!;
+    const startX = Math.floor(titleBox.x + Math.min(titleBox.width / 2, 80));
+    const startY = Math.floor(titleBox.y + Math.min(20, titleBox.height / 2));
+    await dispatchTouchSwipe(page, {
+      x: startX,
+      startY,
+      endY: startY + 120
+    });
+  };
+
+  await swipeOpen();
+  const opened = await page
+    .waitForFunction(
+      () => document.querySelector("[data-testid='workspace-launch-layer']")?.getAttribute("data-open") === "1",
+      undefined,
+      { timeout: 2_000 }
+    )
+    .then(() => true)
+    .catch(() => false);
+  if (!opened) {
+    await swipeOpen();
+  }
+}
+
+async function waitForLaunchLayerClosed(page: Page, timeoutMs = 15_000) {
+  await page.waitForFunction(
+    () => {
+      const layer = document.querySelector("[data-testid='workspace-launch-layer']") as HTMLElement | null;
+      if (!layer) {
+        return true;
+      }
+      if (layer.getAttribute("data-open") === "1") {
+        return false;
+      }
+      const style = window.getComputedStyle(layer);
+      return style.visibility === "hidden" || style.pointerEvents === "none";
+    },
+    undefined,
+    { timeout: timeoutMs }
+  );
+}
+
+async function waitForLaunchLayerReady(page: Page, timeoutMs = 30_000) {
+  await page.waitForFunction(
+    () => {
+      const layer = document.querySelector("[data-testid='workspace-launch-layer']") as HTMLElement | null;
+      if (!layer || layer.getAttribute("data-open") !== "1") {
+        return false;
+      }
+      const transform = window.getComputedStyle(layer).transform;
+      return transform === "none" || transform === "matrix(1, 0, 0, 1, 0, 0)";
+    },
+    undefined,
+    { timeout: timeoutMs }
+  );
+}
+
+function isLaunchUnlockedUrl(url: string) {
+  return !url.includes("launch=1") && !url.includes("/spending?workspace=project");
+}
+
+async function dispatchLaunchUnlockWheel(page: Page) {
+  await page.evaluate(() => {
+    const layer = document.querySelector("[data-testid='workspace-launch-layer']") as HTMLElement | null;
+    if (!layer || layer.getAttribute("data-open") !== "1") {
+      return;
+    }
+    layer.dispatchEvent(
+      new WheelEvent("wheel", {
+        deltaY: 220,
+        deltaMode: 0,
+        bubbles: true,
+        cancelable: true,
+        view: window
+      })
+    );
+  }).catch((error: unknown) => {
+    // Unlock navigates; on slow hosts the page can be torn down before evaluate() returns.
+    if (!/Execution context was destroyed/i.test(String(error))) {
+      throw error;
+    }
+  });
+}
+
+async function waitForLaunchUnlock(page: Page, timeoutMs: number) {
+  const timeoutAt = Date.now() + timeoutMs;
+  if (isLaunchUnlockedUrl(page.url())) {
+    return;
+  }
+  // Replay a deterministic window-bubbling wheel on the layer if the Playwright mouse
+  // gesture did not commit (the handler ignores wheels while commitInFlight is set).
+  while (Date.now() < timeoutAt) {
+    if (isLaunchUnlockedUrl(page.url())) {
+      return;
+    }
+    await dispatchLaunchUnlockWheel(page);
+    await sleep(400);
+  }
+  if (isLaunchUnlockedUrl(page.url())) {
+    return;
+  }
+  throw new Error("Swipe-up unlock from launch layer did not transition to all-projects destination.");
 }
 
 async function dispatchTouchSwipe(

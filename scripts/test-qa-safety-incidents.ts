@@ -73,7 +73,11 @@ async function main() {
       detail.PATCH(request(session, "PATCH", { ...changes, command, revision }), ctx);
     await expect(detail.GET(request(reviewerToken), ctx), 404);
     await expect(updateEmployee(officeToken, reviewer.id, { ...reviewerInput, isSafetyReviewer: true }), 403, false);
-    const grant = await expect(updateEmployee(managerToken, reviewer.id, { ...reviewerInput, isSafetyReviewer: true }), 200, false);
+    // M2: a Manager may not edit or deactivate an Admin, including granting the safety-reviewer flag.
+    const { password: _reviewerPassword, ...reviewerProfile } = reviewerInput;
+    void _reviewerPassword;
+    await expect(updateEmployee(managerToken, reviewer.id, { ...reviewerProfile, isSafetyReviewer: true }), 403, false);
+    const grant = await expect(updateEmployee(adminToken, reviewer.id, { ...reviewerProfile, isSafetyReviewer: true }), 200, false);
     assert.equal(grant.data.isSafetyReviewer, true);
     const directory = await expect(employees.GET(employeeRequest(officeToken, "GET")), 200, false);
     assert.equal(directory.data.find((entry: { id: string }) => entry.id === reviewer.id).isSafetyReviewer, true);
@@ -138,16 +142,20 @@ async function main() {
     assert.equal(officeClosed.coordination.closeoutNote, undefined);
     assert.deepEqual(officeClosed.owners, []);
     await expect(patch(officeToken, "ADD_ACTION", 7), 409);
-    await expect(employeeEdit.DELETE(employeeRequest(managerToken, "DELETE"), { params: Promise.resolve({ employeeId: reviewer.id }) }), 409, false);
+    // M2: a Manager can never remove an Admin account; an Admin still gets the history guard (409).
+    await expect(employeeEdit.DELETE(employeeRequest(managerToken, "DELETE"), { params: Promise.resolve({ employeeId: reviewer.id }) }), 403, false);
+    await expect(employeeEdit.DELETE(employeeRequest(adminToken, "DELETE"), { params: Promise.resolve({ employeeId: reviewer.id }) }), 409, false);
     const disabled = await expect(updateEmployee(adminToken, reviewer.id, { ...reviewerInput, isActive: false }), 200, false);
     assert.equal(disabled.data.isSafetyReviewer, false);
     await expect(detail.GET(request(reviewerToken), ctx), 403);
-    const reactivated = await expect(updateEmployee(managerToken, reviewer.id, reviewerInput), 200, false);
+    await expect(updateEmployee(managerToken, reviewer.id, reviewerInput), 403, false);
+    await expect(updateEmployee(managerToken, reviewer.id, { ...reviewerProfile, isActive: true }), 403, false);
+    const reactivated = await expect(updateEmployee(adminToken, reviewer.id, reviewerProfile), 200, false);
     assert.equal(reactivated.data.isSafetyReviewer, false);
     await expect(detail.GET(request(reviewerToken), ctx), 404);
     const audits = await prisma.auditLog.findMany({ where: { entityId: reviewer.id, module: "employees" }, orderBy: { createdAt: "asc" } });
     assert.deepEqual(audits.map(({ action, actorId }) => [action, actorId]), [
-      ["grant_safety_reviewer", manager.id], ["revoke_safety_reviewer", admin.id]
+      ["grant_safety_reviewer", admin.id], ["revoke_safety_reviewer", admin.id]
     ]);
     const afterMidnight = new Date("2027-01-04T21:01:00.000Z");
     assert.equal(isSafetyTaskOverdue({ state: "OPEN", dueDate: "2027-01-04" }, afterMidnight), true);

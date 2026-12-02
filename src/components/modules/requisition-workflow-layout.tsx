@@ -3,6 +3,7 @@
 import { Dispatch, KeyboardEvent, SetStateAction } from "react";
 
 import { Card } from "@/components/ui/card";
+import type { ListPagerProps } from "@/components/ui/list-pager";
 import {
   RequisitionHistorySection,
   RequisitionStepFourSection,
@@ -103,6 +104,7 @@ interface RequisitionWorkflowLayoutProps {
   unitOptions: string[];
   hasStartedRequest: boolean;
   loading: boolean;
+  historyPager: Omit<ListPagerProps, "noun">;
   rows: RequisitionRow[];
   pendingCount: number;
   approvedReadyCount: number;
@@ -150,6 +152,7 @@ export function RequisitionWorkflowLayout({
   unitOptions,
   hasStartedRequest,
   loading,
+  historyPager,
   rows,
   pendingCount,
   approvedReadyCount,
@@ -294,6 +297,7 @@ export function RequisitionWorkflowLayout({
       {!hasStartedRequest && (
         <RequisitionHistorySection
           loading={loading}
+          pager={historyPager}
           rowsCount={rows.length}
           pendingCount={pendingCount}
           approvedReadyCount={approvedReadyCount}

@@ -5,6 +5,7 @@ import { requireAnyApiPermission, requireApiPermission } from "@/lib/auth/api-gu
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { parseReceiptSubmissionPayload, type ReceiptSubmissionStatus } from "@/lib/receipt-intake-submission";
+import { releasePendingServiceSubmission } from "@/app/api/inventory/receipt-intake/commit/commit-service-pending";
 
 const RECEIPT_SUBMISSION_REPORT_TYPE = "INVENTORY_RECEIPT_SUBMISSION";
 
@@ -141,6 +142,10 @@ export async function PATCH(
       reportDate: new Date()
     }
   });
+
+  if (action === "reject") {
+    await releasePendingServiceSubmission(submissionId, parsed.draft);
+  }
 
   await recordAuditLog({
     module: "inventory",

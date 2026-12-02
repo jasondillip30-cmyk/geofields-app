@@ -134,10 +134,12 @@ async function main() {
   }, 201);
   assert.equal(drill.data.approvalStatus, "SUBMITTED");
   await totals(0, 0, 0);
-  await post(`/api/drilling-reports/${drill.data.id}/status`, office, { action: "approve" }, 403);
-  await post(`/api/drilling-reports/${drill.data.id}/status`, manager, { action: "approve" }, 200);
+  await post(`/api/drilling-reports/${drill.data.id}/status`, field, { action: "approve" }, 403);
+  await totals(0, 0, 0);
+  // A1: Office may approve drilling reports.
+  await post(`/api/drilling-reports/${drill.data.id}/status`, office, { action: "approve" }, 200);
   await totals(2400, 0, 20);
-  console.log(`Drilling report ${drill.data.id}: 20 m posted $2,400 only after Manager approval.`);
+  console.log(`Drilling report ${drill.data.id}: 20 m posted $2,400 only after Office approval.`);
 
   const maintenance = await post("/api/maintenance-requests", mechanic, {
     rigId: maintenanceRig.id, projectId, issueDescription: `${tag} replace seals on backup rig`, status: "OPEN"

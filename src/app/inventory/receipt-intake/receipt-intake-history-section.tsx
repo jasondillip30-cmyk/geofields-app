@@ -3,6 +3,7 @@
 import Link from "next/link";
 
 import { Card } from "@/components/ui/card";
+import { ReceiptFileLink } from "@/components/ui/receipt-file-link";
 import { DataTable } from "@/components/ui/table";
 import { cn, formatCurrency } from "@/lib/utils";
 import type {
@@ -159,15 +160,13 @@ export function ReceiptIntakeHistorySection({
                     row.rig?.rigCode || "-",
                     row.expense?.id || "-",
                     row.receiptUrl ? (
-                      <a
+                      <ReceiptFileLink
                         key={`${row.id}-receipt`}
                         href={row.receiptUrl}
-                        target="_blank"
-                        rel="noreferrer"
                         className="text-brand-700 underline"
                       >
                         Open
-                      </a>
+                      </ReceiptFileLink>
                     ) : (
                       "-"
                     ),

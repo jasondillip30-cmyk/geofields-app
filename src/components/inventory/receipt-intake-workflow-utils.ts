@@ -1,3 +1,8 @@
+import {
+  mapRequisitionToReceiptClassification,
+  mapRequisitionToReceiptPurpose,
+  type RequisitionType
+} from "@/lib/requisition-workflow";
 import type {
   ExpenseOnlyCategory,
   ReceiptClassification,
@@ -245,34 +250,25 @@ export function resolveReceiptConfig(receiptClassification: ReceiptClassificatio
 }
 
 export function resolveReceiptConfigForRequisitionType(
-  requisitionType: "LIVE_PROJECT_PURCHASE" | "INVENTORY_STOCK_UP" | "MAINTENANCE_PURCHASE"
+  requisitionType: RequisitionType
 ): {
   receiptPurpose: ReceiptPurpose;
   createExpense: boolean;
 } {
-  if (requisitionType === "INVENTORY_STOCK_UP") {
-    return {
-      receiptPurpose: "INVENTORY_PURCHASE",
-      createExpense: false
-    };
-  }
   return {
-    receiptPurpose: "INVENTORY_AND_EXPENSE",
-    createExpense: true
+    receiptPurpose: mapRequisitionToReceiptPurpose(requisitionType),
+    createExpense: requisitionType !== "INVENTORY_STOCK_UP"
   };
 }
 
 export function mapRequisitionTypeToReceiptClassification(
-  requisitionType: "LIVE_PROJECT_PURCHASE" | "INVENTORY_STOCK_UP" | "MAINTENANCE_PURCHASE"
+  requisitionType: RequisitionType
 ): ReceiptClassification {
-  if (requisitionType === "MAINTENANCE_PURCHASE") {
-    return "MAINTENANCE_LINKED_PURCHASE";
-  }
-  return "INVENTORY_PURCHASE";
+  return mapRequisitionToReceiptClassification(requisitionType);
 }
 
 export function mapRequisitionTypeToWorkflowChoice(
-  requisitionType: "LIVE_PROJECT_PURCHASE" | "INVENTORY_STOCK_UP" | "MAINTENANCE_PURCHASE"
+  requisitionType: RequisitionType
 ): ReceiptWorkflowChoice {
   if (requisitionType === "MAINTENANCE_PURCHASE") {
     return "MAINTENANCE_PURCHASE";

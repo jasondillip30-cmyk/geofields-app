@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { isUserAssignedToProject } from "@/lib/auth/field-project-assignment";
+import { canAccess } from "@/lib/auth/permissions";
 import { buildProjectConsumablesPool } from "@/lib/project-consumables-pool";
 
 export async function GET(request: NextRequest) {
@@ -15,9 +17,24 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ message: "Project is required." }, { status: 400 });
   }
 
+  const includeZeroAvailable = request.nextUrl.searchParams.get("includeZeroAvailable") === "1";
+  const includeCatalog = request.nextUrl.searchParams.get("includeCatalog") === "1";
+  const { role, userId } = auth.session;
+  if (
+    includeCatalog &&
+    !canAccess(role, "inventory:view") &&
+    (role !== "FIELD" || !(await isUserAssignedToProject(userId, projectId)))
+  ) {
+    return NextResponse.json(
+      { message: "You can only request stock for a project you are assigned to." },
+      { status: 403 }
+    );
+  }
+
   const rows = await buildProjectConsumablesPool({
     projectId,
-    includeZeroAvailable: false,
+    includeZeroAvailable,
+    includeCatalog,
     excludeDrillReportId
   });
 

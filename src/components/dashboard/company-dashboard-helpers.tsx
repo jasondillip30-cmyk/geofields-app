@@ -3,6 +3,7 @@ import {
 } from "@/components/layout/analytics-empty-state";
 import type { DashboardSummary, RecommendationItem } from "./company-dashboard-types";
 import { emptySummary } from "./company-dashboard-types";
+import { localDateInputValue } from "@/lib/local-date";
 
 export const recommendationToneClass: Record<RecommendationItem["tone"], string> = {
   danger: "border-red-200 bg-red-50 text-red-900",
@@ -42,7 +43,7 @@ export function isMeaningfulEntity(value: string | null | undefined) {
 }
 
 export function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+  return localDateInputValue();
 }
 
 export function startOfCurrentWeekIso() {

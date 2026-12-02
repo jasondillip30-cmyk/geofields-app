@@ -8,18 +8,22 @@ import { AccessGate } from "@/components/layout/access-gate";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
 import { useRole } from "@/components/layout/role-provider";
 import { Card } from "@/components/ui/card";
+import { ListPager } from "@/components/ui/list-pager";
 import { DataTable } from "@/components/ui/table";
+import { usePagedList } from "@/components/ui/use-paged-list";
 import { canAccess } from "@/lib/auth/permissions";
 import {
   buildDrillOperationalKpiSummary,
   buildDrillReportDirectCostSummary
 } from "@/lib/drilling-direct-cost-summary";
+import { applyListPaging, readListPaging, type ListPagingOptions } from "@/lib/paged-list-client";
 import { cn, formatCurrency, formatNumber } from "@/lib/utils";
 import {
   emptyDrillingSummary,
   type SpendingDrillingSummaryPayload
 } from "../spending-page-types";
 import { deriveScopedPeriodRange, scaledBarHeight } from "../spending-page-utils";
+import { projectOperationsLabel } from "@/lib/project-operations-label";
 
 interface SpendingDrillingReportRow {
   id: string;
@@ -74,16 +78,13 @@ interface SpendingDrillingReportsPayload {
   rows: SpendingDrillingReportRow[];
 }
 
-const emptyRows: SpendingDrillingReportRow[] = [];
-
 export default function SpendingDrillingReportsPage() {
   const { role } = useRole();
+  const areaLabel = projectOperationsLabel(role);
   const { filters } = useAnalyticsFilters();
   const scopeProjectId = filters.projectId !== "all" ? filters.projectId : "";
   const isSingleProjectScope = scopeProjectId.length > 0;
   const canViewFinance = Boolean(role && canAccess(role, "finance:view"));
-  const [rows, setRows] = useState<SpendingDrillingReportRow[]>(emptyRows);
-  const [loadingRows, setLoadingRows] = useState(false);
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   const [selectedReport, setSelectedReport] = useState<SpendingDrillingReportDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -148,38 +149,21 @@ export default function SpendingDrillingReportsPage() {
     return bucket?.label || selectedPeriodKey;
   }, [periodSummary.timePeriod.monthly, periodSummary.timePeriod.yearly, selectedPeriodKey]);
 
-  const loadRows = useCallback(async () => {
-    if (!isSingleProjectScope) {
-      setRows(emptyRows);
-      setLoadingRows(false);
-      return;
-    }
-
-    setLoadingRows(true);
-    try {
-      const params = new URLSearchParams();
-      params.set("projectId", scopeProjectId);
-      if (effectiveFrom) params.set("from", effectiveFrom);
-      if (effectiveTo) params.set("to", effectiveTo);
-      const response = await fetch(`/api/spending/drilling-reports?${params.toString()}`, {
-        cache: "no-store"
-      });
-      const payload = response.ok ? ((await response.json()) as SpendingDrillingReportsPayload) : { rows: [] };
-      const nextRows = Array.isArray(payload.rows) ? payload.rows : [];
-      setRows(nextRows);
-      setSelectedReportId((current) => {
-        if (current && nextRows.some((row) => row.id === current)) {
-          return current;
-        }
-        return nextRows[0]?.id || null;
-      });
-    } catch {
-      setRows(emptyRows);
-      setSelectedReportId(null);
-    } finally {
-      setLoadingRows(false);
-    }
-  }, [effectiveFrom, effectiveTo, isSingleProjectScope, scopeProjectId]);
+  const loadRows = useCallback(async (options: ListPagingOptions) => {
+    if (!scopeProjectId) return { rows: [], paging: null };
+    const params = applyListPaging(new URLSearchParams({ projectId: scopeProjectId }), options);
+    if (effectiveFrom) params.set("from", effectiveFrom);
+    if (effectiveTo) params.set("to", effectiveTo);
+    const response = await fetch(`/api/spending/drilling-reports?${params.toString()}`, { cache: "no-store" });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload?.message || "Failed to load drilling reports.");
+    return {
+      rows: Array.isArray(payload.rows) ? (payload as SpendingDrillingReportsPayload).rows : [],
+      paging: readListPaging(payload)
+    };
+  }, [effectiveFrom, effectiveTo, scopeProjectId]);
+  const { rows, loading: loadingRows, pager } =
+    usePagedList<SpendingDrillingReportRow>(loadRows, "Failed to load drilling reports.");
 
   const loadDetail = useCallback(async () => {
     if (!isSingleProjectScope || !selectedReportId) {
@@ -241,8 +225,11 @@ export default function SpendingDrillingReportsPage() {
   }, [filters.from, filters.to, isSingleProjectScope, scopeProjectId]);
 
   useEffect(() => {
-    void loadRows();
-  }, [loadRows]);
+    if (loadingRows) return;
+    setSelectedReportId((current) =>
+      current && rows.some((row) => row.id === current) ? current : rows[0]?.id ?? null
+    );
+  }, [loadingRows, rows]);
 
   useEffect(() => {
     void loadDetail();
@@ -322,7 +309,7 @@ export default function SpendingDrillingReportsPage() {
         {!isSingleProjectScope ? (
           <Card title="Select one project to continue">
             <p className="text-sm text-ink-700">
-              Drilling reports in Project Operations are project-first. Choose one project in the top bar.
+              Drilling reports in {areaLabel} are project-first. Choose one project in the top bar.
             </p>
           </Card>
         ) : (
@@ -438,7 +425,7 @@ export default function SpendingDrillingReportsPage() {
             </Card>
 
             <Card
-              title="Project Operations / Drilling reports"
+              title={`${areaLabel} / Drilling reports`}
               subtitle={
                 canViewFinance
                   ? "Report list and details in the same project operations workspace."
@@ -446,7 +433,7 @@ export default function SpendingDrillingReportsPage() {
               }
               action={
                 <Link href={spendingHref} className="gf-btn-subtle">
-                  Back to Project Operations
+                  Back to {areaLabel}
                 </Link>
               }
             >
@@ -474,6 +461,7 @@ export default function SpendingDrillingReportsPage() {
                     compact
                   />
                 )}
+                <ListPager {...pager} noun="drilling reports" />
               </Card>
 
               <Card

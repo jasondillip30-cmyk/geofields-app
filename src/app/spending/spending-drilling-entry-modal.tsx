@@ -35,6 +35,8 @@ import type {
 } from "@/app/drilling-reports/drilling-reports-page-types";
 import { createEmptyForm } from "@/app/drilling-reports/drilling-reports-page-utils";
 import { formatNumber } from "@/lib/utils";
+import { useRole } from "@/components/layout/role-provider";
+import { projectOperationsLabel } from "@/lib/project-operations-label";
 
 type SpendingDrillingEntryModalProps = {
   open: boolean;
@@ -51,6 +53,7 @@ export function SpendingDrillingEntryModal({
   onClose,
   onSaved
 }: SpendingDrillingEntryModalProps) {
+  const areaLabel = projectOperationsLabel(useRole().role);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [referencesLoading, setReferencesLoading] = useState(false);
   const [form, setForm] = useState<DrillReportFormState>(() => createEmptyForm(projectId, ""));
@@ -431,7 +434,7 @@ export function SpendingDrillingEntryModal({
         <div className="sticky top-0 z-10 mb-3 flex items-center justify-between gap-3 border-b border-slate-100 bg-white py-2 sm:py-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Project Operations / Drilling reports
+              {areaLabel} / Drilling reports
             </p>
             <h2 id={titleId} className="text-lg font-semibold text-ink-900">New drilling report</h2>
           </div>

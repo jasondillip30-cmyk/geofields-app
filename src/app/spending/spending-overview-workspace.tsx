@@ -10,6 +10,8 @@ import { DataTable } from "@/components/ui/table";
 import { cn, formatCurrency } from "@/lib/utils";
 import type { SpendingSummaryPayload } from "./spending-page-types";
 import { scaledBarHeight } from "./spending-page-utils";
+import { useRole } from "@/components/layout/role-provider";
+import { projectOperationsLabel } from "@/lib/project-operations-label";
 
 type ActiveView = "expenses" | "revenue";
 type TimePeriodView = "monthly" | "yearly";
@@ -94,6 +96,7 @@ export function SpendingOverviewWorkspace({
   onOpenExpenseCategory,
   onOpenProfit
 }: SpendingOverviewWorkspaceProps) {
+  const areaLabel = projectOperationsLabel(useRole().role);
   return (
     <>
       <Card>
@@ -262,7 +265,7 @@ export function SpendingOverviewWorkspace({
           ) : !hasData ? (
             <AnalyticsEmptyState
               variant={isFilteredEmpty ? "filtered-empty" : "no-data"}
-              moduleHint="Create drilling reports and recognized spend records to populate Project Operations."
+              moduleHint={`Create drilling reports and recognized spend records to populate ${areaLabel}.`}
               onClearFilters={onClearFilters}
               onLast30Days={onLast30Days}
               onLast90Days={onLast90Days}

@@ -76,7 +76,7 @@ export function SafetyCase({ id, onChanged }: { id: string; onChanged: () => voi
     <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4" aria-label="Incident case">
       <header>
         <h2 className="text-xl font-semibold">{incidentKinds[item.kind]}</h2>
-        <p className="text-sm">{item.location} · {new Date(item.occurredAt).toLocaleString()} · {item.reportedBy.fullName}</p>
+        <p className="text-sm">{item.location} · {new Date(item.occurredAt).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })} · {item.reportedBy.fullName}</p>
         <p className="text-sm">{[item.project?.name, item.rig?.rigCode, item.shift === "DAY" ? "Day shift" : item.shift === "NIGHT" ? "Night shift" : null].filter(Boolean).join(" · ")}</p>
       </header>
       <p className="whitespace-pre-wrap break-words">{item.description}</p>
@@ -161,7 +161,7 @@ export function SafetyCase({ id, onChanged }: { id: string; onChanged: () => voi
       <details className="rounded-lg bg-slate-50 p-3">
         <summary className="cursor-pointer font-medium">Case history</summary>
         <ul className="mt-2 space-y-2 text-sm">{item.events.map((event) => <li key={event.id}>
-          {event.kind.toLowerCase().replaceAll("_", " ")} · {event.actor.fullName} · {new Date(event.createdAt).toLocaleString()}
+          {event.kind.toLowerCase().replaceAll("_", " ")} · {event.actor.fullName} · {new Date(event.createdAt).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}
           {event.note && <p className="whitespace-pre-wrap break-words">{event.note}</p>}
         </li>)}</ul>
       </details>

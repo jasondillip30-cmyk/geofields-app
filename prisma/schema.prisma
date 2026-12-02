@@ -291,6 +291,11 @@ model Project {
   invoices           ProjectInvoice[]
   billingRateItems   ProjectBillingRateItem[]
   safetyIncidents    SafetyIncident[]
+
+  @@index([clientId])
+  @@index([createdAt])
+  @@index([assignedRigId])
+  @@index([backupRigId])
 }
 
 model ProjectBillingRateItem {
@@ -395,6 +400,9 @@ model Rig {
   inventoryUsageRequestBatches InventoryUsageRequestBatch[]
   budgetPlans              BudgetPlan[]
   projectLaborEntries      ProjectLaborEntry[]
+
+  @@index([status, createdAt])
+  @@index([createdAt])
 }
 
 model ProjectLaborEntry {
@@ -433,6 +441,8 @@ model RigUsage {
   rig        Rig       @relation(fields: [rigId], references: [id])
   project    Project   @relation(fields: [projectId], references: [id])
   client     Client    @relation(fields: [clientId], references: [id])
+
+  @@index([rigId, startDate])
 }
 
 enum DrillingShift {
@@ -482,6 +492,12 @@ model DrillReport {
   inventoryUsageRequests InventoryUsageRequest[] @relation("drillReportUsageRequests")
   inventoryUsageRequestBatches InventoryUsageRequestBatch[] @relation("drillReportUsageRequestBatches")
   inventoryMovements InventoryMovement[] @relation("drillReportMovements")
+
+  @@index([date, createdAt, id])
+  @@index([projectId, date])
+  @@index([rigId, date])
+  @@index([clientId, date])
+  @@index([approvalStatus, date])
 }
 
 model OfflineDrillingSubmission {
@@ -554,6 +570,12 @@ model Expense {
   inventoryMovements InventoryMovement[]
   operatingCostDrafts ProjectOperatingCostDraft[]
   operatingCostCorrections ProjectOperatingCostCorrection[]
+
+  @@index([date, createdAt, id])
+  @@index([projectId, date])
+  @@index([rigId, date])
+  @@index([clientId, date])
+  @@index([approvalStatus, date])
 }
 
 enum ProjectOperatingCostKind {
@@ -995,6 +1017,10 @@ model BreakdownReport {
   inventoryUsageRequests InventoryUsageRequest[]
   inventoryUsageRequestBatches InventoryUsageRequestBatch[]
   inventoryMovements InventoryMovement[]
+
+  @@index([createdAt, id])
+  @@index([projectId, createdAt])
+  @@index([rigId, createdAt])
 }
 
 model SafetyIncident {
@@ -1137,4 +1163,15 @@ model CopilotChatMessage {
 
   @@index([threadId, createdAt])
   @@index([intent, createdAt])
+}
+
+// GF-6 Admin Settings: stored overrides for the workflow switches. Defaults live in code
+// (src/lib/app-settings/registry.ts); a missing row means the decided default.
+model AppSetting {
+  key         String   @id
+  valueJson   String
+  version     Int      @default(1)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }

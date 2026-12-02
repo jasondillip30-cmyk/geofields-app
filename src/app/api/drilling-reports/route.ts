@@ -1,4 +1,4 @@
-import type { EntryApprovalStatus } from "@prisma/client";
+import type { EntryApprovalStatus, Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
@@ -20,6 +20,8 @@ import {
   validateDelayReasonInput
 } from "@/lib/drill-report-delay-reasons";
 import { evaluateDrillReportHoleContinuity } from "@/lib/drill-report-continuity";
+import { andWhere, cursorFromRow, keysetWhere, listPagingMetaForAppliedWindow, parseListPaging, prismaPageArgs, sliceListPage, windowedDateFilter } from "@/lib/list-paging";
+import { pendingAgeCounts } from "@/lib/pending-age";
 import { prisma } from "@/lib/prisma";
 import { assertActiveProjectForDrilling, ProjectClosedForDrillingError } from "@/lib/project-drilling-guard";
 import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
@@ -103,31 +105,67 @@ export async function GET(request: NextRequest) {
   const projectId = nullableFilter(request.nextUrl.searchParams.get("projectId"));
   const rigId = nullableFilter(request.nextUrl.searchParams.get("rigId"));
   const approvalStatus = parseApprovalStatusFilter(request.nextUrl.searchParams.get("approvalStatus"));
+  const search = request.nextUrl.searchParams;
+  const parsedPaging = parseListPaging(search, { hasExplicitRange: search.has("from") || search.has("to") });
+  if (!parsedPaging.ok) {
+    return NextResponse.json({ message: parsedPaging.message }, { status: 400 });
+  }
+  const { paging } = parsedPaging;
+  const oldestFirst = search.get("order") === "asc";
+  const range = fromDate || toDate ? { gte: fromDate ?? undefined, lte: toDate ?? undefined } : null;
+  const date = windowedDateFilter(approvalStatus === "SUBMITTED" ? null : paging, range);
 
-  const where = {
+  const where: Prisma.DrillReportWhereInput = {
     ...(clientId ? { clientId } : {}),
     ...(projectId ? { projectId } : {}),
     ...(rigId ? { rigId } : {}),
     ...(approvalStatus ? { approvalStatus } : {}),
-    ...(fromDate || toDate
-      ? {
-          date: {
-            ...(fromDate ? { gte: fromDate } : {}),
-            ...(toDate ? { lte: toDate } : {})
-          }
-        }
-      : {})
+    ...(date && (paging?.windowFrom && !approvalStatus
+      ? { OR: [{ date }, { approvalStatus: "SUBMITTED" }] }
+      : { date }))
   };
 
-  const reports = await prisma.drillReport.findMany({
-    where,
-    orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-    include: reportInclude
-  });
-  const reportsWithEffectiveBillable = await enrichReportsWithEffectiveBillableAmount(reports);
-  const stats = calculateStats(reportsWithEffectiveBillable);
+  const listWhere = andWhere(where, keysetWhere(paging?.cursor ?? null, ["date", "createdAt"]));
+  const [reports, statsRows, ageRows] = await Promise.all([
+    prisma.drillReport.findMany({
+      where: listWhere,
+      orderBy: oldestFirst
+        ? [{ date: "asc" }, { createdAt: "asc" }, ...(paging ? [{ id: "asc" } as const] : [])]
+        : [{ date: "desc" }, { createdAt: "desc" }, ...(paging ? [{ id: "desc" } as const] : [])],
+      include: reportInclude,
+      ...(paging ? prismaPageArgs(paging) : {})
+    }),
+    paging ? prisma.drillReport.findMany({
+      where,
+      select: {
+        projectId: true,
+        totalMetersDrilled: true,
+        billableAmount: true,
+        approvalStatus: true,
+        workHours: true,
+        billableLines: reportInclude.billableLines,
+        project: { select: { contractRatePerM: true } }
+      }
+    }) : null,
+    prisma.drillReport.findMany({
+      where,
+      select: { submittedAt: true, date: true }
+    })
+  ]);
+  const page = paging
+    ? sliceListPage(reports, paging.limit, (row) => cursorFromRow(row, [row.date, row.createdAt], paging.direction))
+    : { rows: reports, nextCursor: null };
+  const [data, enrichedStatsRows] = await Promise.all([
+    enrichReportsWithEffectiveBillableAmount(page.rows),
+    statsRows ? enrichReportsWithEffectiveBillableAmount(statsRows) : null
+  ]);
 
-  return NextResponse.json({ data: reportsWithEffectiveBillable, stats });
+  return NextResponse.json({
+    data,
+    stats: calculateStats(enrichedStatsRows ?? data),
+    counts: { total: ageRows.length, ...pendingAgeCounts(ageRows.map((row) => row.submittedAt ?? row.date)) },
+    ...(paging ? { paging: listPagingMetaForAppliedWindow(paging, page.nextCursor, date) } : {})
+  });
 }
 
 export async function POST(request: NextRequest) {

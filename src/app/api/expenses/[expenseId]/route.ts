@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { withPayVisibility } from "@/lib/pay-visibility-server";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { isSupportedExpenseCategory } from "@/lib/expense-categories";
 import { PROJECT_OPERATING_COST_SOURCE } from "@/lib/project-operating-cost-policy";
@@ -14,7 +15,7 @@ const expenseInclude = {
   approvedBy: { select: { id: true, fullName: true } }
 } as const;
 
-export async function GET(
+async function getHandler(
   request: NextRequest,
   { params }: { params: Promise<{ expenseId: string }> }
 ) {
@@ -399,3 +400,6 @@ function expenseAuditSnapshot(expense: {
     rigId: expense.rigId
   };
 }
+
+// Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
+export const GET = withPayVisibility(getHandler);

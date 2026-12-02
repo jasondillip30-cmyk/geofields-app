@@ -1,3 +1,4 @@
+import { pendingAgeBucket } from "@/lib/pending-age";
 import type {
   ReceiptPriority,
   ReceiptSpendTag,
@@ -116,13 +117,16 @@ export function resolveApprovalsAssistRoleLabel(role: string | null) {
 }
 
 export function formatRequisitionType(
-  type: "LIVE_PROJECT_PURCHASE" | "INVENTORY_STOCK_UP" | "MAINTENANCE_PURCHASE"
+  type: RequisitionApprovalRow["type"]
 ) {
   if (type === "LIVE_PROJECT_PURCHASE") {
     return "Project purchase";
   }
   if (type === "MAINTENANCE_PURCHASE") {
     return "Maintenance";
+  }
+  if (type === "PROJECT_SERVICE") {
+    return "Project service";
   }
   return "Inventory stock-up";
 }
@@ -311,17 +315,18 @@ export function getPendingAgeMeta(value: string | null | undefined): {
   }
   const hours = Math.max(0, (Date.now() - timestamp) / (1000 * 60 * 60));
   const durationLabel = formatPendingDuration(hours);
-  if (hours >= 72) {
+  const bucket = pendingAgeBucket(timestamp);
+  if (bucket === "OVER_3_DAYS") {
     return {
-      bucket: "OVER_3_DAYS",
+      bucket,
       label: `Over 3d (${durationLabel})`,
       badgeTone: "red",
       rowClass: "bg-red-50/45"
     };
   }
-  if (hours >= 24) {
+  if (bucket === "OVER_24_HOURS") {
     return {
-      bucket: "OVER_24_HOURS",
+      bucket,
       label: `Over 24h (${durationLabel})`,
       badgeTone: "amber",
       rowClass: "bg-amber-50/45"

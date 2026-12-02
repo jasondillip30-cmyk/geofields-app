@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { withPayVisibility } from "@/lib/pay-visibility-server";
 import {
   withFinancialActualUseMovementApproval,
   withFinancialDrillReportApproval
@@ -70,7 +71,7 @@ interface RevenueRateCardPayload {
   message: string | null;
 }
 
-export async function GET(request: NextRequest) {
+async function getHandler(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:view");
   if (!auth.ok) {
     return auth.response;
@@ -669,3 +670,6 @@ function formatDateLabel(date: Date) {
     timeZone: "UTC"
   }).format(date);
 }
+
+// Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
+export const GET = withPayVisibility(getHandler);

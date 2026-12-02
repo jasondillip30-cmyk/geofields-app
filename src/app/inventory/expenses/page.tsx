@@ -8,7 +8,10 @@ import { AccessGate } from "@/components/layout/access-gate";
 import { useRole } from "@/components/layout/role-provider";
 import { FilterScopeBanner } from "@/components/layout/filter-scope-banner";
 import { Card } from "@/components/ui/card";
+import { ListPager } from "@/components/ui/list-pager";
 import { DataTable } from "@/components/ui/table";
+import { usePagedList } from "@/components/ui/use-paged-list";
+import { applyListPaging, readListCounts, readListPaging, type ListPagingOptions } from "@/lib/paged-list-client";
 import { cn, formatCurrency, formatNumber } from "@/lib/utils";
 import {
   ExpenseDetailModal,
@@ -33,14 +36,19 @@ import {
   toIsoDate
 } from "./inventory-expenses-utils";
 
+type InventoryQueueCounts = {
+  total?: number;
+  NEEDS_RECOGNITION?: number;
+  PENDING_APPROVAL?: number;
+  COST_RECOGNIZED?: number;
+  UNLINKED?: number;
+};
+
 export default function InventoryExpensesPage() {
   const { user } = useRole();
   const { filters, resetFilters } = useAnalyticsFilters();
-  const [expenses, setExpenses] = useState<InventoryExpenseRow[]>([]);
   const [clients, setClients] = useState<Array<{ id: string; name: string }>>([]);
   const [rigs, setRigs] = useState<Array<{ id: string; rigCode: string }>>([]);
-  const [loading, setLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [queueFilter, setQueueFilter] = useState<ExpenseQueueFilter>("ALL");
   const [selectedExpenseId, setSelectedExpenseId] = useState("");
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
@@ -86,44 +94,35 @@ export default function InventoryExpensesPage() {
     }
   }, []);
 
-  const loadExpenses = useCallback(async () => {
-    setLoading(true);
-    setErrorMessage(null);
-    try {
-      const query = new URLSearchParams();
-      if (filters.from) query.set("from", filters.from);
-      if (filters.to) query.set("to", filters.to);
-      if (isSingleProjectScope) {
-        query.set("projectId", filters.projectId);
-        query.set("recognizedOnly", "1");
-      } else {
-        if (filters.clientId !== "all") query.set("clientId", filters.clientId);
-        if (filters.rigId !== "all") query.set("rigId", filters.rigId);
-      }
-
-      const response = await fetch(`/api/inventory/expenses?${query.toString()}`, {
-        cache: "no-store"
-      });
-      if (!response.ok) {
-        throw new Error(await readApiError(response, "Failed to load inventory expenses."));
-      }
-      const payload = (await response.json()) as { data?: InventoryExpenseRow[] };
-      setExpenses(payload.data || []);
-    } catch (error) {
-      setExpenses([]);
-      setErrorMessage(error instanceof Error ? error.message : "Failed to load inventory expenses.");
-    } finally {
-      setLoading(false);
+  const loadExpensePage = useCallback(async (options: ListPagingOptions) => {
+    const query = applyListPaging(new URLSearchParams(), options);
+    if (filters.from) query.set("from", filters.from);
+    if (filters.to) query.set("to", filters.to);
+    if (isSingleProjectScope) {
+      query.set("projectId", filters.projectId);
+      query.set("recognizedOnly", "1");
+    } else {
+      if (filters.clientId !== "all") query.set("clientId", filters.clientId);
+      if (filters.rigId !== "all") query.set("rigId", filters.rigId);
     }
+
+    const response = await fetch(`/api/inventory/expenses?${query.toString()}`, {
+      cache: "no-store"
+    });
+    if (!response.ok) {
+      throw new Error(await readApiError(response, "Failed to load inventory expenses."));
+    }
+    const payload = await response.json();
+    return { rows: payload.data ?? [], paging: readListPaging(payload), counts: readListCounts(payload) as InventoryQueueCounts | undefined };
   }, [filters.clientId, filters.from, filters.projectId, filters.rigId, filters.to, isSingleProjectScope]);
+  const { rows: expenses, counts: expenseCounts, loading, error: errorMessage, pager, refresh: loadExpenses } =
+    usePagedList<InventoryExpenseRow>(
+      loadExpensePage, "Failed to load inventory expenses.", isSingleProjectScope ? "ALL" : queueFilter
+    );
 
   useEffect(() => {
     void loadScopeReferences();
   }, [loadScopeReferences]);
-
-  useEffect(() => {
-    void loadExpenses();
-  }, [loadExpenses]);
 
   const queueRows = useMemo(
     () =>
@@ -136,12 +135,12 @@ export default function InventoryExpensesPage() {
 
   const queueCounts = useMemo(
     () => ({
-      NEEDS_RECOGNITION: queueRows.filter((entry) => entry.status === "NEEDS_RECOGNITION").length,
-      PENDING_APPROVAL: queueRows.filter((entry) => entry.status === "PENDING_APPROVAL").length,
-      COST_RECOGNIZED: queueRows.filter((entry) => entry.status === "COST_RECOGNIZED").length,
-      UNLINKED: queueRows.filter((entry) => entry.status === "UNLINKED").length
+      NEEDS_RECOGNITION: Number(expenseCounts?.NEEDS_RECOGNITION ?? queueRows.filter((entry) => entry.status === "NEEDS_RECOGNITION").length),
+      PENDING_APPROVAL: Number(expenseCounts?.PENDING_APPROVAL ?? queueRows.filter((entry) => entry.status === "PENDING_APPROVAL").length),
+      COST_RECOGNIZED: Number(expenseCounts?.COST_RECOGNIZED ?? queueRows.filter((entry) => entry.status === "COST_RECOGNIZED").length),
+      UNLINKED: Number(expenseCounts?.UNLINKED ?? queueRows.filter((entry) => entry.status === "UNLINKED").length)
     }),
-    [queueRows]
+    [expenseCounts, queueRows]
   );
 
   const filteredQueue = useMemo(() => {
@@ -321,7 +320,7 @@ export default function InventoryExpensesPage() {
                 <p className="text-sm text-ink-600">Loading recognized project costs...</p>
               ) : recognizedCostLedgerRows.length === 0 ? (
                 <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-700">
-                  No recognized used-inventory costs found for this project in the current date range.
+                  No recognized used-inventory costs in the loaded records for this project.
                 </p>
               ) : (
                 <DataTable
@@ -339,6 +338,7 @@ export default function InventoryExpensesPage() {
                   ])}
                 />
               )}
+              <ListPager {...pager} noun="recognized inventory expenses" />
             </Card>
           </section>
         ) : (
@@ -382,7 +382,7 @@ export default function InventoryExpensesPage() {
                   <p className="text-sm text-ink-600">Loading expense queue...</p>
                 ) : filteredQueue.length === 0 ? (
                   <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-700">
-                    No expenses found for current scope and recognition filter.
+                    No loaded expenses match the current scope and recognition filter.
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -439,6 +439,7 @@ export default function InventoryExpensesPage() {
                     })}
                   </div>
                 )}
+                <ListPager {...pager} noun="inventory expenses" />
               </Card>
             </section>
 

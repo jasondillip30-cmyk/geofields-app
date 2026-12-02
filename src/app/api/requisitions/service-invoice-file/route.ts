@@ -1,0 +1,50 @@
+// GF-7: stores the invoice/receipt photo for a service cost in the existing private receipt storage.
+// The returned receiptUrl is what the receipt commit requires before it posts a service cost.
+import { NextResponse, type NextRequest } from "next/server";
+
+import { requireApiPermission } from "@/lib/auth/api-guard";
+import { savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
+import { canRaiseOrPostServiceRequisition } from "@/lib/service-requisition";
+
+export const runtime = "nodejs";
+
+const MAX_BYTES = 10 * 1024 * 1024;
+const ALLOWED_TYPES = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif"
+]);
+
+export async function POST(request: NextRequest) {
+  const auth = await requireApiPermission(request, "requisitions:view");
+  if (!auth.ok) {
+    return auth.response;
+  }
+  if (!canRaiseOrPostServiceRequisition(auth.session.role)) {
+    return NextResponse.json({ message: "Only Office, Managers and Admins can attach a service invoice." }, { status: 403 });
+  }
+  const form = await request.formData().catch(() => null);
+  const file = form?.get("file");
+  if (!(file instanceof File) || file.size <= 0) {
+    return NextResponse.json({ message: "Choose the invoice or receipt photo." }, { status: 400 });
+  }
+  if (file.size > MAX_BYTES) {
+    return NextResponse.json({ message: "The file is too large (10 MB maximum)." }, { status: 413 });
+  }
+  if (!ALLOWED_TYPES.has(file.type)) {
+    return NextResponse.json({ message: "Use a PDF or a photo (JPG, PNG, WebP, HEIC)." }, { status: 415 });
+  }
+  try {
+    const saved = await savePrivateReceiptUpload(auth.session.userId, file);
+    if (!saved) {
+      return NextResponse.json({ message: "Choose the invoice or receipt photo." }, { status: 400 });
+    }
+    return NextResponse.json({ data: saved }, { status: 201 });
+  } catch {
+    return NextResponse.json({ message: "The invoice file could not be saved. Try again." }, { status: 503 });
+  }
+}

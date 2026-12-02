@@ -7,7 +7,7 @@ export function buildFallbackExtraction() {
       serialNumber: "",
       receiptNumber: "",
       verificationCode: "",
-      receiptDate: new Date().toISOString().slice(0, 10),
+      receiptDate: "",
       receiptTime: "",
       traReceiptNumber: "",
       invoiceReference: "",

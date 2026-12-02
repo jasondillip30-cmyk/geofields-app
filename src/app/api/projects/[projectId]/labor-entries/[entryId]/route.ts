@@ -8,7 +8,8 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string; entryId: string }> }
 ) {
-  const auth = await requireApiPermission(request, "projects:manage");
+  // Individual pay corrections are Admin/Manager only (A6, Sentinel H4).
+  const auth = await requireApiPermission(request, "finance:edit");
   if (!auth.ok) {
     return auth.response;
   }

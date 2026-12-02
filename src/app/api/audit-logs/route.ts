@@ -1,10 +1,14 @@
 import type { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { ADMIN_SETTINGS_AUDIT_MODULE } from "@/lib/app-settings/write";
 import { requireApiPermission } from "@/lib/auth/api-guard";
-import { getSessionFromRequest } from "@/lib/auth/session";
-import { auditActorFromSession, parseAuditJson, recordAuditLog } from "@/lib/audit";
+import { parseAuditJson } from "@/lib/audit";
+import { canViewIndividualPay, redactAuditValueForViewer } from "@/lib/pay-visibility";
 import { prisma } from "@/lib/prisma";
+
+const RESTRICTED_AUDIT_ENTITY_TYPES = ["project_labor_entry", "project_operating_cost"] as const;
+const RESTRICTED_AUDIT_MODULES = ["employees"] as const;
 
 export async function GET(request: NextRequest) {
   const auth = await requireApiPermission(request, "reports:view");
@@ -21,7 +25,21 @@ export async function GET(request: NextRequest) {
   const entityId = nullable(request.nextUrl.searchParams.get("entityId"));
   const limit = parseLimit(request.nextUrl.searchParams.get("limit"));
 
+  // A6 + Sentinel L1: roles without pay access (Office) never receive pay or employee-access
+  // history rows. Remaining rows are still redacted below.
+  const restrictedView = !canViewIndividualPay(auth.session.role);
+  // GF-6 Q4: Admin Settings history is Admin only, in the activity log too.
+  const hiddenRows: Prisma.AuditLogWhereInput[] = [
+    ...(restrictedView
+      ? [
+          { entityType: { in: [...RESTRICTED_AUDIT_ENTITY_TYPES] } },
+          { module: { in: [...RESTRICTED_AUDIT_MODULES] } }
+        ]
+      : []),
+    ...(auth.session.role !== "ADMIN" ? [{ module: ADMIN_SETTINGS_AUDIT_MODULE }] : [])
+  ];
   const where: Prisma.AuditLogWhereInput = {
+    ...(hiddenRows.length > 0 ? { NOT: hiddenRows } : {}),
     ...(userId ? { actorId: userId } : {}),
     ...(moduleName ? { module: moduleName } : {}),
     ...(action ? { action } : {}),
@@ -70,8 +88,9 @@ export async function GET(request: NextRequest) {
       entityId: entry.entityId,
       action: entry.action,
       description: entry.description,
-      beforeValue: parseAuditJson(entry.beforeValueJson),
-      afterValue: parseAuditJson(entry.afterValueJson),
+      // Pay values stay out of the activity log for roles without pay access (A6).
+      beforeValue: redactAuditValueForViewer(entry, parseAuditJson(entry.beforeValueJson), auth.session.role),
+      afterValue: redactAuditValueForViewer(entry, parseAuditJson(entry.afterValueJson), auth.session.role),
       actorId: entry.actorId,
       actorName: entry.actor?.fullName || entry.actorName,
       actorRole: entry.actor?.role || entry.actorRole,
@@ -87,38 +106,8 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session) {
-    return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
-  }
-
-  const body = await request.json().catch(() => null);
-  const moduleName = asRequiredString(body?.module);
-  const entityType = asRequiredString(body?.entityType);
-  const entityId = asRequiredString(body?.entityId);
-  const action = asRequiredString(body?.action);
-
-  if (!moduleName || !entityType || !entityId || !action) {
-    return NextResponse.json(
-      { message: "module, entityType, entityId, and action are required." },
-      { status: 400 }
-    );
-  }
-
-  const created = await recordAuditLog({
-    module: moduleName,
-    entityType,
-    entityId,
-    action,
-    description: typeof body?.description === "string" ? body.description : null,
-    before: body?.before,
-    after: body?.after,
-    actor: auditActorFromSession(session)
-  });
-
-  return NextResponse.json({ data: created }, { status: 201 });
-}
+// Sentinel L1: there is no client write endpoint. Audit rows are written only by server-side
+// workflows through recordAuditLog, so a signed-in user cannot forge activity history.
 
 function nullable(value: string | null) {
   if (!value) {
@@ -151,11 +140,4 @@ function parseLimit(value: string | null) {
     return 200;
   }
   return Math.min(500, Math.max(1, Math.round(parsed)));
-}
-
-function asRequiredString(value: unknown) {
-  if (typeof value !== "string") {
-    return "";
-  }
-  return value.trim();
 }

@@ -8,7 +8,7 @@ import { RootFrame } from "@/components/layout/root-frame";
 import { RoleProvider } from "@/components/layout/role-provider";
 import { AuthConfigurationError } from "@/lib/auth/secret";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
-import { verifySessionToken } from "@/lib/auth/session";
+import { verifyActiveSessionToken } from "@/lib/auth/active-session";
 import type { UserRole } from "@/lib/types";
 
 const manrope = Manrope({
@@ -37,8 +37,8 @@ export default async function RootLayout({
   const initialUser = await resolveInitialRoleUser();
 
   return (
-    <html lang="en">
-      <body suppressHydrationWarning className={`${manrope.variable} ${spaceGrotesk.variable} antialiased`}>
+    <html lang="en" className={`${manrope.variable} ${spaceGrotesk.variable}`}>
+      <body suppressHydrationWarning className="antialiased">
         <RoleProvider initialUser={initialUser}>
           <RootFrame>{children}</RootFrame>
         </RoleProvider>
@@ -60,7 +60,7 @@ async function resolveInitialRoleUser(): Promise<{
   }
 
   try {
-    const session = await verifySessionToken(token);
+    const session = await verifyActiveSessionToken(token);
     if (!session) {
       return null;
     }

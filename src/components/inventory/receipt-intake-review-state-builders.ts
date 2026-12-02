@@ -50,6 +50,7 @@ import {
   normalizeSupplierName,
   resolveRequisitionLink
 } from "@/components/inventory/receipt-intake-review-state-domain";
+import { localDateInputValue } from "@/lib/local-date";
 
 const RECEIPT_INTAKE_DEBUG_ENABLED =
   process.env.NEXT_PUBLIC_RECEIPT_INTAKE_DEBUG_UI === "1" &&
@@ -81,8 +82,14 @@ export function buildReviewStateFromSubmission({
   });
   const draftReceiptPurpose = normalizeReceiptPurpose(asString(draft.receiptPurpose));
   const draftCreateExpense = typeof draft.createExpense === "boolean" ? draft.createExpense : undefined;
-  const workflowChoice = requisitionLink.type
-    ? mapRequisitionTypeToWorkflowChoice(requisitionLink.type)
+  // Approvals opens the submitted draft without an initial requisition.
+  const requisitionType = requisitionLink.type ||
+    (requisitionFromDraft && normalizedClassification === "EXPENSE_ONLY" &&
+      normalizedWorkflowChoice === "PROJECT_PURCHASE" && draftReceiptPurpose === "BUSINESS_EXPENSE_ONLY"
+      ? "PROJECT_SERVICE"
+      : "");
+  const workflowChoice = requisitionType
+    ? mapRequisitionTypeToWorkflowChoice(requisitionType)
     : normalizedWorkflowChoice ||
       resolveWorkflowChoiceFromClassification({
         receiptClassification: normalizedClassification,
@@ -90,13 +97,13 @@ export function buildReviewStateFromSubmission({
         createExpense: draftCreateExpense
       });
   const workflowConfig = resolveWorkflowSelectionConfig(workflowChoice);
-  const effectiveClassification = requisitionLink.type
-    ? mapRequisitionTypeToReceiptClassification(requisitionLink.type)
+  const effectiveClassification = requisitionType
+    ? mapRequisitionTypeToReceiptClassification(requisitionType)
     : normalizedWorkflowChoice
       ? workflowConfig.classification
       : normalizedClassification;
-  const receiptConfig = requisitionLink.type
-    ? resolveReceiptConfigForRequisitionType(requisitionLink.type)
+  const receiptConfig = requisitionType
+    ? resolveReceiptConfigForRequisitionType(requisitionType)
     : normalizedWorkflowChoice
       ? { receiptPurpose: workflowConfig.receiptPurpose, createExpense: workflowConfig.createExpense }
       : resolveReceiptConfigForClassification(effectiveClassification);
@@ -139,12 +146,12 @@ export function buildReviewStateFromSubmission({
     effectiveClassification
   );
 
-  const effectiveReceiptPurpose = requisitionLink.type
+  const effectiveReceiptPurpose = requisitionType
     ? receiptConfig.receiptPurpose
     : normalizedWorkflowChoice
       ? workflowConfig.receiptPurpose
       : draftReceiptPurpose;
-  const effectiveCreateExpense = requisitionLink.type
+  const effectiveCreateExpense = requisitionType
     ? receiptConfig.createExpense
     : normalizedWorkflowChoice
       ? workflowConfig.createExpense
@@ -169,7 +176,7 @@ export function buildReviewStateFromSubmission({
   return {
     requisitionId: requisitionLink.id,
     requisitionCode: requisitionLink.code,
-    requisitionType: requisitionLink.type,
+    requisitionType,
     receiptUrl: asString(receipt.url),
     receiptFileName: asString(receipt.fileName) || "Submitted receipt",
     supplierId: asString(receipt.supplierId),
@@ -192,7 +199,7 @@ export function buildReviewStateFromSubmission({
     qrLookupReason: "",
     qrFieldsParseStatus: "NOT_ATTEMPTED",
     qrLineItemsParseStatus: "NOT_ATTEMPTED",
-    receiptDate: asString(receipt.receiptDate) || new Date().toISOString().slice(0, 10),
+    receiptDate: asString(receipt.receiptDate) || localDateInputValue(),
     receiptTime: asString(receipt.receiptTime),
     traReceiptNumber: asString(receipt.traReceiptNumber),
     invoiceReference: asString(receipt.invoiceReference),
@@ -756,7 +763,7 @@ export function buildManualAssistReview({
         header: extractedHeader,
         qrParsedFields,
         keys: ["receiptDate", "date"]
-      }) || (currency === "TZS" ? "" : new Date().toISOString().slice(0, 10)),
+      }) || (currency === "TZS" ? "" : localDateInputValue()),
     receiptTime: readStringFieldValue({
       header: extractedHeader,
       qrParsedFields,

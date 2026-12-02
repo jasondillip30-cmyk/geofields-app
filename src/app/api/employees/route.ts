@@ -3,7 +3,7 @@ import { UserRole } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
-import { auditSafetyReviewerChange, employeeAccessFailure, lockEmployeeAccess, resolveSafetyReviewerFlag } from "@/lib/employee-reviewer-access";
+import { assertEmployeeChangeAllowed, auditSafetyReviewerChange, employeeAccessFailure, lockEmployeeAccess, resolveSafetyReviewerFlag } from "@/lib/employee-reviewer-access";
 import { prisma } from "@/lib/prisma";
 
 function parseRole(value: unknown): UserRole {
@@ -71,6 +71,7 @@ export async function POST(request: NextRequest) {
     ]);
     const created = await prisma.$transaction(async (tx) => {
       const { actor } = await lockEmployeeAccess(tx, auth.session.userId);
+      assertEmployeeChangeAllowed(actor, null, { role, isSafetyReviewer });
       const employee = await tx.user.create({
         data: {
           fullName,

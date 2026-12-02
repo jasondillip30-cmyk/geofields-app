@@ -1,12 +1,11 @@
 import type { UserRole } from "@/lib/types";
-import { navItems } from "@/lib/navigation";
+import { isNavItemAllowedForRole, navItems } from "@/lib/navigation";
 import {
   DEFAULT_WORKSPACE_MODE,
   MODE_VISIBLE_NAV_LABELS,
   resolveWorkspaceRouteRule,
   type WorkspaceMode
 } from "@/lib/workspace-mode";
-import { canAccess, type Permission } from "@/lib/auth/permissions";
 
 export function resolveFirstAllowedRoute(role: UserRole, pathname: string) {
   const routeRule = resolveWorkspaceRouteRule(pathname);
@@ -23,7 +22,7 @@ export function resolveFirstAllowedRoute(role: UserRole, pathname: string) {
     if (item.href === pathname) {
       continue;
     }
-    if (isNavItemAllowedForRole(role, item.permission, item.anyOf)) {
+    if (isNavItemAllowedForRole(role, item)) {
       return item.href;
     }
   }
@@ -55,24 +54,10 @@ function resolveModeVisibleRoute(role: UserRole, mode: WorkspaceMode, pathname: 
     if (!item || item.href === pathname) {
       continue;
     }
-    if (isNavItemAllowedForRole(role, item.permission, item.anyOf)) {
+    if (isNavItemAllowedForRole(role, item)) {
       return item.href;
     }
   }
 
   return null;
-}
-
-function isNavItemAllowedForRole(
-  role: UserRole,
-  permission?: Permission,
-  anyOf?: Permission[]
-) {
-  if (permission) {
-    return canAccess(role, permission);
-  }
-  if (Array.isArray(anyOf) && anyOf.length > 0) {
-    return anyOf.some((entry) => canAccess(role, entry));
-  }
-  return false;
 }

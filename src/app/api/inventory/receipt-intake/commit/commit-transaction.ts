@@ -1,16 +1,18 @@
 import type { InventoryCategory } from "@prisma/client";
 
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
+import type { ServiceExpenseDescriptor } from "./commit-service-guard";
 import { parseInventoryCategory, roundCurrency } from "@/lib/inventory-server";
 import { lockInventoryStock } from "@/lib/inventory-stock-lock";
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
 import { derivePostReceiptUsageStatus } from "@/lib/inventory-shortage-workflow";
+import { promoteWaitingUsageRequests } from "@/lib/inventory-usage-promotion";
 import {
   buildApprovedReceiptSubmissionPayload,
   buildCompletedRequisitionPayload
 } from "@/lib/receipt-intake-finalization";
-import type { ParsedPurchaseRequisition } from "@/lib/requisition-workflow";
+import { parsePurchaseRequisitionPayload, type ParsedPurchaseRequisition } from "@/lib/requisition-workflow";
 import type { ParsedReceiptSubmissionPayload } from "@/lib/receipt-intake-submission";
 import type { AuthSession } from "@/lib/auth/session-types";
 import {
@@ -48,6 +50,8 @@ export interface RunReceiptCommitTransactionInput {
   createExpense: boolean;
   receiptPurpose: ReceiptPurpose;
   expenseOnlyCategory: "TRAVEL" | "FOOD" | "FUEL" | "MISC" | null;
+  // GF-7: set for PROJECT_SERVICE requests; fixes the expense category and subcategory.
+  serviceExpense?: ServiceExpenseDescriptor | null;
   workflowType: ReceiptWorkflowType;
   receiptTotal: number;
   computedLinesTotal: number;
@@ -88,6 +92,15 @@ export async function runReceiptCommitTransaction(
   input: RunReceiptCommitTransactionInput
 ): Promise<ReceiptCommitTransactionResult> {
   return prisma.$transaction(async (tx) => {
+    if (input.serviceExpense && input.requisitionId) {
+      // Two people posting the same service invoice at once must produce one cost: lock the request
+      // row and re-check that it is still approved before anything is written.
+      const [locked] = await tx.$queryRaw<Array<{ payloadJson: string | null }>>`
+        SELECT "payloadJson" FROM "SummaryReport" WHERE id = ${input.requisitionId} FOR UPDATE`;
+      if (parsePurchaseRequisitionPayload(locked?.payloadJson ?? null)?.payload.status !== "APPROVED") {
+        throw new Error("ServiceRequisitionNotApproved");
+      }
+    }
     if (input.submissionId && input.linkedSubmission) {
       const finalizeLock = await tx.summaryReport.updateMany({
         where: {
@@ -140,31 +153,36 @@ export async function runReceiptCommitTransaction(
       const approvedAt = new Date();
       const approvedById = input.session.userId;
       const isEvidenceOnlyPurpose = input.receiptPurpose === "EVIDENCE_ONLY";
-      const expenseCategory = resolveExpenseCategoryForReceiptType({
-        receiptType: input.receiptType,
-        expenseOnlyCategory: input.expenseOnlyCategory,
-        dominantCategory,
-        isEvidenceOnlyPurpose
-      });
+      const expenseCategory =
+        input.serviceExpense?.category ??
+        resolveExpenseCategoryForReceiptType({
+          receiptType: input.receiptType,
+          expenseOnlyCategory: input.expenseOnlyCategory,
+          dominantCategory,
+          isEvidenceOnlyPurpose
+        });
       const expenseAmount = isEvidenceOnlyPurpose
         ? 0
         : input.receiptTotal && input.receiptTotal > 0
           ? input.receiptTotal
           : input.computedLinesTotal;
-      const expenseRigId = input.workflowType === "PROJECT_PURCHASE" ? null : input.rigId;
+      // GF-7 gap b: a project purchase keeps its rig link. It used to be dropped, so rig views lost the cost.
+      const expenseRigId = input.rigId;
       const expense = await tx.expense.create({
         data: {
           date: input.intakeDate,
           amount: expenseAmount,
           category: expenseCategory,
-          subcategory: isEvidenceOnlyPurpose ? "Receipt Evidence Only" : "Inventory Receipt Intake",
+          subcategory:
+            input.serviceExpense?.subcategory ??
+            (isEvidenceOnlyPurpose ? "Receipt Evidence Only" : "Inventory Receipt Intake"),
           entrySource: "INVENTORY",
           vendor: supplier?.name || input.receiptSupplierName || null,
           receiptNumber:
             input.receiptNumber || input.traReceiptNumber || input.invoiceReference || null,
           receiptUrl: input.receiptUrl || null,
           receiptFileName: input.receiptFileName || null,
-          notes: `Receipt intake: ${input.receiptSupplierName}${input.receiptTin ? ` (TIN: ${input.receiptTin})` : ""}${input.receiptMetadataNote ? `\n${input.receiptMetadataNote}` : ""}`,
+          notes: `${input.serviceExpense ? `Service request ${input.serviceExpense.requisitionCode}: ${input.serviceExpense.subcategory}\n` : ""}Receipt intake: ${input.receiptSupplierName}${input.receiptTin ? ` (TIN: ${input.receiptTin})` : ""}${input.receiptMetadataNote ? `\n${input.receiptMetadataNote}` : ""}`,
           enteredByUserId: input.session.userId,
           approvalStatus: expenseApprovalStatus,
           submittedAt,
@@ -477,6 +495,10 @@ export async function runReceiptCommitTransaction(
       });
 
       requisitionStatus = "PURCHASE_COMPLETED";
+    }
+
+    if (input.receiptType !== "INTERNAL_TRANSFER") {
+      await promoteWaitingUsageRequests(tx, createdMovements.map((movement) => movement.itemId));
     }
 
     return {

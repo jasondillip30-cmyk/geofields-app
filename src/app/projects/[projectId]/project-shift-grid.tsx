@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Card } from "@/components/ui/card";
 import { DRILL_DELAY_REASON_OPTIONS } from "@/lib/drill-report-delay-reasons";
 import { groupShiftReports, recentShiftWeekStart, shiftCellKey, shiftWeek, type ShiftReport } from "@/lib/drilling-shifts";
+import { scrollShiftGridToNewestColumn } from "./shift-grid-scroll";
 
 const styles = {
   APPROVED: { text: "Approved", mark: "A", color: "bg-emerald-100 text-emerald-900" },
@@ -22,8 +23,10 @@ const number = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
 type GridData = { rigs: Array<{ id: string; label: string }>; reports: ShiftReport[] };
 
 export function ProjectShiftGrid({ projectId, reportsHref }: { projectId: string; reportsHref: string }) {
-  const [start, setStart] = useState(() => recentShiftWeekStart());
+  const [defaultWeekStart] = useState(() => recentShiftWeekStart());
+  const [start, setStart] = useState(defaultWeekStart);
   const week = shiftWeek(start)!;
+  const scrollerRef = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<{ key: string; title: string } | null>(null);
   const [result, setResult] = useState<{ key: string; data: GridData | null } | null>(null);
   const [retry, setRetry] = useState(0);
@@ -45,6 +48,13 @@ export function ProjectShiftGrid({ projectId, reportsHref }: { projectId: string
       });
     return () => controller.abort();
   }, [projectId, start, key]);
+
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    if (start === defaultWeekStart && data && scroller) {
+      scrollShiftGridToNewestColumn(scroller);
+    }
+  }, [data, defaultWeekStart, start]);
 
   const { cells, unclassified } = groupShiftReports(data?.reports ?? []);
   const selectedReports = selected ? cells.get(selected.key) : undefined;
@@ -78,7 +88,7 @@ export function ProjectShiftGrid({ projectId, reportsHref }: { projectId: string
             ))}
             <li><span className="mr-1 rounded bg-slate-100 px-1.5 py-0.5">-</span>No report recorded</li>
           </ul>
-          <div className="overflow-x-auto" role="region" aria-label="Shift grid by rig and date" tabIndex={0}>
+          <div ref={scrollerRef} className="overflow-x-auto" role="region" aria-label="Shift grid by rig and date" tabIndex={0}>
             <table className="w-full min-w-[400px] table-fixed border-separate border-spacing-1 text-center text-xs">
               <thead>
                 <tr>

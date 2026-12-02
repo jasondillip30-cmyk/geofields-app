@@ -9,6 +9,7 @@ import type {
 import { DRILL_DELAY_REASON_OPTIONS } from "@/lib/drill-report-delay-reasons";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
+import { DrillingStockRequestPanel } from "./drilling-stock-request-panel";
 import {
   InputField,
   ReadOnlyField,
@@ -637,6 +638,7 @@ export function DrillingReportEntryFormCard({
                 </div>
               )}
             </div>
+            <DrillingStockRequestPanel projectId={form.projectId} rigId={form.rigId} />
           </div>
 
           <label className="text-sm text-ink-700 lg:col-span-4">

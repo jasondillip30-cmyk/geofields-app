@@ -1,11 +1,19 @@
 import { roundCurrency } from "@/lib/inventory-server";
+import {
+  parseServiceCurrency,
+  parseServiceDate,
+  parseServiceType,
+  serviceTypeLabel,
+  type ServiceDetails
+} from "@/lib/service-requisition";
 
 export const PURCHASE_REQUISITION_REPORT_TYPE = "PURCHASE_REQUISITION";
 
 export type RequisitionType =
   | "LIVE_PROJECT_PURCHASE"
   | "INVENTORY_STOCK_UP"
-  | "MAINTENANCE_PURCHASE";
+  | "MAINTENANCE_PURCHASE"
+  | "PROJECT_SERVICE";
 
 export type LiveProjectSpendType = "BREAKDOWN" | "NORMAL_EXPENSE";
 
@@ -39,6 +47,8 @@ export interface PurchaseRequisitionPayload {
   stockLocationId?: string | null;
   notes: string | null;
   sourceUsageRequestId?: string | null;
+  // GF-7: only set for PROJECT_SERVICE requests.
+  service?: ServiceDetails | null;
   submittedAt: string;
   submittedBy: {
     userId: string;
@@ -93,7 +103,8 @@ export function parseRequisitionType(value: unknown): RequisitionType | null {
   if (
     value === "LIVE_PROJECT_PURCHASE" ||
     value === "INVENTORY_STOCK_UP" ||
-    value === "MAINTENANCE_PURCHASE"
+    value === "MAINTENANCE_PURCHASE" ||
+    value === "PROJECT_SERVICE"
   ) {
     return value;
   }
@@ -170,6 +181,7 @@ export function parsePurchaseRequisitionPayload(
       stockLocationId: readNullableString(root.stockLocationId),
       notes: readNullableString(root.notes),
       sourceUsageRequestId: readNullableString(root.sourceUsageRequestId),
+      service: type === "PROJECT_SERVICE" ? parseServiceDetails(root.service) : null,
       submittedAt: readString(root.submittedAt) || new Date(0).toISOString(),
       submittedBy: {
         userId: readString(submittedBy?.userId),
@@ -228,6 +240,9 @@ export function buildRequisitionCode(now = new Date()) {
 }
 
 export function mapRequisitionToReceiptClassification(type: RequisitionType) {
+  if (type === "PROJECT_SERVICE") {
+    return "EXPENSE_ONLY" as const;
+  }
   if (type === "MAINTENANCE_PURCHASE") {
     return "MAINTENANCE_LINKED_PURCHASE" as const;
   }
@@ -235,6 +250,9 @@ export function mapRequisitionToReceiptClassification(type: RequisitionType) {
 }
 
 export function mapRequisitionToReceiptPurpose(type: RequisitionType) {
+  if (type === "PROJECT_SERVICE") {
+    return "BUSINESS_EXPENSE_ONLY" as const;
+  }
   if (type === "INVENTORY_STOCK_UP") {
     return "INVENTORY_PURCHASE" as const;
   }
@@ -242,6 +260,9 @@ export function mapRequisitionToReceiptPurpose(type: RequisitionType) {
 }
 
 export function requisitionTypeLabel(type: RequisitionType) {
+  if (type === "PROJECT_SERVICE") {
+    return "Project service";
+  }
   if (type === "LIVE_PROJECT_PURCHASE") {
     return "Live project purchase";
   }
@@ -261,6 +282,28 @@ export function liveProjectSpendTypeLabel(
     return "Normal expense";
   }
   return "-";
+}
+
+function parseServiceDetails(value: unknown): ServiceDetails | null {
+  const candidate = asRecord(value);
+  const serviceType = parseServiceType(candidate?.serviceType);
+  const serviceDate = parseServiceDate(candidate?.serviceDate);
+  if (!candidate || !serviceType || !serviceDate) {
+    return null;
+  }
+  const estimate = readNumber(candidate.estimatedAmount);
+  const litres = readNumber(candidate.litres);
+  return {
+    serviceType,
+    serviceDate,
+    estimatedAmount: estimate > 0 ? roundCurrency(estimate) : null,
+    estimateCurrency: estimate > 0 ? parseServiceCurrency(candidate.estimateCurrency) : null,
+    litres: litres > 0 ? roundCurrency(litres) : null
+  };
+}
+
+export function requisitionServiceLabel(payload: Pick<PurchaseRequisitionPayload, "service">) {
+  return payload.service ? serviceTypeLabel(payload.service.serviceType) : null;
 }
 
 function normalizeLineItem(value: unknown, index: number): PurchaseRequisitionLineItem | null {

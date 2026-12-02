@@ -6,6 +6,7 @@ import Link from "next/link";
 import { InputField } from "@/components/inventory/receipt-intake-panel-fields";
 import { ReceiptIntakeCameraScanner } from "@/components/inventory/receipt-intake-camera-scanner";
 import { formatPercent } from "@/components/inventory/receipt-intake-scan-utils";
+import { ReceiptFileLink } from "@/components/ui/receipt-file-link";
 import type {
   CameraScanConfirmPayload,
   CameraSessionState,
@@ -362,14 +363,13 @@ export function ReceiptIntakeScanStep({
                 />
               </div>
               {review.receiptUrl && (
-                <a
+                <ReceiptFileLink
+                  key={review.receiptUrl}
                   href={review.receiptUrl}
-                  target="_blank"
-                  rel="noreferrer"
                   className="inline-flex rounded-md border border-slate-300/80 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                 >
                   Open Uploaded Receipt Reference
-                </a>
+                </ReceiptFileLink>
               )}
             </>
           ) : (

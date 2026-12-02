@@ -19,11 +19,13 @@ export interface ProjectConsumablesPoolRow {
 export async function buildProjectConsumablesPool({
   projectId,
   includeZeroAvailable = false,
+  includeCatalog = false,
   excludeDrillReportId = null,
   db = prisma
 }: {
   projectId: string;
   includeZeroAvailable?: boolean;
+  includeCatalog?: boolean;
   excludeDrillReportId?: string | null;
   db?: PoolDb;
 }) {
@@ -76,16 +78,15 @@ export async function buildProjectConsumablesPool({
     ])
   );
 
-  if (itemIds.length === 0) {
+  if (!includeCatalog && itemIds.length === 0) {
     return [] as ProjectConsumablesPoolRow[];
   }
 
+  // Avoid Prisma `id: { in: [] }`, which can emit invalid SQL.
   const items = await db.inventoryItem.findMany({
-    where: {
-      id: {
-        in: itemIds
-      }
-    },
+    where: includeCatalog
+      ? (itemIds.length ? { OR: [{ id: { in: itemIds } }, { status: "ACTIVE" }] } : { status: "ACTIVE" })
+      : { id: { in: itemIds } },
     select: {
       id: true,
       name: true,
@@ -129,7 +130,7 @@ export async function buildProjectConsumablesPool({
     })
     .sort((left, right) => left.itemName.localeCompare(right.itemName));
 
-  if (includeZeroAvailable) {
+  if (includeZeroAvailable || includeCatalog) {
     return rows;
   }
   return rows.filter((row) => row.availableNow > 0);

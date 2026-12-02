@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { requireQaEnv } from "./lib/qa-credentials";
 
 const prisma = new PrismaClient();
 
@@ -95,7 +96,7 @@ async function main() {
   const baseUrl = (process.env.SMOKE_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, "");
   const targetProjectId = process.env.SMOKE_PROJECT_ID?.trim() || null;
   const adminEmail = process.env.SMOKE_ADMIN_EMAIL || "admin@geofields.co.tz";
-  const adminPassword = process.env.SMOKE_ADMIN_PASSWORD || "Admin123!";
+  const adminPassword = requireQaEnv("SMOKE_ADMIN_PASSWORD");
 
   await ensureServerReachable(baseUrl);
   const cookie = await loginAndGetCookie(baseUrl, adminEmail, adminPassword);

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireAnyApiPermission } from "@/lib/auth/api-guard";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
+import { andWhere, cursorFromRow, keysetWhere, listPagingMeta, parseListPaging, prismaPageArgs, sliceListPage, windowedDateFilter } from "@/lib/list-paging";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(request: NextRequest) {
@@ -19,27 +20,33 @@ export async function GET(request: NextRequest) {
   const rigId = projectId ? null : rawRigId;
   const fromDate = parseDateOrNull(fromParam);
   const toDate = parseDateOrNull(toParam, true);
+  const parsedPaging = parseListPaging(request.nextUrl.searchParams, { hasExplicitRange: Boolean(fromDate || toDate) });
+  if (!parsedPaging.ok) {
+    return NextResponse.json({ message: parsedPaging.message }, { status: 400 });
+  }
+  const { paging } = parsedPaging;
+  const date = windowedDateFilter(paging, {
+    ...(fromDate ? { gte: fromDate } : {}),
+    ...(toDate ? { lte: toDate } : {})
+  });
 
   const where = withFinancialDrillReportApproval({
     ...(projectId ? { projectId } : {}),
     ...(clientId ? { clientId } : {}),
     ...(rigId ? { rigId } : {}),
-    ...(fromDate || toDate
-      ? {
-          date: {
-            ...(fromDate ? { gte: fromDate } : {}),
-            ...(toDate ? { lte: toDate } : {})
-          }
-        }
-      : {})
+    ...(date ? { date } : {})
   });
 
-  const reports = await prisma.drillReport.findMany({
-    where,
-    orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+  const listWhere = andWhere(where, keysetWhere(paging?.cursor ?? null, ["date", "createdAt"]));
+  const [reports, total] = await Promise.all([
+    prisma.drillReport.findMany({
+    where: listWhere,
+    orderBy: [{ date: "desc" }, { createdAt: "desc" }, ...(paging ? [{ id: "desc" } as const] : [])],
+    ...(paging ? prismaPageArgs(paging) : {}),
     select: {
       id: true,
       date: true,
+      createdAt: true,
       holeNumber: true,
       totalMetersDrilled: true,
       workHours: true,
@@ -55,7 +62,12 @@ export async function GET(request: NextRequest) {
         }
       }
     }
-  });
+  }),
+    prisma.drillReport.count({ where })
+  ]);
+  const page = paging
+    ? sliceListPage(reports, paging.limit, (row) => cursorFromRow(row, [row.date, row.createdAt], paging.direction))
+    : { rows: reports, nextCursor: null };
 
   return NextResponse.json({
     filters: {
@@ -65,7 +77,7 @@ export async function GET(request: NextRequest) {
       from: fromParam,
       to: toParam
     },
-    rows: reports.map((report) => ({
+    rows: page.rows.map((report) => ({
       id: report.id,
       date: report.date.toISOString(),
       holeNumber: report.holeNumber,
@@ -80,7 +92,9 @@ export async function GET(request: NextRequest) {
         operatorCrew: report.operatorCrew
       }),
       submittedById: report.submittedById || null
-    }))
+    })),
+    counts: { total },
+    ...(paging ? { paging: listPagingMeta(paging, page.nextCursor) } : {})
   });
 }
 

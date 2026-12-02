@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { getSessionFromRequest } from "@/lib/auth/session";
+import { getActiveSessionFromRequest } from "@/lib/auth/active-session";
 import {
   normalizeScopeMode,
   toMessageDto,
@@ -13,7 +13,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ threadId: string }> }
 ) {
-  const session = await getSessionFromRequest(request);
+  const session = await getActiveSessionFromRequest(request);
   if (!session) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
@@ -58,7 +58,7 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ threadId: string }> }
 ) {
-  const session = await getSessionFromRequest(request);
+  const session = await getActiveSessionFromRequest(request);
   if (!session) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
@@ -135,7 +135,7 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ threadId: string }> }
 ) {
-  const session = await getSessionFromRequest(request);
+  const session = await getActiveSessionFromRequest(request);
   if (!session) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }

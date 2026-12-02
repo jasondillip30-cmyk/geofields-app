@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { formatCurrency } from "@/lib/utils";
+import { localDateInputValue } from "@/lib/local-date";
 
 interface ProjectInvoiceCollectionsPanelProps {
   projectId: string;
@@ -43,7 +44,7 @@ export function ProjectInvoiceCollectionsPanel({
 }: ProjectInvoiceCollectionsPanelProps) {
   const router = useRouter();
   const [invoiceNumber, setInvoiceNumber] = useState("");
-  const [invoiceIssueDate, setInvoiceIssueDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [invoiceIssueDate, setInvoiceIssueDate] = useState(() => localDateInputValue());
   const [invoiceDueDate, setInvoiceDueDate] = useState("");
   const [invoiceAmount, setInvoiceAmount] = useState("");
   const [invoiceNotes, setInvoiceNotes] = useState("");
@@ -53,7 +54,7 @@ export function ProjectInvoiceCollectionsPanel({
   const [editDueDate, setEditDueDate] = useState("");
   const [editNotes, setEditNotes] = useState("");
   const [savingInvoiceEdit, setSavingInvoiceEdit] = useState(false);
-  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [paymentDate, setPaymentDate] = useState(() => localDateInputValue());
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentReference, setPaymentReference] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("");

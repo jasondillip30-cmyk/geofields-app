@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import {
   getCreatableRequisitionTypesForRole,
+  getRoleForcedRequisitionType,
   isRequisitionTypeCreatableForRole
 } from "../src/lib/auth/requisition-access";
 import { canAccess } from "../src/lib/auth/permissions";
@@ -35,14 +36,28 @@ assert.equal(
 
 const workshopRoles = ["ADMIN", "MANAGER", "OFFICE", "MECHANIC"] as const;
 for (const role of workshopRoles) {
+  // GF-7: Office, Manager and Admin may also raise a non-stock PROJECT_SERVICE request; Mechanic may not.
   assert.deepEqual(
     getCreatableRequisitionTypesForRole(role),
-    ["INVENTORY_STOCK_UP"],
-    `${role} should create workshop stock-up requisitions only.`
+    role === "MECHANIC" ? ["INVENTORY_STOCK_UP"] : ["INVENTORY_STOCK_UP", "PROJECT_SERVICE"],
+    `${role} should create workshop stock-up requisitions${role === "MECHANIC" ? " only" : " and project services"}.`
   );
   assert.equal(isRequisitionTypeCreatableForRole(role, "LIVE_PROJECT_PURCHASE"), false);
   assert.equal(isRequisitionTypeCreatableForRole(role, "MAINTENANCE_PURCHASE"), false);
+  assert.equal(isRequisitionTypeCreatableForRole(role, "PROJECT_SERVICE"), role !== "MECHANIC");
+  // The workshop request card keeps its single forced type for every one of these roles.
+  assert.equal(getRoleForcedRequisitionType(role), "INVENTORY_STOCK_UP");
 }
+assert.equal(isRequisitionTypeCreatableForRole("FIELD", "PROJECT_SERVICE"), false);
+assert.equal(isRequisitionTypeCreatableForRole("STAFF", "PROJECT_SERVICE"), false);
+const serviceRequest = { type: "PROJECT_SERVICE", submittedBy: { userId: "requester" } };
+assert.equal(canReviewRequisition("MANAGER", "reviewer", serviceRequest), true);
+assert.equal(canReviewRequisition("ADMIN", "reviewer", serviceRequest), true);
+assert.equal(canReviewRequisition("MANAGER", "requester", serviceRequest), false);
+assert.equal(canReviewRequisition("ADMIN", "requester", serviceRequest), false);
+assert.equal(canReviewRequisition("OFFICE", "reviewer", serviceRequest), false);
+assert.equal(canReviewRequisition("MECHANIC", "reviewer", serviceRequest), false);
+assert.equal(canReviewRequisition("MANAGER", null, serviceRequest), false);
 
 assert.deepEqual(getCreatableRequisitionTypesForRole("FIELD"), []);
 assert.deepEqual(getCreatableRequisitionTypesForRole("STAFF"), []);

@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { isWorkspaceLaunchEnabled } from "@/lib/feature-flags";
 import { AuthConfigurationError } from "@/lib/auth/secret";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
-import { verifySessionToken } from "@/lib/auth/session";
+import { verifyActiveSessionToken } from "@/lib/auth/active-session";
 import { buildWorkshopScopedHref } from "@/lib/auth/workspace-launch-access";
 import type { UserRole } from "@/lib/types";
 
@@ -56,7 +56,7 @@ async function resolveLaunchSessionRole() {
   }
 
   try {
-    const session = await verifySessionToken(token);
+    const session = await verifyActiveSessionToken(token);
     if (!session) {
       return null;
     }

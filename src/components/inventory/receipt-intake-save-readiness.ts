@@ -304,7 +304,7 @@ export function evaluateSaveReadiness(review: ReviewState, canManage = false): S
       reasons.push("Enter the actual TZS prices for the stock lines.");
     }
   }
-  if (!review.receiptNumber.trim()) {
+  if (review.requisitionType !== "PROJECT_SERVICE" && !review.receiptNumber.trim()) {
     reasons.push("Add a receipt number before saving.");
   }
   if (!review.supplierId && !review.supplierName.trim()) {
@@ -327,7 +327,7 @@ export function evaluateSaveReadiness(review: ReviewState, canManage = false): S
       reasons.push("Stock Purchase should not be linked to a project.");
     }
   }
-  if (review.receiptClassification === "EXPENSE_ONLY" && !review.expenseOnlyCategory) {
+  if (review.receiptClassification === "EXPENSE_ONLY" && review.requisitionType !== "PROJECT_SERVICE" && !review.expenseOnlyCategory) {
     reasons.push("Select an expense category for expense-only receipts.");
   }
   if (workflowChoice === "INTERNAL_TRANSFER") {
@@ -407,7 +407,7 @@ export function deriveManualFieldHints(review: ReviewState) {
       hints.push("Select rig");
     }
   }
-  if (review.receiptClassification === "EXPENSE_ONLY" && !review.expenseOnlyCategory) {
+  if (review.receiptClassification === "EXPENSE_ONLY" && review.requisitionType !== "PROJECT_SERVICE" && !review.expenseOnlyCategory) {
     hints.push("Select expense category");
   }
   if (workflowChoice === "INTERNAL_TRANSFER") {
@@ -428,7 +428,7 @@ export function deriveCriticalManualFieldHints(review: ReviewState) {
   if (!review.supplierName.trim() && !review.supplierId.trim()) {
     hints.push("Supplier");
   }
-  if (!review.receiptNumber.trim()) {
+  if (review.requisitionType !== "PROJECT_SERVICE" && !review.receiptNumber.trim()) {
     hints.push("Receipt number");
   }
   if (Number(review.total || 0) <= 0) {

@@ -178,6 +178,25 @@ export async function POST(request: NextRequest) {
     }
     return postStockCorrection({ itemId: input.itemId, quantity: input.quantity }, input.notes, auth.session);
   }
+  // C1 (Bore P1-2): raw stock IN/OUT bypasses the controlled workflows. Stock leaves through an
+  // Office-approved usage request and arrives through receipt follow-up on an approved requisition.
+  if (input.movementType === "IN" || input.movementType === "OUT") {
+    return NextResponse.json(
+      {
+        message: input.movementType === "OUT"
+          ? "Stock is issued only through an Office-approved usage request."
+          : "Stock is received only through receipt follow-up on an approved requisition."
+      },
+      // 400, not 403: no role may post a raw IN/OUT here (Bore C1/C3), so this is an unsupported request.
+      { status: 400 }
+    );
+  }
+  if (input.createExpense || input.expenseId || input.allowNegativeStock || input.projectId) {
+    return NextResponse.json(
+      { message: "Stock transfers move stock between locations. They cannot post expenses, charge a project, or allow negative stock." },
+      { status: 400 }
+    );
+  }
 
   const [item, project, rig, drillReport, maintenanceRequest, breakdownReport, expense, supplier, locationFrom, locationTo] =
     await Promise.all([

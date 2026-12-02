@@ -1,12 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { AuthConfigurationError } from "@/lib/auth/secret";
-import { getSessionFromRequest } from "@/lib/auth/session";
+import { getActiveSessionFromRequest } from "@/lib/auth/active-session";
 
 export async function GET(request: NextRequest) {
   let session = null;
   try {
-    session = await getSessionFromRequest(request);
+    session = await getActiveSessionFromRequest(request);
   } catch (error) {
     if (error instanceof AuthConfigurationError) {
       return NextResponse.json(

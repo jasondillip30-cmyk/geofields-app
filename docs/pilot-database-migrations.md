@@ -1,10 +1,10 @@
 # Pilot database migration runbook
 
-The hosted pilot database and its migration history have not been verified
-against the Operating Costs release. Use an isolated PostgreSQL copy of the
-intended target, including its `_prisma_migrations` table if present. Keep the
-original backup intact. Set `DATABASE_URL` explicitly to the copy before
-running any Prisma command in this runbook.
+For a rehearsal, use an isolated PostgreSQL copy of the intended target,
+including its `_prisma_migrations` table if present. Keep the original backup
+intact. Set `DATABASE_URL` explicitly to the copy before running any Prisma
+command in this runbook. The hosted Operating Costs rehearsal is recorded below;
+repeat preflight checks before any production change.
 
 ## Inspect the copy
 
@@ -12,7 +12,7 @@ Run these read-only checks and save their results alongside the rehearsal notes:
 
 ```sh
 npx prisma migrate status --schema prisma/schema.prisma
-npx prisma migrate diff --exit-code --from-url "$DATABASE_URL" \
+npx prisma migrate diff --exit-code --from-schema-datasource prisma/schema.prisma \
   --to-schema-datamodel prisma/schema.prisma
 ```
 
@@ -66,7 +66,39 @@ existing project, approved drilling report, approved expense, inventory item,
 and pending usage request were identical before and after. The three new
 operating-cost tables started empty.
 
-This is evidence for the recovery baseline only, not for the hosted target.
+### Hosted rehearsal, 2026-11-12
+
+Vercel project `geofields-app` Production is linked to Neon project
+`neon-alizarin-village`, branch `main`, database `neondb`, schema `public`.
+An auto-expiring data-and-schema child of `main`,
+`geofields-operating-costs-rehearsal`, was upgraded with candidate `dfb8d6e`.
+No SQL was run against the production branch.
+
+The copy started with 34 public tables and no `_prisma_migrations` table.
+Do not run a blanket `migrate deploy` from this starting state. The verified
+sequence on the copy was:
+
+1. Inspect the schema diff. Apply only the four missing operational updates,
+   in one transaction, using the checked-in SQL:
+   `20261110120000_inventory_shortage_replenishment`,
+   `20261111120000_project_operational_closeout`,
+   `20261112120000_drilling_approval_consumables`, and
+   `20261112130000_inventory_movement_reversals`.
+2. Require an empty schema diff against `7dcb2c6` and compare the existing
+   record fingerprints. Only then mark its eight migrations as applied in
+   directory order. This records the schema effects already present; it
+   does not rerun historical SQL.
+3. Run `migrate deploy` with the candidate. Only
+   `20261112140000_project_operating_costs` should run. Require current
+   migration status, no schema diff, unchanged record fingerprints across
+   the original 34 tables, and no pending migrations on a second deploy.
+
+The upgraded copy passed a local production-build smoke with synthetic
+Admin and Office accounts. Office was denied private operating-cost data;
+a confirmed $75 cost matched across Spending, Profit and Reports; reversal
+returned Expenses to zero and neither action moved inventory. The child
+branch expires automatically. No credentials belong in this runbook.
+
 Before scheduling a release:
 
 1. Confirm the exact Vercel project and environment, database branch and schema,

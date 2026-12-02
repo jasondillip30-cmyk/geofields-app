@@ -298,7 +298,7 @@ export function ReceiptIntakeFinalizePosting({
                   ]}
                 />
               )}
-              {review.receiptClassification === "EXPENSE_ONLY" && (
+              {review.receiptClassification === "EXPENSE_ONLY" && review.requisitionType !== "PROJECT_SERVICE" && (
                 <SelectField
                   label="Expense Category"
                   value={review.expenseOnlyCategory}

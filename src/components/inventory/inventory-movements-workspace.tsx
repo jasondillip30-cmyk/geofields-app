@@ -1,6 +1,7 @@
 import { Eye } from "lucide-react";
 
 import { Card } from "@/components/ui/card";
+import { ReceiptFileLink } from "@/components/ui/receipt-file-link";
 import { DataTable } from "@/components/ui/table";
 import { FilterSelect } from "@/components/inventory/inventory-page-shared";
 import {
@@ -252,15 +253,13 @@ export function InventoryMovementsWorkspace({
                       <p className="text-[10px] text-slate-600">{financialSubLine}</p>
                     </div>,
                     movement.receiptUrl ? (
-                      <a
+                      <ReceiptFileLink
                         key={`${movement.id}-receipt`}
                         href={movement.receiptUrl}
-                        target="_blank"
-                        rel="noreferrer"
                         className="text-brand-700 underline"
                       >
                         Open
-                      </a>
+                      </ReceiptFileLink>
                     ) : movement.traReceiptNumber || movement.supplierInvoiceNumber ? (
                       "Attached"
                     ) : (
@@ -311,15 +310,13 @@ export function InventoryMovementsWorkspace({
                     <p className="text-[10px] text-slate-600">{financialSubLine}</p>
                   </div>,
                   movement.receiptUrl ? (
-                    <a
+                    <ReceiptFileLink
                       key={`${movement.id}-receipt`}
                       href={movement.receiptUrl}
-                      target="_blank"
-                      rel="noreferrer"
                       className="text-brand-700 underline"
                     >
                       Open
-                    </a>
+                    </ReceiptFileLink>
                   ) : movement.traReceiptNumber || movement.supplierInvoiceNumber ? (
                     "Attached"
                   ) : (

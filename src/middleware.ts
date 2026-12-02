@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { getAllowedHomeHref } from "@/lib/auth/landing";
 import { canAccess } from "@/lib/auth/permissions";
 import { getPermissionForPath } from "@/lib/auth/route-permissions";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
@@ -103,7 +104,10 @@ export async function middleware(request: NextRequest) {
 
   const requiredPermission = getPermissionForPath(pathname);
   if (requiredPermission && !canAccess(session.role, requiredPermission)) {
-    return NextResponse.redirect(new URL("/unauthorized", request.url));
+    const destination = pathname === "/"
+      ? getAllowedHomeHref(session.role, "/unauthorized")
+      : "/unauthorized";
+    return NextResponse.redirect(new URL(destination, request.url));
   }
 
   return NextResponse.next();

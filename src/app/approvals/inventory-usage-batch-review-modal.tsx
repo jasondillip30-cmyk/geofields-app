@@ -17,6 +17,8 @@ export function InventoryUsageBatchReviewModal({
   onClose,
   batch,
   canManageInventoryApprovals,
+  canApproveBatch = canManageInventoryApprovals,
+  canRejectBatch = canManageInventoryApprovals,
   submitting,
   onSubmit
 }: {
@@ -24,6 +26,8 @@ export function InventoryUsageBatchReviewModal({
   onClose: () => void;
   batch: InventoryUsageBatchApprovalRow | null;
   canManageInventoryApprovals: boolean;
+  canApproveBatch?: boolean;
+  canRejectBatch?: boolean;
   submitting: boolean;
   onSubmit: (
     decisions: Array<{
@@ -133,8 +137,16 @@ export function InventoryUsageBatchReviewModal({
     if (!batch) {
       return;
     }
-    if (!canManageInventoryApprovals) {
+    if (!canApproveBatch && !canRejectBatch) {
       setDecisionError("You do not have permission to decide inventory usage batches.");
+      return;
+    }
+    if (!canApproveBatch && Object.values(lineDecisions).some((entry) => entry.action === "approve")) {
+      setDecisionError("A different person must approve this request.");
+      return;
+    }
+    if (!canRejectBatch && Object.values(lineDecisions).some((entry) => entry.action === "reject")) {
+      setDecisionError("You do not have permission to reject this batch.");
       return;
     }
     if (decisionSummary.remaining > 0) {
@@ -225,7 +237,7 @@ export function InventoryUsageBatchReviewModal({
                   type="button"
                   className="gf-btn-secondary px-3 py-1 text-xs"
                   onClick={() => applyAllDecisions("approve")}
-                  disabled={!canManageInventoryApprovals || submitting}
+                  disabled={!canApproveBatch || submitting}
                 >
                   Approve all
                 </button>
@@ -233,7 +245,7 @@ export function InventoryUsageBatchReviewModal({
                   type="button"
                   className="gf-btn-secondary px-3 py-1 text-xs"
                   onClick={() => applyAllDecisions("reject")}
-                  disabled={!canManageInventoryApprovals || submitting}
+                  disabled={!canRejectBatch || submitting}
                 >
                   Reject all
                 </button>
@@ -278,8 +290,8 @@ export function InventoryUsageBatchReviewModal({
                             className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-sm"
                           >
                             <option value="">Select</option>
-                            <option value="approve">Approve</option>
-                            <option value="reject">Reject</option>
+                            {canApproveBatch ? <option value="approve">Approve</option> : null}
+                            {canRejectBatch ? <option value="reject">Reject</option> : null}
                           </select>
                         </label>
                         <label className="text-xs text-ink-700">
@@ -327,7 +339,7 @@ export function InventoryUsageBatchReviewModal({
               type="button"
               onClick={() => void submitDecisions()}
               className="gf-btn-primary px-3 py-1.5 text-xs"
-              disabled={submitting || !batch || !canManageInventoryApprovals}
+              disabled={submitting || !batch || !(canApproveBatch || canRejectBatch)}
             >
               {submitting ? "Submitting..." : "Submit decisions"}
             </button>

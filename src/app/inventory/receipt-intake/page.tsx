@@ -285,6 +285,8 @@ function InventoryReceiptIntakePageContent() {
       setApprovedRequisitions(
         ((requisitionsPayload.data || []) as ApprovedRequisitionRow[])
           .filter((entry) => entry.status === REQUISITION_RECEIPT_ELIGIBLE_STATUS)
+          // Services are invoiced on the Services page; they carry no stock lines.
+          .filter((entry) => (entry.type as string) !== "PROJECT_SERVICE")
           .map((entry) => ({
             id: entry.id,
             requisitionCode: entry.requisitionCode,

@@ -13,6 +13,7 @@ import {
   type AlertsCenterSummaryResponse
 } from "@/lib/alerts-center";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { withPayVisibility } from "@/lib/pay-visibility-server";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { deriveBudgetRowState } from "@/lib/budget-vs-actual";
 import { withFinancialExpenseApproval } from "@/lib/financial-approval-policy";
@@ -26,7 +27,7 @@ const UNASSIGNED_PROJECT_ID = "__unassigned_project__";
 const UNASSIGNED_PROJECT_NAME = "Unassigned Project";
 const ALERT_MODULE = "alerts_center";
 
-export async function GET(request: NextRequest) {
+async function getHandler(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:view");
   if (!auth.ok) {
     return auth.response;
@@ -956,3 +957,6 @@ function updateAlertStateMetadata(
   };
   return JSON.stringify(next);
 }
+
+// Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
+export const GET = withPayVisibility(getHandler);
