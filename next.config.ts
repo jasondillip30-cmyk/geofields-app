@@ -1,5 +1,9 @@
 import type { NextConfig } from "next";
 
+import { assertPreviewNotOnProdDatabase } from "./src/lib/prod-db-guard";
+
+assertPreviewNotOnProdDatabase();
+
 const nextTsconfigPath = process.env.NEXT_TSCONFIG_PATH?.trim() || "tsconfig.next.json";
 
 const nextConfig: NextConfig = {
