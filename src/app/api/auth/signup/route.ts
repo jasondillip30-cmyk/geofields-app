@@ -7,7 +7,7 @@ import { requestClientIp } from "@/lib/auth/sign-in";
 import { SIGNUP_ACCOUNT_EXISTS_MESSAGE, SIGNUP_ACCOUNT_UNVERIFIED_MESSAGE, SIGNUP_INVITE_READY_MESSAGE, SIGNUP_TOKEN_EMAIL_MESSAGE, SIGNUP_TOKEN_INVALID_MESSAGE, SIGNUP_TOKEN_REQUIRED_MESSAGE } from "@/lib/auth/signup-messages";
 import { CHECK_EMAIL_MESSAGE, newSignupTicket, setSignupTicketCookie } from "@/lib/auth/signup-ticket";
 import { enterRequestCompanyContext, withCompanyRequest } from "@/lib/db/company-context";
-import { loginClientIp, reserveSendAttempt, sendThrottleKeys } from "@/lib/db/login-throttle";
+import { LOGIN_THROTTLED_MESSAGE, loginClientIp, reserveSendAttempt, sendThrottleKeys } from "@/lib/db/login-throttle";
 
 // Spec 3.1 signup (+ Wave 1 R2: needs a live invite or join token in the body): first name, surname, email, password. Input problems are a 400 (they say nothing about who has an
 // account). Every valid request gets the same 202 "Check your email" after the same work, whether the address is
@@ -34,6 +34,11 @@ async function handlePOST(request: Request) {
   // Wave 1 (section 9): a live invite bound to this address proves the address (the Admin copied the link to the right person), so the
   // account is created verified and no verification mail is sent. Join links never take this branch (they cannot prove an address).
   if (body?.kind === "invite") {
+    // Invite-branch throttle (s:, DROPPABLE-THROTTLE; Sentinel S2): the same per-address and per-IP send caps as the join branch below.
+    // Over the cap nothing is created and the answer is a plain 429 (this branch already answers differently per outcome).
+    if (!(await reserveSendAttempt(sendThrottleKeys({ email, ip: loginClientIp(request) })))) {
+      return NextResponse.json({ message: LOGIN_THROTTLED_MESSAGE, code: "THROTTLED" }, { status: 429 });
+    }
     const outcome = await registerInviteAccount({ email, firstName, surname, password, ip: requestClientIp(request) });
     if (outcome === "exists_unverified") return NextResponse.json({ message: SIGNUP_ACCOUNT_UNVERIFIED_MESSAGE, code: "ACCOUNT_EXISTS_UNVERIFIED" }, { status: 409 });
     if (outcome === "exists") return NextResponse.json({ message: SIGNUP_ACCOUNT_EXISTS_MESSAGE, code: "ACCOUNT_EXISTS", next: "/login?next=/invite" }, { status: 409 });
