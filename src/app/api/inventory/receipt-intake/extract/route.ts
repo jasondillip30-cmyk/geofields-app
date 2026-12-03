@@ -5,7 +5,7 @@ import type { InventoryCategory } from "@prisma/client";
 import { requireAnyApiPermission } from "@/lib/auth/api-guard";
 import { receiptTraceLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
-import { savePrivateReceipt, usesPrivateBlobReceipts } from "@/lib/private-receipt-storage";
+import { ReceiptUploadRejected, readCheckedReceiptUpload, savePrivateReceipt, usesPrivateBlobReceipts } from "@/lib/private-receipt-storage";
 import {
   isReceiptExtractorDecodeOnlyPayload,
   isReceiptExtractorFailurePayload,
@@ -19,7 +19,6 @@ import { resolveReceiptExtractorMode } from "@/lib/receipt-extractor/mode";
 import {
   apiError,
   buildSafeFailureResponse,
-  detectUploadKind,
   hydrateSupplierInExtraction,
   isDebugRequested,
   isExtractionResult,
@@ -346,6 +345,16 @@ async function handlePOST(request: NextRequest) {
     if (!(receiptFileEntry instanceof File)) {
       return apiError(400, "Receipt file is required.");
     }
+    // Sentinel should-fix: checked before anything reads it (the remote extractor too), like every receipt upload:
+    // 10 MB at most, the first bytes decide the type (no extension fallback).
+    if (receiptFileEntry.size <= 0) return apiError(400, "Receipt file is empty.");
+    let checkedUploadType: string;
+    try {
+      checkedUploadType = (await readCheckedReceiptUpload(receiptFileEntry)).mimeType;
+    } catch (error) {
+      if (error instanceof ReceiptUploadRejected) return apiError(error.status, error.message);
+      throw error;
+    }
     // The remote extractor currently returns its own file URLs. Hosted receipt evidence must stay private.
     const extractorMode = usesPrivateBlobReceipts() ? "local" : resolveReceiptExtractorMode();
     const extractorSource = resolveExtractorSource(formData);
@@ -540,7 +549,7 @@ async function handlePOST(request: NextRequest) {
                 receiptMimeType: remoteReceiptInfo.mimeType,
                 receiptSize: remoteReceiptInfo.size,
                 suppliers,
-                isPdfUpload: detectUploadKind(receiptFileEntry) === "pdf"
+                isPdfUpload: checkedUploadType === "application/pdf"
               });
             }
           }

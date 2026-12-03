@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import sharp from "sharp";
 
@@ -128,6 +129,41 @@ async function main() {
     assert.equal(result.stage, "unsupported_upload");
   });
 
+  // Sentinel should-fix: the extract route uses the shared receipt check (readCheckedReceiptUpload): 10 MB at most and
+  // the first bytes decide the type; a receipt-looking name or declared type is not enough any more.
+  await run("rejects a file whose bytes are not a receipt type, whatever its name or declared type", async () => {
+    for (const [name, type] of [["receipt.jpg", ""], ["receipt.pdf", "application/octet-stream"], ["scan.png", "image/png"], ["IMG_1.HEIC", "image/heic"]] as const) {
+      const result = await resolveReceiptUploadIngestion(new File([Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>")], name, { type }));
+      assert.equal(result.ok, false, name);
+      if (result.ok) return;
+      assert.equal(result.status, 415, name);
+      assert.equal(result.stage, "unsupported_upload");
+    }
+    const html = await resolveReceiptUploadIngestion(new File([Buffer.from("%PDF-1.7 looks like a pdf")], "x.pdf", { type: "text/html" }));
+    assert.equal(html.ok, false, "declared type outside the allowed list");
+  });
+
+  await run("rejects uploads over 10 MB with 413", async () => {
+    const big = Buffer.alloc(10 * 1024 * 1024 + 1, 0);
+    big.write("%PDF-1.7", 0, "ascii");
+    const result = await resolveReceiptUploadIngestion(new File([toBlobPart(big)], "big.pdf", { type: "application/pdf" }));
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.status, 413);
+    assert.equal(result.stage, "upload_too_large");
+  });
+
+  await run("the route checks the upload before anything reads it, and the extension fallback is gone", async () => {
+    const route = readFileSync("src/app/api/inventory/receipt-intake/extract/route.ts", "utf8");
+    const helpers = readFileSync("src/app/api/inventory/receipt-intake/extract/extract-route-helpers.ts", "utf8");
+    const gate = route.indexOf("await readCheckedReceiptUpload(receiptFileEntry)");
+    assert.ok(gate > 0, "route gate");
+    assert.ok(gate < route.indexOf("await callReceiptExtractorService("), "gate before the remote extractor");
+    assert.ok(gate < route.indexOf("resolveReceiptUploadIngestion(receiptFileEntry)"), "gate before local ingestion");
+    assert.match(helpers, /await readCheckedReceiptUpload\(receipt\)/);
+    assert.doesNotMatch(helpers + route, /detectMimeTypeFromExtension|supportedFileExtensions|detectUploadKind/);
+  });
+
   await run("returns clear HEIC failure when conversion cannot proceed", async () => {
     const file = new File([toBlobPart(buildFakeHeicBuffer())], "IMG_0001.HEIC", { type: "image/heic" });
     const result = await resolveReceiptUploadIngestion(file);
@@ -188,8 +224,8 @@ async function main() {
   await run("allows practical PNG normalization for oversized artifacts", async () => {
     const oversizedPng = await sharp({
       create: {
-        width: 2200,
-        height: 2200,
+        width: 1800,
+        height: 1800,
         channels: 3,
         background: { r: 127, g: 127, b: 127 }
       }

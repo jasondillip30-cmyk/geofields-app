@@ -3,6 +3,7 @@ import sharp from "sharp";
 
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
+import { ReceiptUploadRejected, readCheckedReceiptUpload } from "@/lib/private-receipt-storage";
 import { buildFallbackExtraction } from "@/app/api/inventory/receipt-intake/extract/extract-fallback";
 
 const MAX_IMAGE_LONG_EDGE_PX = 3200;
@@ -17,31 +18,6 @@ const acceptedMimeTypes = new Set([
   "image/webp",
   "image/heic",
   "image/heif"
-]);
-
-const heicFileBrands = new Set([
-  "heic",
-  "heix",
-  "hevc",
-  "hevx",
-  "heim",
-  "heis"
-]);
-
-const heifFileBrands = new Set([
-  "mif1",
-  "msf1",
-  "heif"
-]);
-
-const supportedFileExtensions = new Map<string, string>([
-  [".pdf", "application/pdf"],
-  [".jpg", "image/jpeg"],
-  [".jpeg", "image/jpeg"],
-  [".png", "image/png"],
-  [".webp", "image/webp"],
-  [".heic", "image/heic"],
-  [".heif", "image/heif"]
 ]);
 
 export type UploadNormalizationPath =
@@ -97,7 +73,7 @@ export interface ReceiptUploadAuditMetadata {
 
 interface ReceiptUploadIngestionFailure {
   ok: false;
-  status: 400 | 415;
+  status: 400 | 413 | 415;
   stage: string;
   message: string;
 }
@@ -132,23 +108,9 @@ export interface ReceiptUploadIngestionSuccess {
 
 export type ReceiptUploadIngestionResult = ReceiptUploadIngestionSuccess | ReceiptUploadIngestionFailure;
 
-export function detectUploadKind(file: File): "pdf" | "image" | "unknown" {
-  const lowerMime = normalizeDeclaredMimeType(file.type);
-  const lowerName = (file.name || "").toLowerCase();
-  if (lowerMime.includes("pdf") || lowerName.endsWith(".pdf")) {
-    return "pdf";
-  }
-  if (lowerMime.startsWith("image/")) {
-    return "image";
-  }
-  return "unknown";
-}
-
 export async function resolveReceiptUploadIngestion(receipt: File): Promise<ReceiptUploadIngestionResult> {
   const declaredMimeType = normalizeDeclaredMimeType(receipt.type);
-  const originalFileBuffer = Buffer.from(await receipt.arrayBuffer());
-
-  if (originalFileBuffer.length <= 0) {
+  if (receipt.size <= 0) {
     return {
       ok: false,
       status: 400,
@@ -157,17 +119,22 @@ export async function resolveReceiptUploadIngestion(receipt: File): Promise<Rece
     };
   }
 
-  const effectiveMimeType = detectEffectiveMimeType({
-    fileBuffer: originalFileBuffer,
-    declaredMimeType,
-    fileName: receipt.name
-  });
-  if (!effectiveMimeType) {
+  // Sentinel should-fix: the same check as every other receipt upload (private-receipt-storage.ts): 10 MB at most,
+  // the declared type must be an allowed one (or blank / octet-stream), and the file's first bytes decide the type.
+  // No fallback to the declared type or the file name's extension.
+  let originalFileBuffer: Buffer;
+  let effectiveMimeType: string;
+  try {
+    const checked = await readCheckedReceiptUpload(receipt);
+    originalFileBuffer = checked.buffer;
+    effectiveMimeType = checked.mimeType;
+  } catch (error) {
+    if (!(error instanceof ReceiptUploadRejected)) throw error;
     return {
       ok: false,
-      status: 415,
-      stage: "unsupported_upload",
-      message: "Unsupported file type. Please upload a PDF or image receipt."
+      status: error.status,
+      stage: error.status === 413 ? "upload_too_large" : "unsupported_upload",
+      message: error.message
     };
   }
 
@@ -446,94 +413,6 @@ function normalizeDeclaredMimeType(value: string | null | undefined) {
     return "image/jpeg";
   }
   return normalized;
-}
-
-function detectEffectiveMimeType({
-  fileBuffer,
-  declaredMimeType,
-  fileName
-}: {
-  fileBuffer: Buffer;
-  declaredMimeType: string;
-  fileName: string;
-}) {
-  const fromBuffer = detectMimeTypeFromBufferSignature(fileBuffer);
-  if (fromBuffer) {
-    return fromBuffer;
-  }
-
-  if (declaredMimeType && acceptedMimeTypes.has(declaredMimeType)) {
-    return declaredMimeType;
-  }
-
-  const fromExtension = detectMimeTypeFromExtension(fileName);
-  if (fromExtension) {
-    return fromExtension;
-  }
-
-  return "";
-}
-
-function detectMimeTypeFromExtension(fileName: string) {
-  const lowerName = (fileName || "").toLowerCase().trim();
-  if (!lowerName) {
-    return "";
-  }
-  const lastDot = lowerName.lastIndexOf(".");
-  if (lastDot < 0) {
-    return "";
-  }
-  const extension = lowerName.slice(lastDot);
-  return supportedFileExtensions.get(extension) || "";
-}
-
-function detectMimeTypeFromBufferSignature(fileBuffer: Buffer) {
-  if (fileBuffer.length >= 5 && fileBuffer.subarray(0, 5).toString("utf8") === "%PDF-") {
-    return "application/pdf";
-  }
-
-  if (
-    fileBuffer.length >= 3 &&
-    fileBuffer[0] === 0xff &&
-    fileBuffer[1] === 0xd8 &&
-    fileBuffer[2] === 0xff
-  ) {
-    return "image/jpeg";
-  }
-
-  if (
-    fileBuffer.length >= 8 &&
-    fileBuffer[0] === 0x89 &&
-    fileBuffer[1] === 0x50 &&
-    fileBuffer[2] === 0x4e &&
-    fileBuffer[3] === 0x47 &&
-    fileBuffer[4] === 0x0d &&
-    fileBuffer[5] === 0x0a &&
-    fileBuffer[6] === 0x1a &&
-    fileBuffer[7] === 0x0a
-  ) {
-    return "image/png";
-  }
-
-  if (
-    fileBuffer.length >= 12 &&
-    fileBuffer.subarray(0, 4).toString("ascii") === "RIFF" &&
-    fileBuffer.subarray(8, 12).toString("ascii") === "WEBP"
-  ) {
-    return "image/webp";
-  }
-
-  if (fileBuffer.length >= 12 && fileBuffer.subarray(4, 8).toString("ascii") === "ftyp") {
-    const majorBrand = fileBuffer.subarray(8, 12).toString("ascii").toLowerCase();
-    if (heicFileBrands.has(majorBrand)) {
-      return "image/heic";
-    }
-    if (heifFileBrands.has(majorBrand)) {
-      return "image/heif";
-    }
-  }
-
-  return "";
 }
 
 function classifyUploadKindFromMimeType(mimeType: string): "pdf" | "image" | "unknown" {
