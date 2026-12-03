@@ -38,8 +38,8 @@ const nextTsconfigPath = process.env.NEXT_TSCONFIG_PATH?.trim() || "tsconfig.nex
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  // Scout block-5 F10: Next buffers request bodies only up to this size when a middleware exists (default 10 MB, which
-  // would cut a legal 10 MB receipt plus its multipart envelope). The receipt routes enforce 10 MB themselves
+  // Scout block-5 F10: Next buffers request bodies only up to this size when a middleware exists (default 10 MB). Block 7: 5 MB, just above a
+  // legal receipt request (4 MB file + envelope), so the receipt routes always see an overflow. They enforce 4 MB themselves
   // (src/lib/receipt-upload-request.ts) and answer 413.
   experimental: { middlewareClientMaxBodySize: RECEIPT_BODY_CAP_BYTES },
   distDir: process.env.NEXT_DIST_DIR || ".next",
