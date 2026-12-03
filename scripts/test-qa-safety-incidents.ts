@@ -24,8 +24,11 @@ async function main() {
     assert.equal(await prisma.user.count({ where: { NOT: { email: { endsWith: "@example.invalid" } } } }), 0);
     const user = (role: "ADMIN" | "FIELD" | "MECHANIC" | "OFFICE" | "MANAGER") => prisma.user.findFirstOrThrow({ where: { role, isActive: true } });
     const [admin, reporter, owner, coordinator, manager] = await Promise.all([user("ADMIN"), user("FIELD"), user("MECHANIC"), user("OFFICE"), user("MANAGER")]);
-    const token = (row: Pick<typeof admin, "id" | "fullName" | "email" | "role">) =>
-      signSessionToken({ userId: row.id, name: row.fullName, email: row.email, role: row.role });
+    // Sign in as the stored user (API payloads do not carry companyId / sessionVersion).
+    const token = async ({ id }: { id: string }) => {
+      const row = await prisma.user.findUniqueOrThrow({ where: { id } });
+      return signSessionToken({ userId: row.id, name: row.fullName, email: row.email, role: row.role, companyId: row.companyId, sv: row.sessionVersion });
+    };
     const [adminToken, reporterToken, ownerToken, officeToken, managerToken] = await Promise.all(
       [admin, reporter, owner, coordinator, manager].map(token)
     );
@@ -54,12 +57,12 @@ async function main() {
     await expect(employees.POST(employeeRequest(adminToken, "POST", { ...testEmployee("MANAGER"), isActive: false, isSafetyReviewer: true })), 400, false);
     const reviewer = (await expect(employees.POST(employeeRequest(adminToken, "POST", reviewerInput)), 201, false)).data;
     assert.equal(reviewer.isSafetyReviewer, false);
-    const reviewerToken = await token(reviewer);
+    let reviewerToken = await token(reviewer);
     const updateEmployee = (actor: string, id: string, fields: object) =>
       employeeEdit.PUT(employeeRequest(actor, "PUT", fields), { params: Promise.resolve({ employeeId: id }) });
     const appointedInput = testEmployee("MANAGER");
     const appointed = (await expect(employees.POST(employeeRequest(managerToken, "POST", { ...appointedInput, isSafetyReviewer: true })), 201, false)).data;
-    const appointedToken = await token(appointed);
+    let appointedToken = await token(appointed);
     assert.equal(appointed.isSafetyReviewer, true);
 
     await expect(list.GET(request(null)), 401);
@@ -95,6 +98,8 @@ async function main() {
     assert.equal((await expect(detail.GET(request(appointedToken), ctx), 200)).incident.description, payload.description);
     const demoted = await expect(updateEmployee(adminToken, appointed.id, { ...appointedInput, role: "FIELD" }), 200, false);
     assert.equal(demoted.data.isSafetyReviewer, false);
+    await expect(detail.GET(request(appointedToken), ctx), 401); // the role change ended the old session
+    appointedToken = await token(appointed); // signs in again as Field
     await expect(detail.GET(request(appointedToken), ctx), 404);
     await expect(updateEmployee(appointedToken, reviewer.id, { ...reviewerInput, isSafetyReviewer: false }), 403, false);
     const officeList = await expect(list.GET(request(officeToken)), 200);
@@ -154,6 +159,8 @@ async function main() {
     await expect(updateEmployee(managerToken, reviewer.id, { ...reviewerProfile, isActive: true }), 403, false);
     const reactivated = await expect(updateEmployee(adminToken, reviewer.id, reviewerProfile), 200, false);
     assert.equal(reactivated.data.isSafetyReviewer, false);
+    await expect(detail.GET(request(reviewerToken), ctx), 401); // deactivation ended the old session for good
+    reviewerToken = await token(reviewer); // signs in again
     await expect(detail.GET(request(reviewerToken), ctx), 404);
     const audits = await prisma.auditLog.findMany({ where: { entityId: reviewer.id, module: "employees" }, orderBy: { createdAt: "asc" } });
     assert.deepEqual(audits.map(({ action, actorId }) => [action, actorId]), [

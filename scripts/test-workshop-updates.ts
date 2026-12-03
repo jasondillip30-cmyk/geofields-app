@@ -46,7 +46,7 @@ async function main() {
   } });
 
   async function request(actor?: typeof mechanic, query = "", body?: object) {
-    const token = actor && await signSessionToken({ userId: actor.id, role: actor.role, email: actor.email, name: actor.fullName });
+    const token = actor && await signSessionToken({ userId: actor.id, role: actor.role, email: actor.email, name: actor.fullName, companyId: actor.companyId, sv: actor.sessionVersion });
     return new NextRequest("http://localhost/api/workshop-updates" + query, {
       method: body ? "POST" : "GET",
       headers: { ...(token ? { cookie: "gf_session=" + token } : {}), "content-type": "application/json" },

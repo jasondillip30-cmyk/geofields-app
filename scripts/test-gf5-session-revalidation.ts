@@ -37,7 +37,7 @@ async function main() {
     await call(profit.GET(await request("/api/profit/summary", office)), 403, "office demoted to field");
 
     // A token for a user id that no longer exists (or never did) is unauthenticated.
-    const ghost = { id: "gf5-missing-user", fullName: "Ghost", email: "ghost@example.invalid", role: "ADMIN" as const };
+    const ghost = { id: "gf5-missing-user", fullName: "Ghost", email: "ghost@example.invalid", role: "ADMIN" as const, companyId: "cmp_geofields", sessionVersion: 1 };
     await call(session.GET(await request("/api/auth/session", ghost)), 401, "ghost session");
     await call(requisitions.GET(await request("/api/requisitions", ghost)), 401, "ghost requisitions");
     await call(requisitions.GET(await request("/api/requisitions", null)), 401, "anonymous");

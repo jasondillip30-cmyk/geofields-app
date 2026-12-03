@@ -60,7 +60,9 @@ export async function PUT(
           currentAssignment: typeof body?.currentAssignment === "string" ? body.currentAssignment.trim() : null,
           isActive,
           isSafetyReviewer,
-          ...(passwordHash ? { passwordHash } : {})
+          ...(passwordHash ? { passwordHash } : {}),
+          // Spec 3.2/3.3: role change, (de)activation and password change end that user's sessions.
+          ...(role !== target.role || isActive !== target.isActive || passwordHash ? { sessionVersion: { increment: 1 } } : {})
         },
         select: {
           id: true,

@@ -47,7 +47,7 @@ async function main() {
   const context = { params: Promise.resolve({ projectId: project.id }) };
 
   async function request(path: string, actor = manager, body?: object) {
-    const jwt = await signSessionToken({ userId: actor.id, name: actor.fullName, role: actor.role, email: actor.email });
+    const jwt = await signSessionToken({ userId: actor.id, name: actor.fullName, role: actor.role, email: actor.email, companyId: actor.companyId, sv: actor.sessionVersion });
     return new NextRequest("http://localhost" + path, {
       method: body ? "POST" : "GET",
       headers: { cookie: "gf_session=" + jwt, "content-type": "application/json" },

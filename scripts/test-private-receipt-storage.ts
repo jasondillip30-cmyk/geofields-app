@@ -48,7 +48,7 @@ async function main() {
     const params = { params: Promise.resolve({ owner: input.owner, file }) };
     const url = `http://localhost${saved.receiptUrl}`;
     async function open(userId: string, role: UserRole, requestParams = params) {
-      const token = await signSessionToken({ userId, role, email: "synthetic@geofields.test", name: "Receipt Test" });
+      const token = await signSessionToken({ userId, role, email: "synthetic@geofields.test", name: "Receipt Test", companyId: "cmp_geofields", sv: 1 });
       return GET(new NextRequest(url, { headers: { Cookie: `gf_session=${token}` } }), requestParams);
     }
 

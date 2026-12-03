@@ -30,7 +30,7 @@ async function main() {
     prisma.inventoryLocation.findFirstOrThrow({ where: { name: { startsWith: "QA-Shortage-" } } })
   ]);
   async function routeRequest(path: string, actor: typeof admin, body?: object) {
-    const token = await signSessionToken({ userId: actor.id, name: actor.fullName, email: actor.email, role: actor.role as AuthSession["role"] });
+    const token = await signSessionToken({ userId: actor.id, name: actor.fullName, email: actor.email, role: actor.role as AuthSession["role"], companyId: actor.companyId, sv: actor.sessionVersion });
     return new NextRequest("http://localhost" + path, {
       method: body ? "POST" : "GET",
       headers: { "Content-Type": "application/json", cookie: `${SESSION_COOKIE_NAME}=${token}` },

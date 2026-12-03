@@ -24,6 +24,7 @@ export async function safetyActor(request: NextRequest) {
   const active = await resolveActiveSession(await getSessionFromRequest(request));
   if (active.status === "missing") throw new SafetyInputError("Sign in to continue.", 401);
   if (active.status === "inactive") throw new SafetyInputError("This account is not active.", 403);
+  if (active.status === "company_inactive") throw new SafetyInputError("This company account is not active.", 403);
   const session = active.session;
   const user = await prisma.user.findUnique({
     where: { id: session.userId },

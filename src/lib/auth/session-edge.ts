@@ -41,7 +41,9 @@ function parsePayload(payloadSegment: string): EdgeSessionPayload | null {
       typeof payload.userId !== "string" ||
       typeof payload.email !== "string" ||
       typeof payload.name !== "string" ||
-      typeof payload.role !== "string"
+      typeof payload.role !== "string" ||
+      typeof payload.companyId !== "string" ||
+      typeof payload.sv !== "number"
     ) {
       return null;
     }
@@ -126,6 +128,8 @@ export async function verifyEdgeSessionToken(token: string): Promise<AuthSession
     userId: payload.userId,
     email: payload.email,
     name: payload.name,
-    role: payload.role
+    role: payload.role,
+    companyId: payload.companyId,
+    sv: payload.sv
   };
 }

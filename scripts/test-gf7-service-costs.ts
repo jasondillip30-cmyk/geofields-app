@@ -71,7 +71,7 @@ async function main() {
     const uploadAs = async (actor: typeof office | null, name: string, type: string, bytes: number) => {
       const form = new FormData();
       form.set("file", new File([new Uint8Array(bytes).fill(1)], name, { type }));
-      const token = actor ? await signSessionToken({ userId: actor.id, name: actor.fullName, email: actor.email, role: actor.role }) : null;
+      const token = actor ? await signSessionToken({ userId: actor.id, name: actor.fullName, email: actor.email, role: actor.role, companyId: actor.companyId, sv: actor.sessionVersion }) : null;
       return upload.POST(new NextRequest("http://localhost/api/requisitions/service-invoice-file", {
         method: "POST", body: form, headers: token ? { cookie: "gf_session=" + token } : {}
       }));

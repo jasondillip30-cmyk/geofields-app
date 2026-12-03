@@ -12,7 +12,7 @@ import { middleware } from "../src/middleware";
 const origin = "https://demo.example.invalid";
 
 async function visit(role: UserRole, path: string) {
-  const token = await signSessionToken({ userId: "test-user", name: "Test User", email: "test@example.invalid", role });
+  const token = await signSessionToken({ userId: "test-user", name: "Test User", email: "test@example.invalid", role, companyId: "cmp_geofields", sv: 1 });
   return middleware(new NextRequest(new URL(path, origin), { headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` } }));
 }
 

@@ -17,6 +17,12 @@ async function getSafeSession(request: NextRequest) {
         response: NextResponse.json({ message: "This account is not active." }, { status: 403 })
       };
     }
+    if (active.status === "company_inactive") {
+      return {
+        ok: false as const,
+        response: NextResponse.json({ message: "This company account is not active." }, { status: 403 })
+      };
+    }
     return { ok: true as const, session: active.status === "active" ? active.session : null };
   } catch (error) {
     if (error instanceof AuthConfigurationError) {

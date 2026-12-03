@@ -35,7 +35,7 @@ async function main() {
     projectId: project.id, itemCode: "METERS", label: "Drilling", unit: "meter", unitRate: 120
   } });
   async function request(actor = user, body?: object, key?: string) {
-    const token = await signSessionToken({ userId: actor.id, role: actor.role, email: actor.email, name: actor.fullName });
+    const token = await signSessionToken({ userId: actor.id, role: actor.role, email: actor.email, name: actor.fullName, companyId: actor.companyId, sv: actor.sessionVersion });
     return new NextRequest("http://localhost/api/" + (body ? "drilling-reports" : "offline-drilling"), {
       method: body ? "POST" : "GET", headers: {
         cookie: "gf_session=" + token, "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {})

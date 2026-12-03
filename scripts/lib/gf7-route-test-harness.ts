@@ -37,10 +37,13 @@ export async function openGf7TestDb() {
       }
     });
   }
-  async function token(actor: Pick<UserRow, "id" | "fullName" | "email" | "role">) {
-    return signSessionToken({ userId: actor.id, name: actor.fullName, email: actor.email, role: actor.role });
+  async function token(actor: Pick<UserRow, "id" | "fullName" | "email" | "role" | "companyId" | "sessionVersion">) {
+    // A fresh sign-in for this request: the current sessionVersion (a role/active/password edit through the
+    // employees route bumps it and ends older tokens; scripts/test-mc-session.ts covers that). Unknown ids keep theirs.
+    const current = await prisma.user.findUnique({ where: { id: actor.id }, select: { sessionVersion: true } });
+    return signSessionToken({ userId: actor.id, name: actor.fullName, email: actor.email, role: actor.role, companyId: actor.companyId, sv: current?.sessionVersion ?? actor.sessionVersion });
   }
-  async function request(path: string, actor: Pick<UserRow, "id" | "fullName" | "email" | "role"> | null, body?: unknown, method?: string) {
+  async function request(path: string, actor: Pick<UserRow, "id" | "fullName" | "email" | "role" | "companyId" | "sessionVersion"> | null, body?: unknown, method?: string) {
     return new NextRequest("http://localhost" + path, {
       method: method || (body === undefined ? "GET" : "POST"),
       headers: { ...(actor ? { cookie: "gf_session=" + (await token(actor)) } : {}), "content-type": "application/json" },

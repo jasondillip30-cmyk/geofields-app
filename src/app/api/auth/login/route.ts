@@ -54,7 +54,9 @@ export async function POST(request: Request) {
       userId: user.id,
       email: user.email,
       name: user.fullName,
-      role: user.role
+      role: user.role,
+      companyId: user.companyId,
+      sv: user.sessionVersion
     });
   } catch (error) {
     if (error instanceof AuthConfigurationError) {
