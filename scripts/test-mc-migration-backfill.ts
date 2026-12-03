@@ -12,6 +12,7 @@ const C1 = "cmp_geofields";
 const MIG_DIR = path.join(process.cwd(), "prisma/migrations");
 const A = "20261203100000_mc_company_expand";
 const B1 = "20261203100100_mc_company_backfill_not_null";
+const B2 = "20261203100200_mc_composite_tenant_fks";
 
 async function counts(db: PrismaClient, tables: string[]) {
   const out: Record<string, number> = {};
@@ -59,11 +60,12 @@ async function main() {
     const companies = await db.$queryRawUnsafe<Array<{ id: string; code: string; status: string; blobPrefix: string }>>(`SELECT id, code, status::text AS status, "blobPrefix" FROM "Company"`);
     assert.deepEqual(companies, [{ id: C1, code: "geofields", status: "ACTIVE", blobPrefix: "c/cmp_geofields/" }]);
 
-    // 5. Idempotent: running A's company insert and all of B1 again changes nothing (no row versions touched).
+    // 5. Idempotent: running B1 (company insert + backfill) twice and B2 (composite FKs) again changes nothing (no row versions touched).
     const xmins = async () => (await db.$queryRawUnsafe<Array<{ s: string }>>(`SELECT string_agg(xmin::text, ',' ORDER BY id) AS s FROM "Expense"`))[0].s;
     const x0 = await xmins();
     executeSqlFile(scratch.url, path.join(MIG_DIR, B1, "migration.sql"));
     executeSqlFile(scratch.url, path.join(MIG_DIR, B1, "migration.sql"));
+    executeSqlFile(scratch.url, path.join(MIG_DIR, B2, "migration.sql"));
     assert.equal(await xmins(), x0, "re-running the backfill rewrote no rows");
     assert.deepEqual(await counts(db, [...preTables, "Company"]), { ...after, Company: 1 });
 

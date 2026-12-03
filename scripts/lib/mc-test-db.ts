@@ -112,11 +112,13 @@ export async function listForeignKeys(db: PrismaClient): Promise<ForeignKey[]> {
 /**
  * Generic synthetic seeder: inserts `rowsPerTable` rows into every application table, parents first,
  * filling every FK column (required and optional) with a parent row so relations are populated.
- * Values are synthetic ("mc-<table>-<column>-<n>"). Columns named companyId are left to their default
+ * Values are synthetic ("<prefix>-<table>-<column>-<n>"). Columns named companyId are left to their default
  * (or NULL before the backfill) unless `companyId` is given.
  */
-export async function seedSyntheticRows(db: PrismaClient, options: { rowsPerTable?: number; companyId?: string; skipTables?: string[] } = {}) {
+export async function seedSyntheticRows(db: PrismaClient, options: { rowsPerTable?: number; companyId?: string; skipTables?: string[]; prefix?: string } = {}) {
   const rowsPerTable = options.rowsPerTable ?? 2;
+  const prefix = options.prefix ?? "mc";
+  assert.match(prefix, /^[a-z0-9]+$/);
   const skip = new Set(["Company", ...(options.skipTables ?? [])]);
   const tables = (await listAppTables(db)).filter((t) => !skip.has(t));
   const fks = (await listForeignKeys(db)).filter((fk) => fk.columns.length === 1 || !fk.columns.includes("companyId"));
@@ -164,8 +166,7 @@ export async function seedSyntheticRows(db: PrismaClient, options: { rowsPerTabl
         else if (col.udt_name === "bool") value = "false";
         else if (col.udt_name.startsWith("timestamp") || col.udt_name === "date") value = new Date(Date.UTC(2026, 0, n)).toISOString();
         else if (col.udt_name === "jsonb" || col.udt_name === "json") value = "{}";
-        else value = `mc-${table}-${name}-${n}`.slice(0, 190);
-        if (name === "id" && value === null) value = `mc_${table}_${n}`;
+        else value = `${prefix}-${table}-${name}-${n}`.slice(0, 190);
         if (value === null) continue;
         names.push(`"${name}"`);
         values.push(value);
