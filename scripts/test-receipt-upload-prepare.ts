@@ -10,7 +10,7 @@ import {
   RECEIPT_CLIENT_TOO_LARGE_MESSAGE, RECEIPT_MAX_BYTES, RECEIPT_PHOTO_JPEG_QUALITY, RECEIPT_PHOTO_LONG_EDGE, RECEIPT_PHOTO_MIN_LONG_EDGE,
   RECEIPT_PREPARING_MESSAGE, RECEIPT_TOO_LARGE_MESSAGE, RECEIPT_UPLOAD_HINT
 } from "../src/lib/receipt-upload-constants";
-import { prepareReceiptFile, type DecodedImage, type ReceiptImageCodec } from "../src/lib/receipt-upload-prepare";
+import { prepareReceiptFile, receiptNeedsPhotoPreparing, type DecodedImage, type ReceiptImageCodec } from "../src/lib/receipt-upload-prepare";
 
 const MB = 1024 * 1024;
 const file = (name: string, type: string, bytes: number) => new File([new Uint8Array(bytes)], name, { type });
@@ -130,6 +130,18 @@ async function main() {
     assert.match(src, /RECEIPT_PREPARING_MESSAGE/, `${path} shows Preparing photo…`);
     assert.match(src, /\.error &&/, `${path} shows the client error`);
   }
+  // Block 8 (Scout N3): a blocked file is cleared from every picker, and "Preparing photo…" is for photos only.
+  assert.match(ui("src/components/services/service-invoice-form.tsx"), /else if \(input\.files\?\.\[0\] === picked\) input\.value = ""/, "service invoice form clears a blocked file's name");
+  for (const path of ["src/components/inventory/inventory-manual-movement-modal.tsx", "src/components/inventory/receipt-intake-scan-step.tsx"]) {
+    assert.match(ui(path), /if \(!file && picked\) input\.value = ""/, `${path} clears a blocked file's name`);
+  }
+  assert.match(ui("src/lib/use-receipt-file-preparer.ts"), /setPreparing\(receiptNeedsPhotoPreparing\(file\)\)/);
+  assert.equal(receiptNeedsPhotoPreparing(file("a.jpg", "image/jpeg", 3 * MB)), true);
+  assert.equal(receiptNeedsPhotoPreparing(file("a.heic", "", 3 * MB)), true, "a photo picked without a MIME type is still a photo");
+  assert.equal(receiptNeedsPhotoPreparing(file("a.pdf", "application/pdf", 3 * MB)), false);
+  assert.equal(receiptNeedsPhotoPreparing(file("a.PDF", "", 6 * MB)), false);
+  assert.equal(receiptNeedsPhotoPreparing(file("a.txt", "text/plain", 100)), false);
+  assert.equal(receiptNeedsPhotoPreparing(file("e.jpg", "image/jpeg", 0)), false);
   assert.match(ui("src/components/services/service-invoice-form.tsx"), /await picker\.prepare\(picked\);\s*if \(file\) await upload\(file\)/);
   assert.match(ui("src/components/inventory/receipt-intake-camera-extraction.ts"), /prepareReceiptFile\(capture\.capturedFrameFile\)/, "camera frames follow the same rule");
   assert.ok(!/event\.target\.files\?\.\[0\] \|\| null\)\s*\}/.test(ui("src/components/inventory/inventory-manual-movement-modal.tsx")), "no raw file straight into the form");

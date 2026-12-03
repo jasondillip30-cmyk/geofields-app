@@ -47,10 +47,12 @@ export function ServiceInvoiceForm({
   const [error, setError] = useState<string | null>(null);
 
   // Block 7: a photo is shrunk first; a PDF or file over 4 MB is refused here, before anything is sent.
-  async function pick(picked: File) {
+  // Block 8 (Scout N3): when the file is blocked the picker is cleared too, so it does not keep showing the refused file's name.
+  async function pick(picked: File, input: HTMLInputElement) {
     setError(null);
     const file = await picker.prepare(picked);
     if (file) await upload(file);
+    else if (input.files?.[0] === picked) input.value = ""; // not when a newer pick replaced it
   }
 
   async function upload(file: File) {
@@ -149,7 +151,7 @@ export function ServiceInvoiceForm({
       </h4>
       <label className="block text-sm text-ink-700">
         <span className="mb-1 block">Invoice or receipt photo (required)</span>
-        <input type="file" accept="application/pdf,image/*" disabled={uploading || picker.preparing} onChange={(event) => { const file = event.target.files?.[0]; if (file) void pick(file); }} />
+        <input type="file" accept="application/pdf,image/*" disabled={uploading || picker.preparing} onChange={(event) => { const file = event.target.files?.[0]; if (file) void pick(file, event.target); }} />
         <span className="mt-1 block text-xs text-ink-600">{RECEIPT_UPLOAD_HINT}</span>
         {picker.preparing && <span className="mt-1 block text-ink-700" role="status">{RECEIPT_PREPARING_MESSAGE}</span>}
         {picker.error && <span className="mt-1 block text-red-700" role="alert">{picker.error}</span>}

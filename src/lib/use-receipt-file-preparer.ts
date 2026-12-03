@@ -2,12 +2,12 @@
 
 import { useCallback, useRef, useState } from "react";
 
-import { prepareReceiptFile } from "@/lib/receipt-upload-prepare";
+import { prepareReceiptFile, receiptNeedsPhotoPreparing } from "@/lib/receipt-upload-prepare";
 
 /**
  * The picker side of the receipt rules (block 7): `prepare(file)` shows "Preparing photo…" while a photo is shrunk and resolves
  * to the file to upload, or null (with `error` set to the friendly message) when it must not be sent. A newer pick cancels
- * the older one's result.
+ * the older one's result. "Preparing photo…" shows for photos only.
  */
 export function useReceiptFilePreparer() {
   const [preparing, setPreparing] = useState(false);
@@ -20,7 +20,8 @@ export function useReceiptFilePreparer() {
       setPreparing(false);
       return null;
     }
-    setPreparing(true);
+    // Block 8 (Scout N3): "Preparing photo…" is only for a photo that is being shrunk; a PDF or other file is checked at once.
+    setPreparing(receiptNeedsPhotoPreparing(file));
     try {
       const result = await prepareReceiptFile(file);
       if (ticket !== latest.current) return null;

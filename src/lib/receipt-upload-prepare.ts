@@ -30,6 +30,11 @@ export function isImageFile(file: Pick<File, "name" | "type">) {
   return file.type.startsWith("image/") || IMAGE_EXTENSION.test(file.name);
 }
 
+/** Block 8 (Scout N3): "Preparing photo…" is for a photo that is actually being shrunk, not for a PDF or other file. */
+export function receiptNeedsPhotoPreparing(file: Pick<File, "name" | "type" | "size">) {
+  return file.size > 0 && isImageFile(file) && !isPdfFile(file);
+}
+
 export async function prepareReceiptFile(file: File, codec: ReceiptImageCodec = browserImageCodec, maxBytes = RECEIPT_MAX_BYTES): Promise<ReceiptPrepareResult> {
   const original = { ok: true as const, file, shrunk: false };
   if (file.size <= 0) return original; // the server says "empty"
