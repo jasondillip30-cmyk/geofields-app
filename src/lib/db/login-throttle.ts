@@ -11,7 +11,8 @@
 //               skipped when no client IP is known (otherwise every header-less request would share one key), and a
 //               successful sign-in does NOT clear it (a valid account of the attacker must not reset the count).
 // Every miss counts the same (unknown company, unknown or inactive user, wrong password). A correct sign-in
-// clears the pair and code+email keys. Expired rows are deleted opportunistically on writes (bounded batch). Callers answer a locked key the same way whether or not the company or user exists.
+// clears the pair and code+email keys. Expired rows are deleted opportunistically on writes (bounded batch).
+// The check and the count are one locked step (reserveLoginAttempt), so a parallel burst gets exactly `cap` tries. Callers answer a locked key the same way whether or not the company or user exists.
 import { createHash } from "node:crypto";
 
 import { unscopedPrisma } from "@/lib/db/unscoped";
@@ -62,7 +63,7 @@ function activeKeys(keys: LoginThrottleKeys) {
   return [keys.pair, keys.codeEmail, ...(keys.ip ? [keys.ip] : [])];
 }
 
-/** True when either key is locked right now. */
+/** True when any key is locked right now (read-only; the login route uses reserveLoginAttempt). */
 export async function isLoginThrottled(keys: LoginThrottleKeys) {
   const locked = await unscopedPrisma.loginThrottle.count({
     where: { keyHash: { in: activeKeys(keys) }, lockedUntil: { gt: new Date() } }
@@ -70,30 +71,60 @@ export async function isLoginThrottled(keys: LoginThrottleKeys) {
   return locked > 0;
 }
 
-/** One failed attempt on each key (atomic per key; the database clock decides windows and locks). Prisma
- * DateTime columns are timestamp without time zone holding UTC, so the database time is taken in UTC too. */
-export async function recordLoginFailure(keys: LoginThrottleKeys, random: () => number = Math.random) {
-  const capped: Array<readonly [string, number]> = [[keys.pair, LOGIN_THROTTLE.maxFailuresPerPair], [keys.codeEmail, LOGIN_THROTTLE.maxFailuresPerCodeEmail]];
-  if (keys.ip) capped.push([keys.ip, LOGIN_THROTTLE.maxFailuresPerIp]);
-  for (const [keyHash, cap] of capped) {
-    await unscopedPrisma.$executeRaw`
-      INSERT INTO "LoginThrottle" ("keyHash", "failures", "windowStart", "lockedUntil", "updatedAt")
-      VALUES (${keyHash}, 1, (now() AT TIME ZONE 'UTC'), CASE WHEN 1 >= ${cap}::int THEN (now() AT TIME ZONE 'UTC') + ${LOGIN_THROTTLE.lockMs}::double precision * interval '1 millisecond' END, (now() AT TIME ZONE 'UTC'))
-      ON CONFLICT ("keyHash") DO UPDATE SET
-        "failures" = CASE WHEN "LoginThrottle"."windowStart" <= (now() AT TIME ZONE 'UTC') - ${LOGIN_THROTTLE.windowMs}::double precision * interval '1 millisecond'
-          THEN 1 ELSE "LoginThrottle"."failures" + 1 END,
-        "windowStart" = CASE WHEN "LoginThrottle"."windowStart" <= (now() AT TIME ZONE 'UTC') - ${LOGIN_THROTTLE.windowMs}::double precision * interval '1 millisecond'
-          THEN (now() AT TIME ZONE 'UTC') ELSE "LoginThrottle"."windowStart" END,
-        "lockedUntil" = CASE WHEN (CASE WHEN "LoginThrottle"."windowStart" <= (now() AT TIME ZONE 'UTC') - ${LOGIN_THROTTLE.windowMs}::double precision * interval '1 millisecond'
-          THEN 1 ELSE "LoginThrottle"."failures" + 1 END) >= ${cap}::int
-          THEN (now() AT TIME ZONE 'UTC') + ${LOGIN_THROTTLE.lockMs}::double precision * interval '1 millisecond' ELSE "LoginThrottle"."lockedUntil" END,
-        "updatedAt" = (now() AT TIME ZONE 'UTC')`;
-  }
+type ThrottleRow = { keyHash: string; failures: number; expired: boolean; locked: boolean };
+
+/**
+ * Check and count in one step (Scout P2 F6: checking first and recording after the password compare let a parallel
+ * burst through). Before any password work, in one short transaction holding row locks on the attempt's keys
+ * (locked in a fixed order, so concurrent attempts queue instead of deadlocking):
+ * - if any key is locked, or already has `cap` attempts in its window, the attempt is refused; a key that just
+ *   reached its cap gets its 15-minute lock now; nothing is counted;
+ * - otherwise every key counts one attempt and the caller may check the password.
+ * Every attempt counts the same whatever its outcome; a correct sign-in then gives its slot back (see
+ * clearLoginThrottle), so only misses stay counted. Exactly `cap` attempts per window get through, even in a burst.
+ */
+export async function reserveLoginAttempt(keys: LoginThrottleKeys, random: () => number = Math.random): Promise<boolean> {
+  const caps = new Map<string, number>([[keys.pair, LOGIN_THROTTLE.maxFailuresPerPair], [keys.codeEmail, LOGIN_THROTTLE.maxFailuresPerCodeEmail]]);
+  if (keys.ip) caps.set(keys.ip, LOGIN_THROTTLE.maxFailuresPerIp);
+  const ordered = [...caps.keys()].sort();
+  const allowed = await unscopedPrisma.$transaction(async (tx) => {
+    for (const keyHash of ordered) {
+      await tx.$executeRaw`
+        INSERT INTO "LoginThrottle" ("keyHash", "failures", "windowStart", "lockedUntil", "updatedAt")
+        VALUES (${keyHash}, 0, (now() AT TIME ZONE 'UTC'), NULL, (now() AT TIME ZONE 'UTC'))
+        ON CONFLICT ("keyHash") DO NOTHING`;
+    }
+    const rows = await tx.$queryRaw<ThrottleRow[]>`
+      SELECT "keyHash", "failures",
+        "windowStart" <= (now() AT TIME ZONE 'UTC') - ${LOGIN_THROTTLE.windowMs}::double precision * interval '1 millisecond' AS "expired",
+        COALESCE("lockedUntil" > (now() AT TIME ZONE 'UTC'), false) AS "locked"
+      FROM "LoginThrottle" WHERE "keyHash" = ANY(${ordered}::text[])
+      ORDER BY "keyHash" FOR UPDATE`;
+    const full = rows.filter((r) => !r.expired && r.failures >= (caps.get(r.keyHash) ?? 0));
+    if (rows.some((r) => r.locked) || full.length > 0) {
+      const lock = full.filter((r) => !r.locked).map((r) => r.keyHash);
+      if (lock.length > 0) {
+        await tx.$executeRaw`
+          UPDATE "LoginThrottle" SET "lockedUntil" = (now() AT TIME ZONE 'UTC') + ${LOGIN_THROTTLE.lockMs}::double precision * interval '1 millisecond',
+            "updatedAt" = (now() AT TIME ZONE 'UTC')
+          WHERE "keyHash" = ANY(${lock}::text[])`;
+      }
+      return false;
+    }
+    await tx.$executeRaw`
+      UPDATE "LoginThrottle" SET
+        "failures" = CASE WHEN "windowStart" <= (now() AT TIME ZONE 'UTC') - ${LOGIN_THROTTLE.windowMs}::double precision * interval '1 millisecond' THEN 1 ELSE "failures" + 1 END,
+        "windowStart" = CASE WHEN "windowStart" <= (now() AT TIME ZONE 'UTC') - ${LOGIN_THROTTLE.windowMs}::double precision * interval '1 millisecond' THEN (now() AT TIME ZONE 'UTC') ELSE "windowStart" END,
+        "updatedAt" = (now() AT TIME ZONE 'UTC')
+      WHERE "keyHash" = ANY(${ordered}::text[])`;
+    return true;
+  }, { maxWait: 15_000, timeout: 15_000 });
   if (random() < LOGIN_THROTTLE.cleanupChance) await purgeExpiredLoginThrottle();
+  return allowed;
 }
 
 /**
- * Deletes expired rows, at most `limit` per call (no cron: recordLoginFailure runs this on a few percent of writes).
+ * Deletes expired rows, at most `limit` per call (no cron: reserveLoginAttempt runs this on a few percent of attempts).
  * A row is expired when it was last updated more than a window ago (so its window is over) and holds no live lock.
  * Locked rows and rows touched in the last window stay. Skips rows another writer holds. Returns the number deleted;
  * a failure here never fails a sign-in (it returns 0).
@@ -112,7 +143,13 @@ export async function purgeExpiredLoginThrottle(limit: number = LOGIN_THROTTLE.c
   }
 }
 
-/** A correct sign-in clears the pair and code+email keys (not the IP key). */
+/**
+ * A correct sign-in clears the pair and code+email keys, and gives back the slot it reserved on the IP key (the IP
+ * count is not cleared: an attacker's own valid account must not reset it).
+ */
 export async function clearLoginThrottle(keys: LoginThrottleKeys) {
   await unscopedPrisma.loginThrottle.deleteMany({ where: { keyHash: { in: [keys.pair, keys.codeEmail] } } });
+  if (keys.ip) {
+    await unscopedPrisma.loginThrottle.updateMany({ where: { keyHash: keys.ip, failures: { gt: 0 } }, data: { failures: { decrement: 1 } } });
+  }
 }

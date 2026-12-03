@@ -3,14 +3,14 @@
 //   correct password); other addresses are unaffected; a successful sign-in does not reset it; when no client IP is
 //   known the IP key is skipped (header-less requests must not share one key).
 // - Cleanup: purgeExpiredLoginThrottle deletes expired rows in bounded batches and keeps live locks and recent
-//   rows; recordLoginFailure runs it opportunistically; no cron.
+//   rows; reserveLoginAttempt runs it opportunistically; no cron.
 // Local disposable Postgres only (see scripts/lib/mc-test-db.ts).
 import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 
 import { POST as login } from "../src/app/api/auth/login/route";
-import { LOGIN_THROTTLE, LOGIN_THROTTLED_MESSAGE, loginThrottleKeys, purgeExpiredLoginThrottle, recordLoginFailure } from "../src/lib/db/login-throttle";
+import { LOGIN_THROTTLE, LOGIN_THROTTLED_MESSAGE, loginThrottleKeys, purgeExpiredLoginThrottle, reserveLoginAttempt } from "../src/lib/db/login-throttle";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 
 const LOCKED = { message: LOGIN_THROTTLED_MESSAGE };
@@ -88,11 +88,11 @@ async function main() {
     // 5. Opportunistic: a failure write purges when the dice say so, and not otherwise.
     await base.loginThrottle.create({ data: row("p:old-again", 120, null) });
     const keys = loginThrottleKeys({ companyCode: "geofields", email: "dice@example.invalid", ip: "203.0.113.120" });
-    await recordLoginFailure(keys, () => 0.99);
+    assert.equal(await reserveLoginAttempt(keys, () => 0.99), true);
     assert.equal(await base.loginThrottle.count({ where: { keyHash: "p:old-again" } }), 1, "no purge on most writes");
-    await recordLoginFailure(keys, () => 0);
+    assert.equal(await reserveLoginAttempt(keys, () => 0), true);
     assert.equal(await base.loginThrottle.count({ where: { keyHash: "p:old-again" } }), 0, "purge on a lucky write");
-    assert.equal((await base.loginThrottle.findUniqueOrThrow({ where: { keyHash: keys.pair } })).failures, 2, "the failures themselves are still counted");
+    assert.equal((await base.loginThrottle.findUniqueOrThrow({ where: { keyHash: keys.pair } })).failures, 2, "the attempts themselves are still counted");
 
     console.log("login throttle extras passed: per-IP cap 50 across accounts (locks even a correct password, success does not reset, skipped without an IP); expired rows purged in bounded batches, keeping live locks and recent rows");
   } finally {

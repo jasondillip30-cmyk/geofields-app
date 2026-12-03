@@ -12,11 +12,10 @@ import { normalizeCompanyCode } from "@/lib/company-code";
 import { bindRequestCompany, enterRequestCompanyContext, withCompanyRequest } from "@/lib/db/company-context";
 import {
   clearLoginThrottle,
-  isLoginThrottled,
   LOGIN_THROTTLED_MESSAGE,
   loginClientIp,
   loginThrottleKeys,
-  recordLoginFailure,
+  reserveLoginAttempt,
   throttleCompanyCode
 } from "@/lib/db/login-throttle";
 import { unscopedPrisma } from "@/lib/db/unscoped";
@@ -39,7 +38,9 @@ async function handlePOST(request: Request) {
   // Throttle (M3, droppable): code + email + IP (5), code + email across IPs (20) and IP alone (50), checked before any
   // lookup. A locked key gets the same answer and the same bcrypt work whether or not the company or user exists.
   const throttleKeys = loginThrottleKeys({ companyCode: throttleCompanyCode(body?.companyCode), email, ip: loginClientIp(request) });
-  if (await isLoginThrottled(throttleKeys)) {
+  // Checked and counted in one locked step before the password compare, so a parallel burst cannot overshoot
+  // (Scout P2 F6). Every attempt counts; a correct one gives its slot back below.
+  if (!(await reserveLoginAttempt(throttleKeys))) {
     await verifyAccountPassword(password, null);
     return NextResponse.json({ message: LOGIN_THROTTLED_MESSAGE }, { status: 429 });
   }
@@ -65,7 +66,6 @@ async function handlePOST(request: Request) {
   // password) or a wrong password: the same 401 after the same bcrypt work.
   const passwordMatches = await verifyAccountPassword(password, account && !account.disabledAt ? account.passwordHash : null);
   if (!usable || !account || account.disabledAt || !passwordMatches) {
-    await recordLoginFailure(throttleKeys); // every miss counts the same
     return NextResponse.json({ message: INVALID }, { status: 401 });
   }
   await clearLoginThrottle(throttleKeys);
