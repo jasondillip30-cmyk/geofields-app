@@ -16,6 +16,8 @@
 //     control for raw SQL);
 //   - unknown operations throw, so a new Prisma operation cannot bypass the scope.
 // Global models: `Role` is read-only here; `Company` is read-only and limited to the current company.
+// Neither may traverse a relation (include, select, _count, relation filter or orderBy), at the top
+// level or when reached from a tenant model, because a global row links to every company's rows.
 // There is no bypass on this client. Unscoped access (login, signup, platform, seeds, migrations) uses
 // the plain PrismaClient, which phase 2 exports as `unscopedPrisma` behind an ESLint allowlist.
 //
@@ -62,6 +64,7 @@ function deny(message: string): never {
 /** Add `companyId` to a where (unique or not). Another company's id, or a non-literal filter, throws. */
 function scopeWhere(model: string, where: unknown, companyId: string): Dict {
   if (where !== undefined && !isObject(where)) deny(`${model}: invalid where`);
+  if (where) checkWhereShape(model, where, model);
   const scoped: Dict = { ...(where ?? {}) };
   if (scoped.companyId !== undefined && scoped.companyId !== companyId) {
     deny(`${model}: where.companyId must be the current company (plain value only)`);
@@ -110,7 +113,7 @@ function walkRelations(model: string, data: Dict, companyId: string): Dict {
   const rels = relations.get(model);
   for (const [field, value] of Object.entries(data)) {
     const rel = rels?.get(field);
-    if (!rel || field === "company") continue;
+    if (!rel || field === "company" || value === undefined) continue;
     if (!isObject(value)) deny(`${model}.${field}: invalid nested write`);
     out[field] = scopeNestedWrite(`${model}.${field}`, rel, value, companyId);
   }
@@ -121,7 +124,10 @@ function scopeNestedWrite(path: string, rel: RelationInfo, ops: Dict, companyId:
   const target = rel.model;
   if (!TENANT_MODELS.has(target)) {
     // Global targets: only linking to a Role is allowed.
-    if (target === "Role" && Object.keys(ops).every((op) => op === "connect" || op === "disconnect")) return ops;
+    if (target === "Role" && Object.keys(ops).every((op) => op === "connect" || op === "disconnect")) {
+      for (const value of Object.values(ops)) if (isObject(value)) checkWhereShape("Role", value, path);
+      return ops;
+    }
     deny(`${path}: nested writes to ${target} are not allowed on the scoped client`);
   }
   const where = (value: unknown) => scopeWhere(target, value, companyId);
@@ -190,9 +196,82 @@ function scopeNestedWrite(path: string, rel: RelationInfo, ops: Dict, companyId:
   return out;
 }
 
+// --- Relation traversal through global models (Sentinel F1) ---------------------------------------
+// Tenant -> tenant traversal is safe: the composite FKs keep every related row in the same company.
+// A global model (Role, Company) has no companyId, so ANY relation reached through it could list
+// rows of every company (e.g. role.findMany({ include: { users: true } }) returns every company's
+// users with passwordHash). So: on a global model, no relation may be included, selected, counted,
+// filtered on or ordered by, at the top level or when reached through a tenant model's relation.
+const RELATION_FILTER_OPS = new Set(["some", "every", "none", "is", "isNot"]);
+
+function relationOf(model: string, field: string) {
+  return relations.get(model)?.get(field);
+}
+
+function denyGlobalTraversal(model: string, field: string, path: string): never {
+  deny(`${path}: ${model} is global; reading its relation "${field}" could reach other companies' rows`);
+}
+
+function checkWhereShape(model: string, where: unknown, path: string): void {
+  if (where === undefined || where === null) return;
+  if (Array.isArray(where)) { for (const w of where) checkWhereShape(model, w, path); return; }
+  if (!isObject(where)) return;
+  for (const [key, value] of Object.entries(where)) {
+    if (value === undefined) continue;
+    if (key === "AND" || key === "OR" || key === "NOT") { checkWhereShape(model, value, path); continue; }
+    const rel = relationOf(model, key);
+    if (!rel) continue;
+    if (READ_ONLY_GLOBAL_MODELS.has(model)) denyGlobalTraversal(model, key, path);
+    if (!isObject(value)) continue; // null / undefined checks on a to-one relation
+    const ops = Object.keys(value).filter((k) => RELATION_FILTER_OPS.has(k));
+    if (ops.length) for (const op of ops) checkWhereShape(rel.model, value[op], `${path}.${key}.${op}`);
+    else checkWhereShape(rel.model, value, `${path}.${key}`); // to-one shorthand
+  }
+}
+
+function checkOrderByShape(model: string, orderBy: unknown, path: string): void {
+  if (Array.isArray(orderBy)) { for (const o of orderBy) checkOrderByShape(model, o, path); return; }
+  if (!isObject(orderBy)) return;
+  for (const [key, value] of Object.entries(orderBy)) {
+    const rel = relationOf(model, key);
+    if (!rel) continue;
+    if (READ_ONLY_GLOBAL_MODELS.has(model)) denyGlobalTraversal(model, key, path);
+    if (isObject(value)) checkOrderByShape(rel.model, value, `${path}.${key}`);
+  }
+}
+
+function checkSelectionShape(model: string, selection: unknown, path: string): void {
+  if (!isObject(selection)) return;
+  for (const [key, value] of Object.entries(selection)) {
+    if (value === undefined || value === false) continue;
+    if (key === "_count") {
+      if (READ_ONLY_GLOBAL_MODELS.has(model)) denyGlobalTraversal(model, key, path);
+      const counted = isObject(value) && isObject(value.select) ? value.select : {};
+      for (const [field, spec] of Object.entries(counted)) {
+        const rel = relationOf(model, field);
+        if (rel && isObject(spec)) checkWhereShape(rel.model, spec.where, `${path}._count.${field}`);
+      }
+      continue;
+    }
+    const rel = relationOf(model, key);
+    if (!rel) continue;
+    if (READ_ONLY_GLOBAL_MODELS.has(model)) denyGlobalTraversal(model, key, path);
+    if (isObject(value)) checkReadShape(rel.model, value, `${path}.${key}`);
+  }
+}
+
+/** Walk include / select / where / orderBy of an operation (or of a nested relation read). */
+function checkReadShape(model: string, args: Dict, path: string): void {
+  checkSelectionShape(model, args.include, path);
+  checkSelectionShape(model, args.select, path);
+  checkWhereShape(model, args.where, path);
+  checkOrderByShape(model, args.orderBy, path);
+}
+
 function scopeModelArgs(model: string, operation: string, args: Dict | undefined, companyId: string): Dict {
   const a: Dict = { ...(args ?? {}) };
   if (!ALL_OPERATIONS.has(operation)) deny(`${model}.${operation}: unknown operation`);
+  checkReadShape(model, a, `${model}.${operation}`);
   if (READ_ONLY_GLOBAL_MODELS.has(model)) {
     if (!READ_OPERATIONS.has(operation) && !UNIQUE_READ_OPERATIONS.has(operation)) {
       deny(`${model}.${operation}: ${model} is read-only on the scoped client`);
