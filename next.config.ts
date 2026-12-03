@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 import { assertPreviewNotOnProdDatabase } from "./src/lib/prod-db-guard";
+import { RECEIPT_BODY_CAP_BYTES } from "./src/lib/receipt-upload-constants";
 
 assertPreviewNotOnProdDatabase();
 
@@ -37,6 +38,10 @@ const nextTsconfigPath = process.env.NEXT_TSCONFIG_PATH?.trim() || "tsconfig.nex
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Scout block-5 F10: Next buffers request bodies only up to this size when a middleware exists (default 10 MB, which
+  // would cut a legal 10 MB receipt plus its multipart envelope). The receipt routes enforce 10 MB themselves
+  // (src/lib/receipt-upload-request.ts) and answer 413.
+  experimental: { middlewareClientMaxBodySize: RECEIPT_BODY_CAP_BYTES },
   distDir: process.env.NEXT_DIST_DIR || ".next",
   typescript: {
     tsconfigPath: nextTsconfigPath

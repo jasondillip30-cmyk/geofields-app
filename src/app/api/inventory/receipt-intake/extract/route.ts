@@ -6,6 +6,7 @@ import { requireAnyApiPermission } from "@/lib/auth/api-guard";
 import { receiptTraceLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
 import { ReceiptUploadRejected, readCheckedReceiptUpload, savePrivateReceipt, usesPrivateBlobReceipts } from "@/lib/private-receipt-storage";
+import { readReceiptFormData } from "@/lib/receipt-upload-request";
 import {
   isReceiptExtractorDecodeOnlyPayload,
   isReceiptExtractorFailurePayload,
@@ -337,7 +338,11 @@ async function handlePOST(request: NextRequest) {
       return apiError(status, message);
     }
 
-    const formData = await request.formData();
+    // Scout F10: the 10 MB limit is enforced here (413 with the friendly message), not by Next's body cap (which cut the
+    // body and ended in a 200 "Unable to extract").
+    const read = await readReceiptFormData(request);
+    if (!read.ok) return apiError(read.status, read.message);
+    const formData = read.form;
     const debugMode = process.env.NODE_ENV !== "production" && isDebugRequested(formData.get("debug"));
     const decodeOnlyMode = isDebugRequested(formData.get("decodeOnly"));
     const qrAssistCrop = parseQrAssistCrop(formData.get("qrCrop"));

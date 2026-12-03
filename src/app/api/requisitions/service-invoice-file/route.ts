@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { ReceiptUploadRejected, savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
+import { readReceiptFormData } from "@/lib/receipt-upload-request";
 import { canRaiseOrPostServiceRequisition } from "@/lib/service-requisition";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
@@ -28,7 +29,10 @@ async function handlePOST(request: NextRequest) {
   if (!canRaiseOrPostServiceRequisition(auth.session.role)) {
     return NextResponse.json({ message: "Only Office, Managers and Admins can attach a service invoice." }, { status: 403 });
   }
-  const form = await request.formData().catch(() => null);
+  // Scout F10: 413 here, before Next's body cap can cut the body.
+  const read = await readReceiptFormData(request);
+  if (!read.ok && read.status === 413) return NextResponse.json({ message: read.message }, { status: 413 });
+  const form = read.ok ? read.form : null;
   const file = form?.get("file");
   if (!(file instanceof File) || file.size <= 0) {
     return NextResponse.json({ message: "Choose the invoice or receipt photo." }, { status: 400 });
