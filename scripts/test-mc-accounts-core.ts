@@ -220,12 +220,20 @@ async function main() {
     delete process.env.REQUIRE_TOTP_FOR_GOOGLE_ADMINS;
     assert.equal(ms.needsTwoFactorEnrollment({ role: "ADMIN", amr: ["google"], totpEnrolledAt: null }), true, "unset: Google Admin must have TOTP");
     assert.equal(ms.needsTwoFactorEnrollment({ role: "MANAGER", amr: ["google"], totpEnrolledAt: null }), true, "unset: Google Manager must have TOTP");
-    assert.equal(ms.needsTwoFactorEnrollment({ role: "ADMIN", amr: ["google"], totpEnrolledAt: new Date() }), false, "enrolled Google Admin is fine");
+    assert.equal(ms.needsTwoFactorEnrollment({ role: "ADMIN", amr: ["google"], totpEnrolledAt: new Date() }), false, "enrolled Google Admin needs no enrolment");
+    // Sentinel must-fix 2: enrolled is not enough; the session must have passed the code.
+    assert.equal(ms.secondFactorState({ role: "ADMIN", amr: ["google"], totpEnrolledAt: new Date() }), "verify", "enrolled Google-only Admin session is not accepted");
+    assert.equal(ms.secondFactorState({ role: "MANAGER", amr: ["pwd"], totpEnrolledAt: new Date() }), "verify", "enrolled password-only Manager session is not accepted");
+    assert.equal(ms.secondFactorState({ role: "ADMIN", amr: ["google", "totp"], totpEnrolledAt: new Date() }), "ok");
+    assert.equal(ms.secondFactorState({ role: "ADMIN", amr: ["pwd", "totp"], totpEnrolledAt: null }), "enroll", "totp in amr without an enrolled authenticator");
+    assert.equal(ms.secondFactorState({ role: "OFFICE", amr: ["pwd"], totpEnrolledAt: new Date() }), "ok");
     assert.equal(ms.needsTwoFactorEnrollment({ role: "FIELD", amr: ["google"], totpEnrolledAt: null }), false, "Field is not required");
     process.env.REQUIRE_TOTP_FOR_GOOGLE_ADMINS = "";
     assert.equal(ms.needsTwoFactorEnrollment({ role: "ADMIN", amr: ["google"], totpEnrolledAt: null }), true, "empty env still on");
     process.env.REQUIRE_TOTP_FOR_GOOGLE_ADMINS = "false";
     assert.equal(ms.needsTwoFactorEnrollment({ role: "ADMIN", amr: ["google"], totpEnrolledAt: null }), false, "explicit false turns Google TOTP off");
+    assert.equal(ms.secondFactorState({ role: "ADMIN", amr: ["google"], totpEnrolledAt: new Date() }), "ok", "explicit false: Google session accepted");
+    assert.equal(ms.secondFactorState({ role: "ADMIN", amr: ["pwd"], totpEnrolledAt: new Date() }), "verify", "explicit false never exempts password sessions");
     delete process.env.REQUIRE_TOTP_FOR_GOOGLE_ADMINS;
 
     // Google OIDC against a mocked IdP.

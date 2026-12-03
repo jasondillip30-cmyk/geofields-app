@@ -55,11 +55,27 @@ export function requireTotpForGoogleAdmins() {
   return process.env.REQUIRE_TOTP_FOR_GOOGLE_ADMINS !== "false";
 }
 
+/**
+ * The 2FA rule per request (spec 3.1/3.2; Sentinel must-fix 2): an ADMIN or MANAGER session must have PASSED the
+ * second factor (`amr` includes `totp`), not merely belong to an enrolled account. Google sessions too, unless
+ * REQUIRE_TOTP_FOR_GOOGLE_ADMINS is exactly "false".
+ * - "ok": full access;
+ * - "enroll": no authenticator yet: enrollment-only session;
+ * - "verify": enrolled, but this session never entered a code (e.g. Google-only, or issued before enrolment
+ *   elsewhere): not accepted; the person signs in again and passes the code step.
+ */
+export type SecondFactorState = "ok" | "enroll" | "verify";
+
+export function secondFactorState(input: { role: UserRole; amr: readonly string[]; totpEnrolledAt: Date | null }): SecondFactorState {
+  if (!roleRequiresTotp(input.role)) return "ok";
+  const googleExempt = input.amr.includes("google" satisfies Amr) && !requireTotpForGoogleAdmins();
+  if (googleExempt) return "ok";
+  if (!input.totpEnrolledAt) return "enroll";
+  return input.amr.includes("totp" satisfies Amr) ? "ok" : "verify";
+}
+
 export function needsTwoFactorEnrollment(input: { role: UserRole; amr: readonly string[]; totpEnrolledAt: Date | null }) {
-  if (!roleRequiresTotp(input.role)) return false;
-  const google = input.amr.includes("google" satisfies Amr);
-  if (google && !requireTotpForGoogleAdmins()) return false;
-  return !input.totpEnrolledAt;
+  return secondFactorState(input) === "enroll";
 }
 
 /** Disabling 2FA is refused while any live membership of the account needs it. */

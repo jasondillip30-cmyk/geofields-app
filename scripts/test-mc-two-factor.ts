@@ -93,6 +93,16 @@ async function main() {
     assert.equal((await json(getSession(req("/api/auth/session", before)))).status, 401, "the pre-2FA session ends (sv bump)");
     assert.equal((await json(getSession(req("/api/auth/session", other)))).status, 401, "every other session of the person ends too");
     assert.equal((await json(listClients(req("/api/clients", done.cookie!)))).status, 200, "full access after enrolment");
+    // Sentinel must-fix 2: an enrolled Admin's session that never passed the code is refused (password or Google).
+    for (const amr of [["pwd"], ["google"]] as const) {
+      const noCode = await testSessionToken(admin.id, { amr: [...amr] });
+      assert.equal((await json(listClients(req("/api/clients", noCode)))).status, 401, `enrolled Admin, amr ${amr}: refused`);
+      assert.equal((await json(getSession(req("/api/auth/session", noCode)))).status, 401, `enrolled Admin, amr ${amr}: no session`);
+    }
+    process.env.REQUIRE_TOTP_FOR_GOOGLE_ADMINS = "false";
+    assert.equal((await json(listClients(req("/api/clients", await testSessionToken(admin.id, { amr: ["google"] }))))).status, 200, "flag exactly false: Google exempt");
+    assert.equal((await json(listClients(req("/api/clients", await testSessionToken(admin.id, { amr: ["pwd"] }))))).status, 401, "flag false never exempts password");
+    delete process.env.REQUIRE_TOTP_FOR_GOOGLE_ADMINS;
     assert.equal((await json(enrollRoute(req("/api/account/2fa/enroll", done.cookie!, {})))).status, 409, "already enrolled");
     const accountId = (await verifySessionToken(done.cookie!))!.accountId;
     const rewind = () => base.account.update({ where: { id: accountId }, data: { totpLastStep: null } }); // stands in for the next 30 s window
