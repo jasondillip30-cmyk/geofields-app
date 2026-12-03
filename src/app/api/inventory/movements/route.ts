@@ -16,7 +16,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { postStockCorrection } from "@/lib/inventory-stock-corrections";
 import { lockInventoryStock } from "@/lib/inventory-stock-lock";
-import { savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
+import { ReceiptUploadRejected, savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
@@ -505,7 +505,9 @@ async function parseMovementInput(request: NextRequest, owner: string) {
     if (upload instanceof File && movementType !== "ADJUSTMENT") {
       try {
         savedReceipt = await savePrivateReceiptUpload(owner, upload);
-      } catch {
+      } catch (error) {
+        // Batch C #1: size cap and type allowlist (magic bytes).
+        if (error instanceof ReceiptUploadRejected) return { ok: false as const, response: NextResponse.json({ message: error.message }, { status: error.status }) };
         return { ok: false as const, response: NextResponse.json({ message: "Receipt could not be saved." }, { status: 503 }) };
       }
     }

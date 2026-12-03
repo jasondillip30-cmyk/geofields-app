@@ -3,7 +3,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
-import { savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
+import { ReceiptUploadRejected, savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
 import { canRaiseOrPostServiceRequisition } from "@/lib/service-requisition";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
@@ -45,7 +45,9 @@ async function handlePOST(request: NextRequest) {
       return NextResponse.json({ message: "Choose the invoice or receipt photo." }, { status: 400 });
     }
     return NextResponse.json({ data: saved }, { status: 201 });
-  } catch {
+  } catch (error) {
+    // The declared type passed above; the file's own bytes are checked in storage (Batch C #1).
+    if (error instanceof ReceiptUploadRejected) return NextResponse.json({ message: error.message }, { status: error.status });
     return NextResponse.json({ message: "The invoice file could not be saved. Try again." }, { status: 503 });
   }
 }

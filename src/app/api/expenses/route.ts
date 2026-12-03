@@ -9,7 +9,7 @@ import { filterRecognizedApprovedExpenses } from "@/lib/financial-expense-recogn
 import { andWhere, cursorFromRow, keysetWhere, listPagingMetaForAppliedWindow, parseListPaging, prismaPageArgs, sliceListPage, windowedDateFilter } from "@/lib/list-paging";
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
-import { savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
+import { ReceiptUploadRejected, savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
 import type { ScopedInput } from "@/lib/db/scoped-prisma";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
@@ -248,7 +248,9 @@ async function parseExpenseInput(request: NextRequest, owner: string) {
     if (fileUpload instanceof File) {
       try {
         uploadedReceipt = await savePrivateReceiptUpload(owner, fileUpload);
-      } catch {
+      } catch (error) {
+        // Batch C #1: size cap and type allowlist (magic bytes).
+        if (error instanceof ReceiptUploadRejected) return { ok: false as const, response: NextResponse.json({ message: error.message }, { status: error.status }) };
         return { ok: false as const, response: NextResponse.json({ message: "Receipt could not be saved." }, { status: 503 }) };
       }
     }

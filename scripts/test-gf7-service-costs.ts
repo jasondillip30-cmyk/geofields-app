@@ -70,7 +70,10 @@ async function main() {
     // Invoice file upload: Office/Manager/Admin only, PDF or photo, size-capped, stored privately.
     const uploadAs = async (actor: typeof office | null, name: string, type: string, bytes: number) => {
       const form = new FormData();
-      form.set("file", new File([new Uint8Array(bytes).fill(1)], name, { type }));
+      // Batch C #1: the stored file's own bytes are checked, so a "PDF" starts with %PDF-.
+      const data = new Uint8Array(bytes).fill(1);
+      if (name.endsWith(".pdf")) data.set(Buffer.from("%PDF-1.7"));
+      form.set("file", new File([data], name, { type }));
       const token = actor ? await testSessionToken(actor.id) : null;
       return upload.POST(new NextRequest("http://localhost/api/requisitions/service-invoice-file", {
         method: "POST", body: form, headers: token ? { cookie: "gf_session=" + token } : {}
@@ -81,6 +84,7 @@ async function main() {
     assert.equal((await uploadAs(mechanic, "a.pdf", "application/pdf", 10)).status, 403);
     assert.equal((await uploadAs(office, "a.exe", "application/x-msdownload", 10)).status, 415);
     assert.equal((await uploadAs(office, "big.pdf", "application/pdf", 10 * 1024 * 1024 + 1)).status, 413);
+    assert.equal((await uploadAs(office, "fake.jpg", "image/jpeg", 64)).status, 415, "declared a photo, bytes are not");
     const uploaded = await uploadAs(office, "truck-invoice.pdf", "application/pdf", 64);
     assert.equal(uploaded.status, 201);
     const uploadedBody = await uploaded.json();
