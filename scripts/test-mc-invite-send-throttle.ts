@@ -9,7 +9,7 @@ import { NextRequest } from "next/server";
 import { POST as createEmployee } from "../src/app/api/employees/route";
 import { POST as invite } from "../src/app/api/invites/route";
 import { setAccountMailerForTests, type AccountMail } from "../src/lib/auth/accounts/mailer";
-import { INVITE_SEND_THROTTLED_MESSAGE } from "../src/lib/db/login-throttle";
+import { INVITE_SEND_THROTTLED_MESSAGE, inviteSendThrottleKeys, purgeExpiredLoginThrottle } from "../src/lib/db/login-throttle";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 import { testSessionToken } from "./lib/mc-session";
 
@@ -62,7 +62,34 @@ async function main() {
     assert.equal(await base.userInvite.count({ where: { companyId: A } }), 100);
     // Another company is unaffected.
     assert.equal((await send(adminB)).status, 202, "company B still sends");
-    console.log("invite send throttle test passed: 20 per member per hour and 100 per company per day across /api/invites and /api/employees; 429 sends nothing; other company unaffected");
+
+    // Sentinel B2-04 gap: ia: (1h) and ic: (1d) rows must survive the 15-minute login purge. Someone who stays just
+    // under the cap must not get their count reset; after the window the rows are purged.
+    const C = "cmp_mc_send_c";
+    await base.$executeRawUnsafe(`INSERT INTO "Company" (id, name, code, status, "blobPrefix", "updatedAt") VALUES ($1, 'MC Send C', 'mc-send-c', 'ACTIVE', 'c/' || $1 || '/', now())`, C);
+    const accountC = await base.account.create({ data: { email: "adminc@example.invalid", firstName: "S", surname: "adminc", passwordHash: "x", emailVerifiedAt: new Date() } });
+    const memberC = await base.user.create({ data: { companyId: C, email: "adminc@example.invalid", fullName: "S adminc", passwordHash: "account-login-only", role: "ADMIN", accountId: accountC.id } });
+    const tC = await testSessionToken(memberC.id);
+    const sendKeys = inviteSendThrottleKeys({ companyId: C, actorId: memberC.id });
+    for (let i = 0; i < 19; i++) assert.equal((await send(tC)).status, 202, `just-under-cap ${i + 1}`);
+    const ago = (ms: number) => new Date(Date.now() - ms);
+    await base.loginThrottle.update({ where: { keyHash: sendKeys.actor }, data: { updatedAt: ago(30 * 60_000), lockedUntil: null } });
+    await base.loginThrottle.update({ where: { keyHash: sendKeys.company }, data: { updatedAt: ago(12 * 60 * 60_000), lockedUntil: null } });
+    await purgeExpiredLoginThrottle();
+    const keptActor = await base.loginThrottle.findUnique({ where: { keyHash: sendKeys.actor } });
+    const keptCompany = await base.loginThrottle.findUnique({ where: { keyHash: sendKeys.company } });
+    assert.equal(keptActor?.failures, 19, "ia: just under cap, 30 min idle: kept (1h window)");
+    assert.equal(keptCompany?.failures, 19, "ic: just under cap, 12 h idle: kept (1d window)");
+    assert.equal((await send(tC)).status, 202, "20th still counts toward the kept cap");
+    assert.equal((await send(tC)).status, 429, "21st still refused: the count was not reset");
+    await base.loginThrottle.update({ where: { keyHash: sendKeys.actor }, data: { updatedAt: ago(61 * 60_000), lockedUntil: null } });
+    await purgeExpiredLoginThrottle();
+    assert.equal(await base.loginThrottle.findUnique({ where: { keyHash: sendKeys.actor } }), null, "ia: 61 min idle: purged");
+    await base.loginThrottle.update({ where: { keyHash: sendKeys.company }, data: { updatedAt: ago(25 * 60 * 60_000), lockedUntil: null } });
+    await purgeExpiredLoginThrottle();
+    assert.equal(await base.loginThrottle.findUnique({ where: { keyHash: sendKeys.company } }), null, "ic: 25 h idle: purged");
+
+    console.log("invite send throttle test passed: 20 per member per hour and 100 per company per day across /api/invites and /api/employees; 429 sends nothing; other company unaffected; ia:/ic: rows survive the 15-minute purge for their 1h/1d windows");
   } finally {
     setAccountMailerForTests(null);
     await base.$disconnect();

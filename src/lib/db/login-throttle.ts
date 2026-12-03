@@ -127,8 +127,10 @@ async function reserveThrottleKeys(caps: Map<string, number>, windowMs: number, 
 /**
  * Deletes expired rows, at most `limit` per call (no cron: reserveLoginAttempt runs this on a few percent of attempts).
  * A row is expired when it was last updated more than a window ago (so its window is over) and holds no live lock.
- * Locked rows and rows touched in the last window stay. Skips rows another writer holds. Returns the number deleted;
- * a failure here never fails a sign-in (it returns 0).
+ * Locked rows and rows touched in the last window stay. Send keys (`s%`, 1 h) and invite-send keys (`ia:`, 1 h;
+ * `ic:`, 1 d) keep their longer windows, the same way, so a count just under the cap is not reset at 15 minutes
+ * (Sentinel B2-04 gap). Skips rows another writer holds. Returns the number deleted; a failure here never fails a
+ * sign-in (it returns 0).
  */
 export async function purgeExpiredLoginThrottle(limit: number = LOGIN_THROTTLE.cleanupBatch): Promise<number> {
   try {
@@ -137,6 +139,8 @@ export async function purgeExpiredLoginThrottle(limit: number = LOGIN_THROTTLE.c
         SELECT "keyHash" FROM "LoginThrottle"
         WHERE "updatedAt" < (now() AT TIME ZONE 'UTC') - ${LOGIN_THROTTLE.windowMs}::double precision * interval '1 millisecond'
           AND ("keyHash" NOT LIKE 's%' OR "updatedAt" < (now() AT TIME ZONE 'UTC') - ${SEND_THROTTLE.windowMs}::double precision * interval '1 millisecond')
+          AND ("keyHash" NOT LIKE 'ia:%' OR "updatedAt" < (now() AT TIME ZONE 'UTC') - ${INVITE_SEND_THROTTLE.actorWindowMs}::double precision * interval '1 millisecond')
+          AND ("keyHash" NOT LIKE 'ic:%' OR "updatedAt" < (now() AT TIME ZONE 'UTC') - ${INVITE_SEND_THROTTLE.companyWindowMs}::double precision * interval '1 millisecond')
           AND ("lockedUntil" IS NULL OR "lockedUntil" < (now() AT TIME ZONE 'UTC'))
         ORDER BY "updatedAt" LIMIT ${limit}::int
         FOR UPDATE SKIP LOCKED)`;
