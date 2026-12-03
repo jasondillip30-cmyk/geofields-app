@@ -40,3 +40,18 @@ export function requireCompanyId(what = "this query"): string {
   if (!companyId) throw new TenantScopeError(`no company context for ${what}; wrap the work in runAsCompany()`);
   return companyId;
 }
+
+/** Company #1 (GeoFields). Fixed id from migration A. */
+export const SINGLE_COMPANY_ID = "cmp_geofields";
+
+/**
+ * TRANSITIONAL (phase 1 only): the company for hand-written SQL and compound-unique lookups.
+ * Returns the context company when there is one, otherwise company #1, which is what the
+ * `@default("cmp_geofields")` column default already does for every unscoped write today.
+ * Phase 2 (context entered in the API guard) changes the body to `return requireCompanyId(what)`
+ * in the same release that drops the column default; arch:guard counts the call sites.
+ */
+export function transitionalCompanyId(what = "this query"): string {
+  void what;
+  return currentCompanyId() ?? SINGLE_COMPANY_ID;
+}

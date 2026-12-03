@@ -23,6 +23,7 @@
     "scripts/test-mc-composite-fks.ts": "multi-company test: needs the unscoped client to build two companies",
     "scripts/test-mc-migration-backfill.ts": "multi-company test: migrates a scratch DB",
     "scripts/test-mc-scoped-prisma.ts": "multi-company test: base client under the scoped one",
-    "scripts/test-mc-scoped-global-reads.ts": "multi-company test: base client under the scoped one"
+    "scripts/test-mc-scoped-global-reads.ts": "multi-company test: base client under the scoped one",
+    "scripts/test-mc-raw-sql-scope.ts": "multi-company test: base client plus a second connection to probe row locks"
   }
 }

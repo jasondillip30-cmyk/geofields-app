@@ -5,6 +5,7 @@ import { canSyncOfflineDrilling, offlineBillingSelect, offlineBillingVersion } f
 import { prisma } from "@/lib/prisma";
 import { unclosedProjectWhere } from "@/lib/project-status-policy";
 import { buildGuidedBillableInputsModel } from "@/lib/drilling-report-guided-inputs";
+import { transitionalCompanyId } from "@/lib/db/company-context";
 
 export async function GET(request: NextRequest) {
   const auth = await requireApiPermission(request, "drilling:submit");
@@ -34,6 +35,7 @@ export async function GET(request: NextRequest) {
           MAX(date) AS latest
         FROM "DrillReport"
         WHERE "projectId" IN (${Prisma.join(projects.map(({ id }) => id))})
+          AND "companyId" = ${transitionalCompanyId("offline drilling holes")}
           AND "approvalStatus" <> 'REJECTED'
         GROUP BY "projectId", "holeNumber"
       ), ranked AS (

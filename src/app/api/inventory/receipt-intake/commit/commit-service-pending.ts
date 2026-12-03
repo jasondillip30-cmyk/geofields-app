@@ -8,6 +8,7 @@ import {
 } from "@/lib/requisition-workflow";
 
 import { RECEIPT_SUBMISSION_REPORT_TYPE } from "./commit-types";
+import { transitionalCompanyId } from "@/lib/db/company-context";
 
 function isPendingSubmission(payloadJson: string, requisitionId?: string) {
   const submission = parseReceiptSubmissionPayload(payloadJson);
@@ -22,7 +23,7 @@ export async function createPendingServiceSubmission(
   return prisma.$transaction(async (tx) => {
     const [locked] = await tx.$queryRaw<Array<{ payloadJson: string }>>`
       SELECT "payloadJson" FROM "SummaryReport"
-      WHERE id = ${requisitionId} AND "reportType" = ${PURCHASE_REQUISITION_REPORT_TYPE}
+      WHERE id = ${requisitionId} AND "reportType" = ${PURCHASE_REQUISITION_REPORT_TYPE} AND "companyId" = ${transitionalCompanyId("requisition lock")}
       FOR UPDATE`;
     const requisition = parsePurchaseRequisitionPayload(locked?.payloadJson ?? null);
     if (requisition?.payload.type !== "PROJECT_SERVICE" || requisition.payload.status !== "APPROVED") {
@@ -70,7 +71,7 @@ export async function createPendingRequisitionSubmission(
     // Lock the request row so two concurrent submits cannot both pass the check.
     await tx.$queryRaw`
       SELECT id FROM "SummaryReport"
-      WHERE id = ${requisitionId} AND "reportType" = ${PURCHASE_REQUISITION_REPORT_TYPE}
+      WHERE id = ${requisitionId} AND "reportType" = ${PURCHASE_REQUISITION_REPORT_TYPE} AND "companyId" = ${transitionalCompanyId("requisition lock")}
       FOR UPDATE`;
     const existing = await tx.summaryReport.findMany({
       where: { reportType: RECEIPT_SUBMISSION_REPORT_TYPE, payloadJson: { contains: requisitionId } },
@@ -89,7 +90,7 @@ export async function releasePendingServiceSubmission(submissionId: string, draf
   await prisma.$transaction(async (tx) => {
     const [locked] = await tx.$queryRaw<Array<{ payloadJson: string }>>`
       SELECT "payloadJson" FROM "SummaryReport"
-      WHERE id = ${requisitionId} AND "reportType" = ${PURCHASE_REQUISITION_REPORT_TYPE}
+      WHERE id = ${requisitionId} AND "reportType" = ${PURCHASE_REQUISITION_REPORT_TYPE} AND "companyId" = ${transitionalCompanyId("requisition lock")}
       FOR UPDATE`;
     const requisition = parsePurchaseRequisitionPayload(locked?.payloadJson ?? null);
     if (requisition?.payload.type !== "PROJECT_SERVICE") return;

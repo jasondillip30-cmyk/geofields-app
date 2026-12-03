@@ -2,6 +2,7 @@ import type { Prisma, UserRole } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { recordAuditLog } from "@/lib/audit";
 import { isSafetyReviewerEligible } from "@/lib/safety-incident-policy";
+import { transitionalCompanyId } from "@/lib/db/company-context";
 
 type EmployeeAccess = { id: string; role: UserRole; isActive: boolean; isSafetyReviewer: boolean; fullName: string };
 
@@ -15,9 +16,10 @@ export function employeeAccessFailure(error: unknown) {
 }
 
 export async function lockEmployeeAccess(tx: Prisma.TransactionClient, actorId: string, targetId = actorId) {
+  const companyId = transitionalCompanyId("employee access lock");
   const rows = await tx.$queryRaw<EmployeeAccess[]>`
     SELECT "id", "role", "isActive", "isSafetyReviewer", "fullName"
-    FROM "User" WHERE "id" IN (${actorId}, ${targetId})
+    FROM "User" WHERE "id" IN (${actorId}, ${targetId}) AND "companyId" = ${companyId}
     ORDER BY "id" FOR UPDATE
   `;
   const actor = rows.find(({ id }) => id === actorId);
