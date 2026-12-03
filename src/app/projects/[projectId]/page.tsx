@@ -7,7 +7,7 @@ import { ProjectCloseAction } from "@/components/modules/project-close-action";
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { formatCurrency } from "@/lib/utils";
-import { requirePageSession } from "@/lib/auth/page-session";
+import { requirePagePermission } from "@/lib/auth/page-session";
 import { prisma } from "@/lib/prisma";
 import { formatProjectContractRateDisplay } from "@/lib/project-contract-display";
 import { resolveProjectOperationalStatus, scheduledProjectCloseout } from "@/lib/project-status-policy";
@@ -22,7 +22,7 @@ async function ProjectWorkspacePage({
 }: {
   params: Promise<{ projectId: string }>;
 }) {
-  await requirePageSession(); // DB-checked session + company context for the scoped client
+  await requirePagePermission("projects:view"); // DB-checked session, role permission and company context for the scoped client
   const { projectId } = await params;
   const project = await prisma.project.findUnique({
     where: { id: projectId },

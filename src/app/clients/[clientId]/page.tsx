@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { AccessGate } from "@/components/layout/access-gate";
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
-import { requirePageSession } from "@/lib/auth/page-session";
+import { requirePagePermission } from "@/lib/auth/page-session";
 import { prisma } from "@/lib/prisma";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
@@ -13,7 +13,7 @@ async function ClientWorkspacePage({
 }: {
   params: Promise<{ clientId: string }>;
 }) {
-  await requirePageSession(); // DB-checked session + company context for the scoped client
+  await requirePagePermission("clients:view"); // DB-checked session, role permission and company context for the scoped client
   const { clientId } = await params;
 
   const client = await prisma.client.findUnique({

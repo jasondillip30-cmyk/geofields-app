@@ -41,10 +41,13 @@ one({}, /does not exist \(stale entry\)/, { "src/app/api/gone/route.ts": "public
 one({ "src/app/api/p/route.ts": GUARDED.replace(/requireApiPermission\(r, "x"\)/, "1") }, /needs a reason/, { "src/app/api/p/route.ts": "x" });
 
 // Pages.
-const PAGE = 'import { prisma } from "@/lib/prisma";\nimport { requirePageSession } from "@/lib/auth/page-session";\nasync function Page() { await requirePageSession(); }\nexport default withCompanyRequest(Page);\n';
+const PAGE = 'import { prisma } from "@/lib/prisma";\nimport { requirePagePermission } from "@/lib/auth/page-session";\nasync function Page() { await requirePagePermission("clients:view"); }\nexport default withCompanyRequest(Page);\n';
 assert.deepEqual(check({ "src/app/x/[id]/page.tsx": PAGE }), []);
 one({ "src/app/x/[id]/page.tsx": PAGE.replace("export default withCompanyRequest(Page);", "export default Page;") }, /export default withCompanyRequest/);
-one({ "src/app/x/[id]/page.tsx": PAGE.replace("await requirePageSession();", "") }, /must call requirePageSession/);
+one({ "src/app/x/[id]/page.tsx": PAGE.replace('await requirePagePermission("clients:view");', "") }, /must call requirePagePermission/);
+// A session check alone is not enough: the page must also check the role's permission (Sentinel P2 F5).
+one({ "src/app/x/[id]/page.tsx": PAGE.replace('requirePagePermission("clients:view")', "requirePageSession()").replace("{ requirePagePermission }", "{ requirePageSession }") }, /must call requirePagePermission/);
+one({ "src/app/x/[id]/page.tsx": PAGE.replace('requirePagePermission("clients:view")', "requirePagePermission(perm)") }, /must call requirePagePermission/);
 one({ "src/app/x/widget.tsx": 'import { prisma } from "@/lib/prisma";\nexport function W() {}' }, /outside a route or a wrapped page/);
 assert.deepEqual(check({ "src/app/x/plain/page.tsx": "export default function P() { return null; }" }), [], "pages without DB access are not touched");
 

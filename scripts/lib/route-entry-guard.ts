@@ -6,7 +6,7 @@
 // 2. Every route (or the handler module it re-exports) calls a company guard, unless it is on
 //    scripts/route-guard-allowlist.json with a reason (public routes). Stale allowlist entries fail.
 // 3. A page/layout that imports the Prisma client or the page session is `export default withCompanyRequest(...)`
-//    and calls requirePageSession / getPageSession. Other src/app files outside src/app/api may not import
+//    and calls requirePagePermission(permission) (DB-checked session + the role's permission, Sentinel P2 F5). Other src/app files outside src/app/api may not import
 //    the Prisma client (DB access goes through a route or a wrapped page).
 import fs from "node:fs";
 import path from "node:path";
@@ -89,7 +89,7 @@ export function findRouteEntryViolations(sources: SourceFile[], allowlist: Recor
     if (!usesDb) continue;
     if (PAGE_FILE.test(file)) {
       if (!/^export\s+default\s+withCompanyRequest\s*\(/m.test(text)) out.push(`${file}: a page that reads the database must be export default withCompanyRequest(Page)`);
-      if (!/\b(requirePageSession|getPageSession)\s*\(/.test(text)) out.push(`${file}: a page that reads the database must call requirePageSession() (or getPageSession())`);
+      if (!/\brequirePagePermission\s*\(\s*["'][a-z-]+:[a-z-]+["']\s*\)/.test(text)) out.push(`${file}: a page that reads the database must call requirePagePermission("<permission>") (session check plus the role's permission)`);
     } else if (!file.startsWith("src/app/api/") && DB_IMPORT.test(text)) {
       out.push(`${file}: imports the Prisma client outside a route or a wrapped page`);
     }

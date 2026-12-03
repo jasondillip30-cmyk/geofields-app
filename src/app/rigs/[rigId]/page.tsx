@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { AccessGate } from "@/components/layout/access-gate";
 import { Card, MetricCard } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
-import { requirePageSession } from "@/lib/auth/page-session";
+import { requirePagePermission } from "@/lib/auth/page-session";
 import { normalizeBreakdownStatus } from "@/lib/breakdown-lifecycle";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
@@ -37,7 +37,7 @@ async function RigProfilePage({
   params: Promise<{ rigId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await requirePageSession(); // DB-checked session + company context for the scoped client
+  const session = await requirePagePermission("rigs:view"); // DB-checked session, role permission and company context for the scoped client
   const { rigId } = await params;
   const query = await searchParams;
   const projectId = normalizeQueryValue(query.projectId);

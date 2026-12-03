@@ -8,6 +8,7 @@ import { resolveActiveSession } from "@/lib/auth/active-session";
 import { AuthConfigurationError } from "@/lib/auth/secret";
 import { verifySessionToken } from "@/lib/auth/session";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
+import { canAccess, type Permission } from "@/lib/auth/permissions";
 import type { AuthSession } from "@/lib/auth/session-types";
 import { enterRequestCompanyContext } from "@/lib/db/company-context";
 
@@ -30,5 +31,22 @@ export async function requirePageSession(): Promise<AuthSession> {
   enterRequestCompanyContext(); // must stay the first, synchronous statement
   const session = await getPageSession();
   if (!session) redirect("/login");
+  return session;
+}
+
+/** Whether the DB-checked session may open a page that needs `permission` (the role is the database's, not the token's). */
+export function pageAccessDecision(session: AuthSession, permission: Permission): "ok" | "unauthorized" {
+  return canAccess(session.role, permission) ? "ok" : "unauthorized";
+}
+
+/**
+ * Session check plus permission check for a data page (Sentinel P2 F5). The Edge middleware only knows the role
+ * in the token; this reads the role the database has now, so a role changed any way (seed, SQL) is honoured at once.
+ * Redirects to /login without a session and to /unauthorized without the permission.
+ */
+export async function requirePagePermission(permission: Permission): Promise<AuthSession> {
+  enterRequestCompanyContext(); // must stay the first, synchronous statement
+  const session = await requirePageSession();
+  if (pageAccessDecision(session, permission) !== "ok") redirect("/unauthorized");
   return session;
 }
