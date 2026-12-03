@@ -230,6 +230,18 @@ async function main() {
     assert.match(page, /if \(forSomeoneElse\) setOtherSignedIn/);
     assert.match(page, /else router\.replace\("\/choose-company"\)/);
 
+    // 9. Block 7 (Sentinel should-fix): no password, no session from the ticket path. The ticket matches and the code is right,
+    //    but the account has no password (cleared / taken back), so the answer is /login, never a signed-in session.
+    const s9 = await doSignup("nopass9@example.invalid", "nopass9 long password");
+    await base.account.update({ where: { email: "nopass9@example.invalid" }, data: { passwordHash: null } });
+    const v9 = await post(verifyCode, "/api/auth/verify-email", { email: "nopass9@example.invalid", code: lastCode("nopass9@example.invalid").code }, { gf_signup: s9.set.gf_signup! });
+    assert.deepEqual({ status: v9.status, body: v9.body }, { status: 200, body: { verified: true, next: "/login" } });
+    assert.equal(v9.set.gf_session, undefined, "no session without a password");
+    assert.ok((await base.account.findUniqueOrThrow({ where: { email: "nopass9@example.invalid" } })).emailVerifiedAt, "the address is still verified");
+    const s9b = await doSignup("pass9@example.invalid", "pass9 long password");
+    const v9b = await post(verifyCode, "/api/auth/verify-email", { email: "pass9@example.invalid", code: lastCode("pass9@example.invalid").code }, { gf_signup: s9b.set.gf_signup! });
+    assert.ok(v9b.set.gf_session, "with a password the same path still signs in (F9)");
+
     console.log("verify email passed: code and link (button POST) paths; signup ticket or a password session keeps the password, anything else clears it and asks for a new one once (verify step cookie, 10 min); squatter's password cleared; account session re-issued with ev, old one revoked; company session carries on; one 400 for every failure, one 202 for every re-send; ticket carries over only from the signup browser; a verified signed-in person can verify another address by code and gets the link's answer (/login), F12");
   } finally {
     setAccountMailerForTests(null);

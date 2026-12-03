@@ -134,6 +134,9 @@ export async function resolveGoogleAccount(claims: GoogleClaims, ip?: string | n
       // Possibly a squatter's signup with this address: the earlier password holder is locked out.
       await tx.account.update({ where: { id: existing.id }, data: { passwordHash: null, emailVerifiedAt: now, ...accountSessionVersionBump("google_link") } });
       await tx.loginSession.updateMany({ where: { accountId: existing.id, revokedAt: null }, data: { revokedAt: now } });
+      // Block 7 (Sentinel should-fix): a verification code or link the squatter's signup left behind is bound to the squatter's
+      // signup ticket; it must not outlive the takeover (it would now sign in the account instead of only verifying it).
+      await tx.accountToken.updateMany({ where: { accountId: existing.id, kind: "VERIFY_EMAIL", usedAt: null, revokedAt: null }, data: { revokedAt: now } });
     } else {
       await tx.account.update({ where: { id: existing.id }, data: { ...accountSessionVersionBump("google_link") } });
     }

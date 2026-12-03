@@ -36,10 +36,14 @@ export async function isAccountEmailVerified(accountId: string) {
 }
 
 export async function getAccountLanding(accountId: string) {
-  return unscopedPrisma.account.findUnique({
+  const row = await unscopedPrisma.account.findUnique({
     where: { id: accountId },
-    select: { id: true, disabledAt: true, emailVerifiedAt: true, lastMembershipId: true, totpEnrolledAt: true }
+    select: { id: true, disabledAt: true, emailVerifiedAt: true, lastMembershipId: true, totpEnrolledAt: true, passwordHash: true }
   });
+  if (!row) return null;
+  // Block 7 (Sentinel should-fix): callers learn whether a password exists, never the hash.
+  const { passwordHash, ...landing } = row;
+  return { ...landing, hasPassword: Boolean(passwordHash) };
 }
 
 export async function getAccountSummary(accountId: string) {

@@ -82,12 +82,14 @@ export function setVerifyStepCookie(response: NextResponse, value: string, maxAg
  * from can then finish in this tab. Everything else is the sign-in's own rules: a company session for an enterable
  * membership else the account session; Admin/Manager 2FA enrolment (`next` /account/security) comes from
  * completeSignIn. An account that already has an authenticator (a legacy unverified account) goes to /login for the
- * full second-factor step; a disabled account or a session that cannot be issued also falls back to /login.
+ * full second-factor step; a disabled account, an account without a password, or a session that cannot be issued also falls back to /login.
  */
 async function signInAfterTicketVerification(request: Request, accountId: string): Promise<NextResponse> {
   const fallback = () => NextResponse.json({ verified: true, next: "/login" });
   const account = await getAccountLanding(accountId);
-  if (!account || account.disabledAt || account.totpEnrolledAt) return fallback();
+  // Block 7 (Sentinel should-fix): this session is only for someone who just proved both the password they chose here and the
+  // address. An account without a password (taken back by a Google sign-in, or cleared) has not shown the first, so it goes to /login.
+  if (!account || account.disabledAt || account.totpEnrolledAt || !account.hasPassword) return fallback();
   try {
     return await completeSignIn({ accountId, amr: ["pwd"], ip: requestClientIp(request), event: "login", extra: { verified: true } });
   } catch (error) {

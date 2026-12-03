@@ -307,6 +307,11 @@ async function main() {
     const tookOver = await db.account.findUniqueOrThrow({ where: { id: squatted.id } });
     assert.ok(tookOver.passwordHash === null && tookOver.emailVerifiedAt, "earlier password holder locked out");
     assert.ok((await db.loginSession.findUniqueOrThrow({ where: { id: squatLive.id } })).revokedAt);
+    // Block 7 (Sentinel should-fix): the squatter's live verification code/link dies with the takeover.
+    assert.equal(await db.accountToken.count({ where: { accountId: squatted.id, kind: "VERIFY_EMAIL", usedAt: null, revokedAt: null } }), 0, "no live VERIFY_EMAIL row after the takeover");
+    assert.ok(await db.accountToken.count({ where: { accountId: squatted.id, kind: "VERIFY_EMAIL", revokedAt: { not: null } } }) >= 1, "the squatter's row is revoked");
+    const squatMail = mail.filter((m): m is Extract<Mail, { kind: "verify_email" }> => m.kind === "verify_email" && m.to === "squatted@example.invalid").at(-1)!;
+    assert.equal((await ev.verifyEmailCode(squatted.id, squatMail.code, "t2", new Date(), {})).ok, false, "the squatter's code no longer verifies or signs anyone in");
     // Sentinel should-fix 2: an unverified account WITH memberships (migrated staff) is verified by migration: linked,
     // password and sessions kept, nothing wiped.
     const migrated = await mkAccount("migrated.staff@example.invalid", { passwordHash: h });
