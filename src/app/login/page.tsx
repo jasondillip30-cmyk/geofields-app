@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { getDefaultRouteForRole } from "@/lib/auth/landing";
 import { canAccess } from "@/lib/auth/permissions";
 import { getPermissionForPath } from "@/lib/auth/route-permissions";
+import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { AuthBrandHeader } from "@/components/brand/brand";
 import type { UserRole } from "@/lib/types";
 import { useRole } from "@/components/layout/role-provider";
@@ -31,7 +32,9 @@ function LoginContent() {
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState("");
 
-  const nextPath = sanitizeNextPath(searchParams.get("next"));
+  // Open-redirect fix (Sentinel security audit): only a same-origin relative path; otherwise the default page.
+  // Token paths are refused; an invite or join link comes back as the bare /invite or /join page (Sentinel S3).
+  const nextPath = safeNextPath(searchParams.get("next"));
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -77,14 +80,15 @@ function LoginContent() {
 
       // An invite or join link the person came from wins over the picker / verification page (accepting it is the
       // way in); authenticator setup still comes first.
-      if (nextPath && /^\/(invite|join)\/[^/]+$/.test(nextPath) && payload?.next !== "/account/security") {
+      if (nextPath && /^\/(invite|join)$/.test(nextPath) && payload?.next !== "/account/security") {
         router.push(nextPath);
         router.refresh();
         return;
       }
-      if (typeof payload?.next === "string" && payload.next.startsWith("/") && !payload.next.startsWith("//")) {
+      const serverNext = safeNextPath(payload?.next);
+      if (serverNext) {
         // Spec 3.1: authenticator setup (Admin / Manager without one), the company picker, or email verification.
-        router.push(payload.next);
+        router.push(serverNext);
         router.refresh();
         return;
       }
@@ -246,32 +250,4 @@ function LoginFallback() {
       </section>
     </main>
   );
-}
-
-function sanitizeNextPath(rawNextPath: string | null) {
-  if (!rawNextPath || !rawNextPath.startsWith("/") || rawNextPath.startsWith("//")) {
-    return null;
-  }
-
-  const parsed = new URL(rawNextPath, "http://localhost");
-  const normalizedPathname = parsed.pathname.replace(
-    /^\/(login|unauthorized)\.+(?=\/|$)/i,
-    (_, segment: string) => `/${segment.toLowerCase()}`
-  );
-  const normalizedTarget = `${normalizedPathname}${parsed.search}`;
-
-  if (normalizedPathname.startsWith("/api/")) {
-    return null;
-  }
-
-  if (
-    normalizedPathname === "/login" ||
-    normalizedPathname.startsWith("/login/") ||
-    normalizedPathname === "/unauthorized" ||
-    normalizedPathname.startsWith("/unauthorized/")
-  ) {
-    return null;
-  }
-
-  return normalizedTarget;
 }
