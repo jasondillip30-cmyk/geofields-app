@@ -1,36 +1,33 @@
-import { hash } from "bcryptjs";
-import { UserRole } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { normaliseAccountEmail } from "@/lib/auth/accounts/accounts";
+import { accountEmails } from "@/lib/auth/accounts/memberships";
 import { requireApiPermission } from "@/lib/auth/api-guard";
-import { assertEmployeeChangeAllowed, auditSafetyReviewerChange, employeeAccessFailure, lockEmployeeAccess, resolveSafetyReviewerFlag } from "@/lib/employee-reviewer-access";
-import { prisma } from "@/lib/prisma";
+import { parseMemberRole } from "@/lib/auth/member-rules";
 import { withCompanyRequest } from "@/lib/db/company-context";
+import { createInvite, INVITE_SENT_MESSAGE } from "@/lib/invites";
+import { inviteActor, inviteRuleFailure } from "@/lib/invite-routes";
+import { prisma } from "@/lib/prisma";
 
-function parseRole(value: unknown): UserRole {
-  if (typeof value !== "string") {
-    return UserRole.FIELD;
-  }
-  const upper = value.toUpperCase();
-  if (upper in UserRole) {
-    return UserRole[upper as keyof typeof UserRole];
-  }
-  return UserRole.FIELD;
-}
-
+// Spec 3.3 / section 10 item 6: joining is only by admin action. GET lists the company's memberships with their
+// status and the sign-in email of the linked account; POST is "create invite" (no admin-set passwords, no
+// prisma.user.create): the person picks their own password when they accept.
 async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "employees:view");
   if (!auth.ok) {
     return auth.response;
   }
 
-  const employees = await prisma.user.findMany({
+  const rows = await prisma.user.findMany({
+    where: { status: { not: "REMOVED" } },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
+      accountId: true,
       fullName: true,
       email: true,
       role: true,
+      status: true,
       isActive: true,
       isSafetyReviewer: true,
       phone: true,
@@ -40,8 +37,9 @@ async function handleGET(request: NextRequest) {
       createdAt: true
     }
   });
-
-  return NextResponse.json({ data: employees });
+  const emails = await accountEmails(rows.flatMap((r) => (r.accountId ? [r.accountId] : [])));
+  const data = rows.map(({ accountId, email, ...row }) => ({ ...row, email: (accountId && emails.get(accountId)) || email }));
+  return NextResponse.json({ data });
 }
 
 async function handlePOST(request: NextRequest) {
@@ -51,60 +49,20 @@ async function handlePOST(request: NextRequest) {
   }
 
   const body = await request.json().catch(() => null);
-  const fullName = typeof body?.fullName === "string" ? body.fullName.trim() : "";
-  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
-  const password = typeof body?.password === "string" ? body.password : "";
-
-  if (!fullName || !email || password.length < 8) {
-    return NextResponse.json(
-      { message: "fullName, email, and password (min 8 chars) are required." },
-      { status: 400 }
-    );
+  if (body?.password !== undefined && body?.password !== null && body?.password !== "") {
+    return NextResponse.json({ message: "Passwords are not set here. The person chooses their own when they accept the invite." }, { status: 400 });
   }
-
-  const role = parseRole(body?.role);
+  if (body?.isSafetyReviewer === true) {
+    return NextResponse.json({ message: "Safety reviewer access is given after the person joins." }, { status: 400 });
+  }
+  const email = normaliseAccountEmail(body?.email);
+  const role = body?.role === undefined ? "FIELD" : parseMemberRole(body.role);
+  if (!email) return NextResponse.json({ message: "Enter a valid email address." }, { status: 400 });
+  if (!role) return NextResponse.json({ message: "Choose a role." }, { status: 400 });
   try {
-    const isActive = body?.isActive !== false;
-    const isSafetyReviewer = resolveSafetyReviewerFlag(body?.isSafetyReviewer, role, isActive);
-    const [roleRef, passwordHash] = await Promise.all([
-      prisma.role.findUnique({ where: { name: role } }),
-      hash(password, 10)
-    ]);
-    const created = await prisma.$transaction(async (tx) => {
-      const { actor } = await lockEmployeeAccess(tx, auth.session.userId);
-      assertEmployeeChangeAllowed(actor, null, { role, isSafetyReviewer });
-      const employee = await tx.user.create({
-        data: {
-          fullName,
-          email,
-          role,
-          roleId: roleRef?.id ?? null,
-          passwordHash,
-          phone: typeof body?.phone === "string" ? body.phone.trim() : null,
-          title: typeof body?.title === "string" ? body.title.trim() : null,
-          profileImageUrl: typeof body?.profileImageUrl === "string" ? body.profileImageUrl.trim() : null,
-          currentAssignment: typeof body?.currentAssignment === "string" ? body.currentAssignment.trim() : null,
-          isActive,
-          isSafetyReviewer
-        },
-        select: {
-          id: true,
-          fullName: true,
-          email: true,
-          role: true,
-          isActive: true,
-          isSafetyReviewer: true,
-          phone: true,
-          title: true,
-          profileImageUrl: true,
-          currentAssignment: true
-        }
-      });
-      await auditSafetyReviewerChange(tx, actor, employee.id, false, employee.isSafetyReviewer);
-      return employee;
-    });
-    return NextResponse.json({ data: created }, { status: 201 });
-  } catch (error) { return employeeAccessFailure(error); }
+    await createInvite(inviteActor(auth.session), email, role);
+    return NextResponse.json({ message: INVITE_SENT_MESSAGE }, { status: 202 });
+  } catch (error) { return inviteRuleFailure(error); }
 }
 
 export const GET = withCompanyRequest(handleGET);

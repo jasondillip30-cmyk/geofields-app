@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
 import { AccessGate } from "@/components/layout/access-gate";
+import { PRODUCT_NAME } from "@/lib/brand";
 import { Card } from "@/components/ui/card";
 import { isSafetyReviewerEligible } from "@/lib/safety-incident-policy";
 import type { UserRole } from "@/lib/types";
@@ -26,7 +27,6 @@ const emptyForm = {
   id: "",
   fullName: "",
   email: "",
-  password: "",
   role: "FIELD",
   phone: "",
   title: "",
@@ -94,7 +94,6 @@ function EmployeeSetupPageContent() {
       id: match.id,
       fullName: match.fullName,
       email: match.email,
-      password: "",
       role: match.role,
       phone: match.phone || "",
       title: match.title || "",
@@ -119,12 +118,15 @@ function EmployeeSetupPageContent() {
       const endpoint = isUpdate ? `/api/employees/${form.id}` : "/api/employees";
       const method = isUpdate ? "PUT" : "POST";
 
+      // Spec 3.3: a new person is invited (they choose their own password when they accept); an edit never sends
+      // the email or a password.
+      const { email, ...profile } = form;
       const response = await fetch(endpoint, {
         method,
         headers: {
           "Content-Type": "application/json"
         },
-        body: JSON.stringify(form)
+        body: JSON.stringify(isUpdate ? profile : { email, role: form.role })
       });
 
       if (!response.ok) {
@@ -136,7 +138,7 @@ function EmployeeSetupPageContent() {
       setForm(emptyForm);
       setHydratedEmployeeId("");
       await loadEmployees();
-      setNotice(isUpdate ? "Employee updated successfully." : "Employee created successfully.");
+      setNotice(isUpdate ? "Employee updated successfully." : `Invite sent. They join ${PRODUCT_NAME} with the link in the email.`);
     } finally {
       setSaving(false);
     }
@@ -146,7 +148,7 @@ function EmployeeSetupPageContent() {
     <AccessGate denyBehavior="redirect" permission="employees:manage">
       <div className="gf-page-stack">
         <section className="flex items-center justify-between">
-          <h1 className="text-xl font-semibold text-ink-900">{form.id ? "Edit Employee" : "Create Employee"}</h1>
+          <h1 className="text-xl font-semibold text-ink-900">{form.id ? "Edit Employee" : "Invite Employee"}</h1>
           <Link
             href="/employees"
             className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-ink-700 hover:bg-slate-50"
@@ -155,7 +157,7 @@ function EmployeeSetupPageContent() {
           </Link>
         </section>
 
-        <Card title={form.id ? "Edit Employee" : "Create Employee"}>
+        <Card title={form.id ? "Edit Employee" : "Invite Employee"}>
           {loading ? <p className="text-sm text-ink-600">Loading employee setup...</p> : null}
 
           {error ? (
@@ -168,29 +170,24 @@ function EmployeeSetupPageContent() {
           ) : null}
 
           <form onSubmit={saveEmployee} className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-            <Input
-              label="Full Name"
-              value={form.fullName}
-              onChange={(value) => setForm((current) => ({ ...current, fullName: value }))}
-              required
-            />
+            {/* Inviting: email and role only; the person adds their name and password when they accept. Editing: the
+                email is the person's own sign-in address and is not changed here, and there is no password field. */}
+            {form.id ? (
+              <Input
+                label="Full Name"
+                value={form.fullName}
+                onChange={(value) => setForm((current) => ({ ...current, fullName: value }))}
+                required
+              />
+            ) : null}
             <Input
               label="Email"
               type="email"
               value={form.email}
               onChange={(value) => setForm((current) => ({ ...current, email: value }))}
               required
+              readOnly={Boolean(form.id)}
             />
-            {/* Editing: no password field (sign-in uses the person's own account password; they reset it themselves). */}
-            {!form.id && (
-              <Input
-                label="Password"
-                type="password"
-                value={form.password}
-                onChange={(value) => setForm((current) => ({ ...current, password: value }))}
-                required
-              />
-            )}
             <Select
               label="Role"
               value={form.role}
@@ -200,6 +197,7 @@ function EmployeeSetupPageContent() {
               }))}
               options={["ADMIN", "MANAGER", "OFFICE", "MECHANIC", "FIELD", "STAFF"]}
             />
+            {form.id ? (<>
             <Input
               label="Phone"
               value={form.phone}
@@ -242,13 +240,18 @@ function EmployeeSetupPageContent() {
               </label>
               <p className="text-sm text-ink-700">For active Managers and Admins only. This grants access to private incident reports and lets the employee verify fixes and close cases.</p>
             </div>
+            </>) : (
+              <p className="text-sm text-ink-700 md:col-span-2 lg:col-span-3">
+                We email them a link to join {PRODUCT_NAME}. Profile details and safety reviewer access are set after they join.
+              </p>
+            )}
             <div className="flex gap-2 lg:col-span-3">
               <button
                 type="submit"
                 disabled={saving}
                 className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
               >
-                {saving ? "Saving..." : form.id ? "Update Employee" : "Create Employee"}
+                {saving ? "Saving..." : form.id ? "Update Employee" : "Send invite"}
               </button>
               {form.id ? (
                 <button
@@ -276,7 +279,7 @@ function EmployeeSetupFallback() {
   return (
     <AccessGate permission="employees:manage">
       <div className="gf-page-stack">
-        <Card title="Create Employee">
+        <Card title="Invite Employee">
           <p className="text-sm text-ink-600">Loading employee setup...</p>
         </Card>
       </div>
@@ -289,13 +292,15 @@ function Input({
   value,
   onChange,
   type = "text",
-  required = false
+  required = false,
+  readOnly = false
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   type?: string;
   required?: boolean;
+  readOnly?: boolean;
 }) {
   return (
     <label className="text-sm text-ink-700">
@@ -305,7 +310,8 @@ function Input({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         required={required}
-        className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none ring-brand-300 focus:ring"
+        readOnly={readOnly}
+        className="w-full rounded-lg border border-slate-200 px-3 py-2 outline-none ring-brand-300 read-only:bg-slate-50 focus:ring"
       />
     </label>
   );

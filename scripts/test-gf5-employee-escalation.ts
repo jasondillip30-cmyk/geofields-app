@@ -16,11 +16,11 @@ async function main() {
       user("ADMIN"), user("ADMIN", "admin2"), user("MANAGER"), user("MANAGER", "manager2"), user("OFFICE"), user("FIELD")
     ]);
     const newEmployee = (role: string, extra: object = {}) => ({
-      fullName: "GF5 New " + role, email: `gf5-new-${randomUUID().slice(0, 8)}@example.invalid`,
-      password: "synthetic-" + randomUUID(), role, isActive: true, ...extra
+      // Spec 3.3: POST /api/employees is "create invite" (no password; 202 "Invite sent.").
+      email: `gf5-new-${randomUUID().slice(0, 8)}@example.invalid`, role, ...extra
     });
     type Row = Awaited<ReturnType<typeof user>>;
-    const profile = (row: Row, extra: object = {}) => ({ fullName: row.fullName, email: row.email, role: row.role, isActive: row.isActive, isSafetyReviewer: row.isSafetyReviewer, ...extra });
+    const profile = (row: Row, extra: object = {}) => ({ fullName: row.fullName, role: row.role, isActive: row.isActive, isSafetyReviewer: row.isSafetyReviewer, ...extra });
     const put = async (actor: Row, target: Row, body: object, code: number, label: string) =>
       call(employeeEdit.PUT(await request(`/api/employees/${target.id}`, actor, body, "PUT"), params({ employeeId: target.id })), code, label);
     const roleOf = async (id: string) => (await prisma.user.findUniqueOrThrow({ where: { id } })).role;
@@ -35,7 +35,6 @@ async function main() {
     // M2 residual: a Manager may not edit, rename, or deactivate an Admin either.
     await put(manager, admin2, profile(admin2, { title: "Ops" }), 403, "manager edits admin title");
     await put(manager, admin2, profile(admin2, { fullName: "Renamed Admin" }), 403, "manager renames admin");
-    await put(manager, admin2, profile(admin2, { email: "taken-admin@example.invalid" }), 403, "manager changes admin email");
     await put(manager, admin2, profile(admin2, { phone: "555-0100" }), 403, "manager changes admin phone");
     await put(manager, admin2, profile(admin2, { isActive: false }), 403, "manager deactivates admin");
     const adminAfter = await prisma.user.findUniqueOrThrow({ where: { id: admin2.id } });
@@ -43,15 +42,23 @@ async function main() {
     assert.equal(adminAfter.isActive, true);
     assert.equal(adminAfter.fullName, admin2.fullName);
     assert.equal(adminAfter.email, admin2.email);
+    assert.equal(await prisma.user.count({ where: { email: { startsWith: "gf5-new-" } } }), 0, "invites create no User rows");
     assert.equal(await roleOf(manager.id), "MANAGER");
     assert.equal(await roleOf(field.id), "FIELD");
     // Nobody changes their own role, Admin included.
     await put(admin, admin, profile(admin, { role: "MANAGER" }), 403, "admin changes own role");
     await put(manager, manager, profile(manager, { role: "FIELD" }), 403, "manager changes own role");
     // Normal management still works.
-    await call(employees.POST(await request("/api/employees", manager, newEmployee("FIELD"))), 201, "manager creates field");
+    await call(employees.POST(await request("/api/employees", manager, newEmployee("FIELD"))), 202, "manager invites field");
     await put(manager, field, profile(field, { role: "MECHANIC" }), 200, "manager changes field to mechanic");
-    await call(employees.POST(await request("/api/employees", admin, newEmployee("ADMIN"))), 201, "admin creates admin");
+    await call(employees.POST(await request("/api/employees", admin, newEmployee("ADMIN"))), 202, "admin invites admin");
+    // Spec 3.3 rule 2: only an Admin gives the Manager role or changes a Manager's role / active state.
+    await call(employees.POST(await request("/api/employees", manager, newEmployee("MANAGER"))), 403, "manager invites manager");
+    await put(manager, field, profile(field, { role: "MANAGER" }), 403, "manager promotes to manager");
+    await put(manager, manager2, profile(manager2, { role: "FIELD" }), 403, "manager demotes manager");
+    await put(manager, manager2, profile(manager2, { isActive: false }), 403, "manager deactivates manager");
+    // Rule 3: nobody changes their own active state.
+    await put(admin, admin, profile(admin, { isActive: false }), 403, "admin deactivates self");
     await put(admin, manager2, profile(manager2, { role: "ADMIN" }), 200, "admin promotes manager2");
     await put(admin, manager2, profile(manager2, { role: "MANAGER" }), 200, "admin demotes manager2 back");
     // Admins are unaffected: an Admin may still edit or deactivate another Admin.
@@ -64,7 +71,7 @@ async function main() {
     await put(admin, admin, profile(admin, { isSafetyReviewer: true }), 403, "admin self-grants reviewer");
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: manager.id } })).isSafetyReviewer, false);
     // A5: Office can never be a reviewer.
-    await call(employees.POST(await request("/api/employees", admin, newEmployee("OFFICE", { isSafetyReviewer: true }))), 400, "office reviewer on create");
+    await call(employees.POST(await request("/api/employees", admin, newEmployee("OFFICE", { isSafetyReviewer: true }))), 400, "reviewer flag on invite (given after joining)");
     await put(admin, office, profile(office, { isSafetyReviewer: true }), 400, "office reviewer on edit");
     // Another Manager appoints manager2; manager2 may remove their own flag later.
     const granted = await put(manager, manager2, profile(manager2, { isSafetyReviewer: true }), 200, "manager appoints manager2");

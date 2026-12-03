@@ -34,21 +34,30 @@ async function main() {
     const createName = "Synthetic QA appointed reviewer " + randomUUID().slice(0, 8);
     const createEmail = randomUUID() + "@example.invalid";
     const reviewCheckbox = reviewerPage.getByRole("checkbox", { name: "Safety reviewer" });
-    await reviewCheckbox.waitFor();
-    assert.ok(await reviewCheckbox.isDisabled());
-    await reviewerPage.getByLabel("Full Name", { exact: true }).fill(createName);
+    // Spec 3.3: the setup page invites (email + role only: no password, no reviewer flag until the person joins).
+    await reviewerPage.getByLabel("Email", { exact: true }).waitFor();
+    assert.equal(await reviewerPage.getByLabel("Password", { exact: true }).count(), 0);
+    assert.equal(await reviewCheckbox.count(), 0);
     await reviewerPage.getByLabel("Email", { exact: true }).fill(createEmail);
-    await reviewerPage.getByLabel("Password", { exact: true }).fill(randomUUID());
     await reviewerPage.locator("form select").selectOption("MANAGER");
-    await reviewCheckbox.check();
     const [creation] = await Promise.all([
       reviewerPage.waitForResponse((response) => response.url().endsWith("/api/employees") && response.request().method() === "POST"),
-      reviewerPage.getByRole("button", { name: "Create Employee", exact: true }).click()
+      reviewerPage.getByRole("button", { name: "Send invite", exact: true }).click()
     ]);
-    assert.equal(creation.status(), 201);
-    await reviewerPage.getByText("Employee created successfully.", { exact: true }).waitFor();
-    const created = await db.user.findUniqueOrThrow({ where: { companyId_email: { companyId: "cmp_geofields", email: createEmail } } });
-    assert.equal(created.isSafetyReviewer, true);
+    assert.equal(creation.status(), 202);
+    await reviewerPage.getByText(/^Invite sent\./).waitFor();
+    assert.equal(await db.user.count({ where: { email: createEmail } }), 0, "no membership until the invite is accepted");
+    // Stand-in for the accepted invite: the membership row, then the reviewer flag through the edit form.
+    const created = await db.user.create({ data: { companyId: "cmp_geofields", email: createEmail, fullName: createName, role: "MANAGER", passwordHash: "account-login-only" } });
+    await reviewerPage.goto("/employees/setup?workspace=all-projects&employeeId=" + created.id);
+    await reviewerPage.getByText("Editing employee: " + createName, { exact: true }).waitFor();
+    await reviewCheckbox.check();
+    const [granted] = await Promise.all([
+      reviewerPage.waitForResponse((response) => response.url().includes("/api/employees/" + created.id) && response.request().method() === "PUT"),
+      reviewerPage.getByRole("button", { name: "Update Employee", exact: true }).click()
+    ]);
+    assert.equal(granted.status(), 200);
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: created.id } })).isSafetyReviewer, true);
     const page = await openAs(office);
     await page.goto("/employees?workspace=all-projects");
     const reviewerRow = page.getByRole("article").filter({ hasText: createEmail });

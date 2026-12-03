@@ -82,3 +82,14 @@ export function needsTwoFactorEnrollment(input: { role: UserRole; amr: readonly 
 export async function accountHasTotpRequiredMembership(accountId: string) {
   return (await unscopedPrisma.user.count({ where: { accountId, status: "ACTIVE", isActive: true, role: { in: ["ADMIN", "MANAGER"] } } })) > 0;
 }
+
+/**
+ * Sign-in emails of the given accounts (spec section 10 item 6: the employees list reads the email through the
+ * account relation). Only ids the caller already read from its own company's memberships are passed in.
+ */
+export async function accountEmails(accountIds: string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(accountIds)];
+  if (ids.length === 0) return new Map();
+  const rows = await unscopedPrisma.account.findMany({ where: { id: { in: ids } }, select: { id: true, email: true } });
+  return new Map(rows.map((r) => [r.id, r.email]));
+}

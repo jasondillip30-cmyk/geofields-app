@@ -17,42 +17,73 @@ export function employeeAccessFailure(error: unknown) {
 }
 
 export async function lockEmployeeAccess(tx: ScopedTransactionClient, actorId: string, targetId = actorId) {
-  const rows = await rawScoped<EmployeeAccess[]>(tx, "employee access lock", (company) => Prisma.sql`
-    SELECT "id", "role", "isActive", "isSafetyReviewer", "fullName"
-    FROM "User" WHERE "id" IN (${actorId}, ${targetId}) AND ${company()}
+  // One statement, ordered by id: the actor, the target and every ACTIVE Admin membership of the company (the
+  // last-Admin guard of spec 3.3 rule 4 reads the locked set, so two parallel demotions cannot both pass).
+  const rows = await rawScoped<Array<EmployeeAccess & { status: string }>>(tx, "employee access lock", (company) => Prisma.sql`
+    SELECT "id", "role", "isActive", "isSafetyReviewer", "fullName", "status"::text AS "status"
+    FROM "User"
+    WHERE ("id" IN (${actorId}, ${targetId}) OR ("role" = 'ADMIN'::"UserRole" AND "isActive" AND "status" = 'ACTIVE'::"MembershipStatus"))
+      AND ${company()}
     ORDER BY "id" FOR UPDATE
   `);
   const actor = rows.find(({ id }) => id === actorId);
   if (!actor || !isSafetyReviewerEligible(actor.role, actor.isActive)) {
     throw new EmployeeAccessError("Only active Managers and Admins can manage employee access.", 403);
   }
-  return { actor, target: rows.find(({ id }) => id === targetId) };
+  const activeAdminIds = rows.filter((r) => r.role === "ADMIN" && r.isActive && r.status === "ACTIVE").map((r) => r.id);
+  return { actor, target: rows.find(({ id }) => id === targetId), activeAdminIds };
 }
 
 /**
- * Sentinel M2 and Scout F-4: employee management cannot be used to escalate access.
- * Only an Admin creates, promotes, demotes, re-passwords, edits, deactivates or
- * deletes Admin accounts (consistent with "only Admins create Managers");
- * nobody changes their own role; and nobody appoints themselves as a safety reviewer
- * (removing your own flag is fine).
+ * Spec 3.3 rule 4: a change that would leave the company without an ACTIVE Admin is refused. `activeAdminIds` comes
+ * from lockEmployeeAccess (rows locked FOR UPDATE in the same transaction).
+ */
+export function assertLastAdminKept(
+  activeAdminIds: readonly string[],
+  target: EmployeeAccess,
+  next: { role: UserRole; isActive: boolean } | "delete"
+) {
+  if (!activeAdminIds.includes(target.id)) return;
+  const staysAdmin = next !== "delete" && next.role === "ADMIN" && next.isActive;
+  if (!staysAdmin && activeAdminIds.length <= 1) {
+    throw new EmployeeAccessError("This company needs at least one active Admin. Make someone else an Admin first.", 409);
+  }
+}
+
+/**
+ * Sentinel M2, Scout F-4 and spec 3.3 rules 2 and 3: employee management cannot be used to escalate access.
+ * - Only an Admin creates, promotes, demotes, edits, deactivates or deletes Admin accounts.
+ * - Only an Admin gives the Manager role, and only an Admin changes the role or active state of a Manager or
+ *   deletes one (rule 2). A Manager may still edit a Manager's profile and reviewer flag (GF-5 decision).
+ * - Nobody changes their own role or active state, or deletes themselves (rule 3).
+ * - Nobody appoints themselves as a safety reviewer (removing your own flag is fine).
  */
 export function assertEmployeeChangeAllowed(
   actor: EmployeeAccess,
   target: EmployeeAccess | null | undefined,
-  next: { role: UserRole; isSafetyReviewer: boolean; passwordChanged?: boolean } | "delete"
+  next: { role: UserRole; isSafetyReviewer: boolean; isActive?: boolean; passwordChanged?: boolean } | "delete"
 ) {
   if (actor.role !== "ADMIN") {
     if (next === "delete") {
       if (target?.role === "ADMIN") throw new EmployeeAccessError("Only an Admin can remove an Admin account.", 403);
+      if (target?.role === "MANAGER") throw new EmployeeAccessError("Only an Admin can remove a Manager.", 403);
     } else if (next.role === "ADMIN" && target?.role !== "ADMIN") {
       throw new EmployeeAccessError("Only an Admin can create or promote Admin accounts.", 403);
     } else if (target?.role === "ADMIN") {
       throw new EmployeeAccessError("Only an Admin can change or deactivate an Admin account.", 403);
+    } else if (next.role === "MANAGER" && target?.role !== "MANAGER") {
+      throw new EmployeeAccessError("Only an Admin can give the Manager role.", 403);
+    } else if (target?.role === "MANAGER" && (next.role !== target.role || (next.isActive !== undefined && next.isActive !== target.isActive))) {
+      throw new EmployeeAccessError("Only an Admin can change the role or active state of a Manager.", 403);
     }
   }
-  if (target && next !== "delete" && target.id === actor.id) {
+  if (target && target.id === actor.id) {
+    if (next === "delete") throw new EmployeeAccessError("You cannot remove yourself here.", 403);
     if (next.role !== target.role) {
       throw new EmployeeAccessError("You cannot change your own role. Ask an Admin.", 403);
+    }
+    if (next.isActive !== undefined && next.isActive !== target.isActive) {
+      throw new EmployeeAccessError("You cannot deactivate or reactivate yourself. Ask an Admin.", 403);
     }
     if (next.isSafetyReviewer && !target.isSafetyReviewer) {
       throw new EmployeeAccessError("Another Manager or Admin must appoint you as a safety reviewer.", 403);
@@ -80,4 +111,27 @@ export async function auditSafetyReviewerChange(tx: ScopedTransactionClient, act
     before: { isSafetyReviewer: before }, after: { isSafetyReviewer: after },
     actor: { id: actor.id, name: actor.fullName, role: actor.role }
   });
+}
+
+/** Spec 3.3 rule 5: role change, deactivation, reactivation and removal write an AuditLog row. */
+export async function auditMembershipChange(
+  tx: ScopedTransactionClient,
+  actor: EmployeeAccess,
+  target: EmployeeAccess,
+  next: { role: UserRole; isActive: boolean } | "delete"
+) {
+  const entry = (action: string, description: string, before: Record<string, unknown>, after: Record<string, unknown>) => recordAuditLog({
+    db: tx, module: "employees", entityType: "employee", entityId: target.id, action, description, before, after,
+    actor: { id: actor.id, name: actor.fullName, role: actor.role }
+  });
+  if (next === "delete") {
+    await entry("remove_member", `Removed ${target.fullName}.`, { role: target.role, isActive: target.isActive }, {});
+    return;
+  }
+  if (next.role !== target.role) {
+    await entry("change_role", `Changed ${target.fullName} from ${target.role.toLowerCase()} to ${next.role.toLowerCase()}.`, { role: target.role }, { role: next.role });
+  }
+  if (next.isActive !== target.isActive) {
+    await entry(next.isActive ? "reactivate_member" : "deactivate_member", `${next.isActive ? "Reactivated" : "Deactivated"} ${target.fullName}.`, { isActive: target.isActive }, { isActive: next.isActive });
+  }
 }

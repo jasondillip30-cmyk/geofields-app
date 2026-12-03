@@ -20,6 +20,7 @@ interface Employee {
   currentAssignment: string | null;
   isActive: boolean;
   isSafetyReviewer: boolean;
+  status?: "PENDING" | "ACTIVE" | "REMOVED";
 }
 
 export default function EmployeesPage() {
@@ -83,7 +84,7 @@ export default function EmployeesPage() {
               href="/employees/setup"
               className="rounded-lg border border-brand-300 bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-800 hover:bg-brand-100"
             >
-              Create employee
+              Invite employee
             </Link>
           </section>
         </AccessGate>
@@ -113,7 +114,7 @@ export default function EmployeesPage() {
                 </span>,
                 employee.title || "-",
                 employee.currentAssignment || "-",
-                employee.isActive ? "Yes" : "No",
+                employee.status === "PENDING" ? "Awaiting approval" : employee.isActive ? "Yes" : "No",
                 <div key={`actions-${employee.id}`} className="flex gap-2">
                   <AccessGate permission="employees:manage">
                     <Link
