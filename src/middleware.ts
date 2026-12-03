@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { API_REQUEST_TOO_LARGE_MESSAGE, apiRequestTooLarge } from "@/lib/api-body-limit";
 import { getAllowedHomeHref } from "@/lib/auth/landing";
 import { CROSS_SITE_MESSAGE, sameSiteRequest } from "@/lib/auth/origin-check";
 import { canAccess } from "@/lib/auth/permissions";
@@ -69,6 +70,11 @@ export async function middleware(request: NextRequest) {
     host: request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || request.headers.get("host")
   })) {
     return NextResponse.json({ message: CROSS_SITE_MESSAGE }, { status: 403 });
+  }
+
+  // Block 7 (Sentinel optional): small JSON everywhere except the four receipt upload routes (src/lib/api-body-limit.ts).
+  if (isApiRoute && apiRequestTooLarge(pathname, request.headers.get("content-length"))) {
+    return NextResponse.json({ message: API_REQUEST_TOO_LARGE_MESSAGE }, { status: 413 });
   }
 
   if (normalizedAuthPath) {
