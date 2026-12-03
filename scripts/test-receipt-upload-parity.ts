@@ -129,7 +129,7 @@ async function main() {
     assert.equal(result.stage, "unsupported_upload");
   });
 
-  // Sentinel should-fix: the extract route uses the shared receipt check (readCheckedReceiptUpload): 10 MB at most and
+  // Sentinel should-fix: the extract route uses the shared receipt check (readCheckedReceiptUpload): 4 MB at most and
   // the first bytes decide the type; a receipt-looking name or declared type is not enough any more.
   await run("rejects a file whose bytes are not a receipt type, whatever its name or declared type", async () => {
     for (const [name, type] of [["receipt.jpg", ""], ["receipt.pdf", "application/octet-stream"], ["scan.png", "image/png"], ["IMG_1.HEIC", "image/heic"]] as const) {
@@ -143,8 +143,8 @@ async function main() {
     assert.equal(html.ok, false, "declared type outside the allowed list");
   });
 
-  await run("rejects uploads over 10 MB with 413", async () => {
-    const big = Buffer.alloc(10 * 1024 * 1024 + 1, 0);
+  await run("rejects uploads over 4 MB with 413", async () => {
+    const big = Buffer.alloc(4 * 1024 * 1024 + 1, 0);
     big.write("%PDF-1.7", 0, "ascii");
     const result = await resolveReceiptUploadIngestion(new File([toBlobPart(big)], "big.pdf", { type: "application/pdf" }));
     assert.equal(result.ok, false);
@@ -221,30 +221,18 @@ async function main() {
     assert.ok((result.auditMetadata.normalized.height || 0) <= 3200);
   });
 
-  await run("allows practical PNG normalization for oversized artifacts", async () => {
-    const oversizedPng = await sharp({
-      create: {
-        width: 1800,
-        height: 1800,
-        channels: 3,
-        background: { r: 127, g: 127, b: 127 }
-      }
-    })
+  // Block 7: receipts are 4 MB at most, so the old "oversized PNG is converted for stability" case (over 8 MB) can no longer
+  // reach ingestion; the browser shrinks photos first (src/lib/receipt-upload-prepare.ts) and the server refuses the rest.
+  await run("refuses a PNG over 4 MB with 413 (the browser shrinks photos before upload)", async () => {
+    const oversizedPng = await sharp({ create: { width: 1300, height: 1300, channels: 3, background: { r: 127, g: 127, b: 127 } } })
       .png({ compressionLevel: 0 })
       .toBuffer();
-    assert.ok(
-      oversizedPng.length > 8 * 1024 * 1024,
-      `Expected oversized PNG fixture >8MB, got ${oversizedPng.length} bytes`
-    );
-
-    const file = new File([toBlobPart(oversizedPng)], "oversized.png", { type: "image/png" });
-    const result = await resolveReceiptUploadIngestion(file);
-    assert.equal(result.ok, true);
-    if (!result.ok) {
-      return;
-    }
-    assert.equal(result.auditMetadata.normalization.pngConvertedForStability, true);
-    assert.equal(result.effectiveMimeType, "image/jpeg");
+    assert.ok(oversizedPng.length > 4 * 1024 * 1024, `Expected PNG fixture >4MB, got ${oversizedPng.length} bytes`);
+    const result = await resolveReceiptUploadIngestion(new File([toBlobPart(oversizedPng)], "oversized.png", { type: "image/png" }));
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.status, 413);
+    assert.equal(result.message, "The file is too large (4 MB maximum).");
   });
 
   await run("laptop and mobile-origin uploads produce parity review/comparison shape", async () => {

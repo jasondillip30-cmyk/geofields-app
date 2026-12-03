@@ -4,6 +4,8 @@ import path from "node:path";
 
 import { get, put } from "@vercel/blob";
 
+import { RECEIPT_MAX_BYTES, RECEIPT_TOO_LARGE_MESSAGE } from "@/lib/receipt-upload-constants";
+
 const types: Record<string, string> = {
   pdf: "application/pdf",
   jpg: "image/jpeg",
@@ -60,12 +62,11 @@ export async function savePrivateReceipt({
 }
 
 /**
- * Uploaded receipts (expenses, stock movements, service invoices; security-checklist audit Batch C #1): 10 MB at most,
+ * Uploaded receipts (expenses, stock movements, service invoices; security-checklist audit Batch C #1): 4 MB at most,
  * and only a PDF or a JPEG / PNG / WebP / HEIC / HEIF photo, decided by the file's first bytes (the browser's declared
  * type must also be one of these, or blank / octet-stream as some phones send). The stored type is the sniffed one.
  */
-export const RECEIPT_MAX_BYTES = 10 * 1024 * 1024;
-export const RECEIPT_TOO_LARGE_MESSAGE = "The file is too large (10 MB maximum).";
+export { RECEIPT_MAX_BYTES, RECEIPT_TOO_LARGE_MESSAGE };
 export const RECEIPT_TYPE_MESSAGE = "Use a PDF or a photo (JPG, PNG, WebP, HEIC).";
 const DECLARED_OK = new Set(["", "application/octet-stream", "application/pdf", "image/jpeg", "image/jpg", "image/png", "image/webp", "image/heic", "image/heif"]);
 const HEIF_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1", "heif"]);

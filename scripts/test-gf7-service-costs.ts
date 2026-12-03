@@ -83,7 +83,8 @@ async function main() {
     assert.equal((await uploadAs(field, "a.pdf", "application/pdf", 10)).status, 403);
     assert.equal((await uploadAs(mechanic, "a.pdf", "application/pdf", 10)).status, 403);
     assert.equal((await uploadAs(office, "a.exe", "application/x-msdownload", 10)).status, 415);
-    assert.equal((await uploadAs(office, "big.pdf", "application/pdf", 10 * 1024 * 1024 + 1)).status, 413);
+    assert.equal((await uploadAs(office, "big.pdf", "application/pdf", 4 * 1024 * 1024 + 1)).status, 413, "over 4 MB (block 7)");
+    assert.equal((await uploadAs(office, "ok.pdf", "application/pdf", 4 * 1024 * 1024)).status, 201, "exactly 4 MB still fits");
     assert.equal((await uploadAs(office, "fake.jpg", "image/jpeg", 64)).status, 415, "declared a photo, bytes are not");
     const uploaded = await uploadAs(office, "truck-invoice.pdf", "application/pdf", 64);
     assert.equal(uploaded.status, 201);

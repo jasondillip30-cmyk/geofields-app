@@ -1,6 +1,6 @@
-// Scout block-5 F10: a receipt upload over 10 MB used to be cut off by Next's request-body cap (10 MB, applied because
+// Scout block-5 F10: a receipt upload over the size limit (then 10 MB, now 4 MB, block 7) used to be cut off by Next's request-body cap (10 MB, applied because
 // the app has a middleware), so request.formData() threw: 500 on expenses and stock, a generic 200 "Unable to extract"
-// on the extractor. Now (1) next.config raises that cap to RECEIPT_BODY_CAP_BYTES (above the file limit, so a legal 10 MB
+// on the extractor. Now (1) next.config raises that cap to RECEIPT_BODY_CAP_BYTES (above the file limit, so a legal 4 MB
 // file plus its multipart envelope is not itself truncated) and (2) every receipt route reads its multipart body through
 // readReceiptFormData, which enforces the limit itself:
 //   - a Content-Length over the limit is refused before the body is read;
@@ -8,10 +8,10 @@
 //     the request is refused as soon as the count passes the limit (the stream is cancelled; nothing is buffered beyond it);
 //   - a body that is not readable multipart is a 400, not a 500.
 // The file's own size, declared type and magic bytes are still checked by readCheckedReceiptUpload (private-receipt-storage).
-import { RECEIPT_MAX_BYTES, RECEIPT_TOO_LARGE_MESSAGE } from "@/lib/private-receipt-storage";
+import { RECEIPT_ENVELOPE_BYTES, RECEIPT_MAX_BYTES, RECEIPT_TOO_LARGE_MESSAGE } from "@/lib/receipt-upload-constants";
 
-/** The multipart envelope and the other form fields of any receipt route fit well inside 1 MB. */
-export const RECEIPT_REQUEST_MAX_BYTES = RECEIPT_MAX_BYTES + 1024 * 1024;
+/** The largest legal receipt request: the file limit plus the multipart envelope and the other form fields. */
+export const RECEIPT_REQUEST_MAX_BYTES = RECEIPT_MAX_BYTES + RECEIPT_ENVELOPE_BYTES;
 export const RECEIPT_UNREADABLE_MESSAGE = "The upload could not be read. Choose the file again.";
 
 export type ReceiptFormResult = { ok: true; form: FormData } | { ok: false; status: 400 | 413; message: string };

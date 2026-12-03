@@ -338,7 +338,7 @@ async function handlePOST(request: NextRequest) {
       return apiError(status, message);
     }
 
-    // Scout F10: the 10 MB limit is enforced here (413 with the friendly message), not by Next's body cap (which cut the
+    // Scout F10: the size limit (4 MB) is enforced here (413 with the friendly message), not by Next's body cap (which cut the
     // body and ended in a 200 "Unable to extract").
     const read = await readReceiptFormData(request);
     if (!read.ok) return apiError(read.status, read.message);
@@ -351,7 +351,7 @@ async function handlePOST(request: NextRequest) {
       return apiError(400, "Receipt file is required.");
     }
     // Sentinel should-fix: checked before anything reads it (the remote extractor too), like every receipt upload:
-    // 10 MB at most, the first bytes decide the type (no extension fallback).
+    // 4 MB at most, the first bytes decide the type (no extension fallback).
     if (receiptFileEntry.size <= 0) return apiError(400, "Receipt file is empty.");
     let checkedUploadType: string;
     try {

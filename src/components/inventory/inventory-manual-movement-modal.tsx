@@ -5,6 +5,8 @@ import Link from "next/link";
 
 import { FilterSelect, InputField } from "@/components/inventory/inventory-page-shared";
 import { inventoryMovementTypeOptions } from "@/lib/inventory";
+import { RECEIPT_PREPARING_MESSAGE, RECEIPT_UPLOAD_HINT } from "@/lib/receipt-upload-constants";
+import { useReceiptFilePreparer } from "@/lib/use-receipt-file-preparer";
 import type {
   InventoryItemRow,
   InventoryLocation,
@@ -47,6 +49,7 @@ export function InventoryManualMovementModal({
   const [isMounted, setIsMounted] = useState(open);
   const [isVisible, setIsVisible] = useState(open);
   const [fallbackItems, setFallbackItems] = useState<InventoryItemRow[]>([]);
+  const receiptPicker = useReceiptFilePreparer();
 
   useEffect(() => {
     let timeoutId: number | undefined;
@@ -169,7 +172,7 @@ export function InventoryManualMovementModal({
 
         <form
           onSubmit={(event) => {
-            if (saving) {
+            if (saving || receiptPicker.preparing) {
               event.preventDefault();
               return;
             }
@@ -331,9 +334,22 @@ export function InventoryManualMovementModal({
                 <input
                   type="file"
                   accept="image/*,.pdf"
-                  onChange={(event) => onFormChange({ receiptFile: event.target.files?.[0] || null })}
+                  onChange={(event) => {
+                    // Block 7: shrink a photo first; refuse a PDF or file over 4 MB before the upload starts.
+                    const picked = event.target.files?.[0] || null;
+                    const input = event.target;
+                    onFormChange({ receiptFile: null });
+                    void receiptPicker.prepare(picked).then((file) => {
+                      onFormChange({ receiptFile: file });
+                      if (!file && picked) input.value = "";
+                    });
+                  }}
+                  disabled={receiptPicker.preparing}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                 />
+                <span className="mt-1 block text-[11px] normal-case tracking-normal text-slate-600">{RECEIPT_UPLOAD_HINT}</span>
+                {receiptPicker.preparing && <span className="mt-1 block text-[11px] normal-case tracking-normal text-ink-700" role="status">{RECEIPT_PREPARING_MESSAGE}</span>}
+                {receiptPicker.error && <span className="mt-1 block text-[11px] normal-case tracking-normal text-red-700" role="alert">{receiptPicker.error}</span>}
               </label>
             </div>
           </section>

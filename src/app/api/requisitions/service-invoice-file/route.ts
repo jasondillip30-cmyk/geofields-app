@@ -4,13 +4,14 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { ReceiptUploadRejected, savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
+import { RECEIPT_MAX_BYTES, RECEIPT_TOO_LARGE_MESSAGE } from "@/lib/receipt-upload-constants";
 import { readReceiptFormData } from "@/lib/receipt-upload-request";
 import { canRaiseOrPostServiceRequisition } from "@/lib/service-requisition";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 
-const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_BYTES = RECEIPT_MAX_BYTES; // 4 MB (block 7)
 const ALLOWED_TYPES = new Set([
   "application/pdf",
   "image/jpeg",
@@ -38,7 +39,7 @@ async function handlePOST(request: NextRequest) {
     return NextResponse.json({ message: "Choose the invoice or receipt photo." }, { status: 400 });
   }
   if (file.size > MAX_BYTES) {
-    return NextResponse.json({ message: "The file is too large (10 MB maximum)." }, { status: 413 });
+    return NextResponse.json({ message: RECEIPT_TOO_LARGE_MESSAGE }, { status: 413 });
   }
   if (!ALLOWED_TYPES.has(file.type)) {
     return NextResponse.json({ message: "Use a PDF or a photo (JPG, PNG, WebP, HEIC)." }, { status: 415 });

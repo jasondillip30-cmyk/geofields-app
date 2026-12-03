@@ -7,6 +7,8 @@ import { InputField } from "@/components/inventory/receipt-intake-panel-fields";
 import { ReceiptIntakeCameraScanner } from "@/components/inventory/receipt-intake-camera-scanner";
 import { formatPercent } from "@/components/inventory/receipt-intake-scan-utils";
 import { ReceiptFileLink } from "@/components/ui/receipt-file-link";
+import { RECEIPT_PREPARING_MESSAGE, RECEIPT_UPLOAD_HINT } from "@/lib/receipt-upload-constants";
+import { useReceiptFilePreparer } from "@/lib/use-receipt-file-preparer";
 import type {
   CameraScanConfirmPayload,
   CameraSessionState,
@@ -102,6 +104,7 @@ export function ReceiptIntakeScanStep({
   setFollowUpStage: (stage: ReceiptFollowUpStage) => void;
   resetScanSessionState: () => void;
 }) {
+  const filePicker = useReceiptFilePreparer();
   return (
     <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
       <p className="text-sm font-semibold text-slate-900">Step 1: Enter receipt details</p>
@@ -181,14 +184,27 @@ export function ReceiptIntakeScanStep({
               <input
                 type="file"
                 accept="image/*,.pdf"
-                onChange={(event) => handleReceiptFileChange(event.target.files?.[0] || null)}
+                onChange={(event) => {
+                  // Block 7: shrink a photo first; refuse a PDF or file over 4 MB before the upload starts.
+                  const picked = event.target.files?.[0] || null;
+                  const input = event.target;
+                  handleReceiptFileChange(null);
+                  void filePicker.prepare(picked).then((file) => {
+                    handleReceiptFileChange(file);
+                    if (!file && picked) input.value = "";
+                  });
+                }}
+                disabled={filePicker.preparing}
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
               />
+              <span className="mt-1 block text-xs normal-case tracking-normal text-slate-600">{RECEIPT_UPLOAD_HINT}</span>
+              {filePicker.preparing && <span className="mt-1 block text-xs normal-case tracking-normal text-ink-700" role="status">{RECEIPT_PREPARING_MESSAGE}</span>}
+              {filePicker.error && <span className="mt-1 block text-xs normal-case tracking-normal text-red-700" role="alert">{filePicker.error}</span>}
             </label>
             <button
               type="button"
               onClick={() => void handleExtract({ userInitiated: true })}
-              disabled={!receiptFile || extracting || !receiptWorkflowChoice}
+              disabled={!receiptFile || extracting || filePicker.preparing || !receiptWorkflowChoice}
               className="gf-btn-primary"
             >
               {extractState === "UPLOADING" ? "Capturing..." : extractState === "PROCESSING" ? "Reading..." : "Scan Receipt"}

@@ -480,7 +480,7 @@ async function parseMovementInput(request: NextRequest, owner: string) {
   const contentType = request.headers.get("content-type") || "";
 
   if (contentType.includes("multipart/form-data")) {
-    // Scout F10: the 10 MB limit is enforced here (413), not by Next's body cap (which made this a 500).
+    // Scout F10: the size limit (4 MB) is enforced here (413), not by Next's body cap (which made this a 500).
     const read = await readReceiptFormData(request);
     if (!read.ok) return { ok: false as const, response: NextResponse.json({ message: read.message }, { status: read.status }) };
     const formData = read.form;

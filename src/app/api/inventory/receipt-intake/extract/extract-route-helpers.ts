@@ -119,7 +119,7 @@ export async function resolveReceiptUploadIngestion(receipt: File): Promise<Rece
     };
   }
 
-  // Sentinel should-fix: the same check as every other receipt upload (private-receipt-storage.ts): 10 MB at most,
+  // Sentinel should-fix: the same check as every other receipt upload (private-receipt-storage.ts): 4 MB at most,
   // the declared type must be an allowed one (or blank / octet-stream), and the file's first bytes decide the type.
   // No fallback to the declared type or the file name's extension.
   let originalFileBuffer: Buffer;

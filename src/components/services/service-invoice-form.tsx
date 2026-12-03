@@ -4,6 +4,8 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useRole } from "@/components/layout/role-provider";
+import { RECEIPT_PREPARING_MESSAGE, RECEIPT_UPLOAD_HINT } from "@/lib/receipt-upload-constants";
+import { useReceiptFilePreparer } from "@/lib/use-receipt-file-preparer";
 import { serviceTypeLabel } from "@/lib/service-requisition";
 import { readServiceApiError, type ServiceRequestRow } from "./service-types";
 
@@ -32,6 +34,7 @@ export function ServiceInvoiceForm({
   const canEnterManualRate = role === "MANAGER" || role === "ADMIN";
   const [receipt, setReceipt] = useState<{ receiptUrl: string; receiptFileName: string } | null>(null);
   const [uploading, setUploading] = useState(false);
+  const picker = useReceiptFilePreparer();
   const [supplier, setSupplier] = useState(row.requestedVendorName || "");
   const [invoiceDate, setInvoiceDate] = useState(row.service?.serviceDate || "");
   const [invoiceNumber, setInvoiceNumber] = useState("");
@@ -42,6 +45,13 @@ export function ServiceInvoiceForm({
   const [manualReason, setManualReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Block 7: a photo is shrunk first; a PDF or file over 4 MB is refused here, before anything is sent.
+  async function pick(picked: File) {
+    setError(null);
+    const file = await picker.prepare(picked);
+    if (file) await upload(file);
+  }
 
   async function upload(file: File) {
     setUploading(true);
@@ -139,7 +149,10 @@ export function ServiceInvoiceForm({
       </h4>
       <label className="block text-sm text-ink-700">
         <span className="mb-1 block">Invoice or receipt photo (required)</span>
-        <input type="file" accept="application/pdf,image/*" disabled={uploading} onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); }} />
+        <input type="file" accept="application/pdf,image/*" disabled={uploading || picker.preparing} onChange={(event) => { const file = event.target.files?.[0]; if (file) void pick(file); }} />
+        <span className="mt-1 block text-xs text-ink-600">{RECEIPT_UPLOAD_HINT}</span>
+        {picker.preparing && <span className="mt-1 block text-ink-700" role="status">{RECEIPT_PREPARING_MESSAGE}</span>}
+        {picker.error && <span className="mt-1 block text-red-700" role="alert">{picker.error}</span>}
         {receipt && <span className="mt-1 block text-emerald-700">Attached: {receipt.receiptFileName}</span>}
       </label>
       <label className="block text-sm text-ink-700">

@@ -1,6 +1,6 @@
 // Security-checklist audit Batch C #1: expense and stock-movement receipt uploads (and the service-invoice upload,
 // which shares the storage call) accept only a PDF or a JPEG / PNG / WebP / HEIC photo, decided by the file's magic
-// bytes, at most 10 MB; otherwise 415 / 413 and nothing is stored. Local disposable Postgres and a temp folder only.
+// bytes, at most 4 MB; otherwise 415 / 413 and nothing is stored. Local disposable Postgres and a temp folder only.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
@@ -70,7 +70,7 @@ async function main() {
         ["svg", { data: SVG, name: "r.svg", type: "image/svg+xml" }, 415],
         ["html declared", { data: PDF, name: "r.html", type: "text/html" }, 415],
         ["text pdf", { data: bytes("not really a pdf"), name: "r.pdf", type: "application/pdf" }, 415],
-        ["over 10 MB", { data: big, name: "big.pdf", type: "application/pdf" }, 413]
+        ["over 4 MB", { data: big, name: "big.pdf", type: "application/pdf" }, 413]
       ];
       for (const [name, file, status] of cases) {
         const r = await call(file);
@@ -79,11 +79,11 @@ async function main() {
     }
     assert.equal(await stored(), 0, "nothing stored for a refused file");
 
-    // Scout block-5 F10: 12 MB bodies (past the file limit AND the request limit) on all four receipt routes: 413 with the
+    // Scout block-5 F10: 5 MB bodies (past the file limit AND the request limit) on all four receipt routes: 413 with the
     // friendly message, never a 500 / 200; also with no Content-Length and with a lying (understated) one. Nothing stored.
-    const twelve = new Uint8Array(12 * 1024 * 1024);
+    const twelve = new Uint8Array(5 * 1024 * 1024);
     twelve.set(PDF);
-    const tooLarge = "The file is too large (10 MB maximum).";
+    const tooLarge = "The file is too large (4 MB maximum).";
     const bigForm = (field: string, fields: Record<string, string>) => {
       const form = new FormData();
       for (const [k, v] of Object.entries(fields)) form.set(k, v);
@@ -107,11 +107,11 @@ async function main() {
           : new NextRequest("http://localhost" + url, { method: "POST", headers, body: new ReadableStream<Uint8Array>({ start(c) { for (let i = 0; i < raw.length; i += 65536) c.enqueue(raw.subarray(i, i + 65536)); c.close(); } }), duplex: "half" } as ConstructorParameters<typeof NextRequest>[1]);
         const res = await route(request);
         const body = (await res.json().catch(() => null)) as { message?: string } | null;
-        assert.equal(res.status, 413, `${label} (${mode}) over 10 MB: 413`);
+        assert.equal(res.status, 413, `${label} (${mode}) over 4 MB: 413`);
         assert.equal(body?.message, tooLarge, `${label} (${mode}): friendly message`);
       }
     }
-    assert.equal(await stored(), 0, "nothing stored for the 12 MB uploads");
+    assert.equal(await stored(), 0, "nothing stored for the 5 MB uploads");
 
     // Allowed: a real PNG, a PDF and a HEIC with a blank declared type (some phones send none) are stored with the
     // sniffed type.
@@ -121,7 +121,7 @@ async function main() {
     }
     const files = (await readdir(path.join(root, manager.id))).map((f) => f.split(".").at(-1)).sort();
     assert.deepEqual(files, ["heic", "pdf", "png"]);
-    console.log("receipt uploads passed: magic-byte allowlist and 10 MB cap on expense and movement uploads; 12 MB gets a clean 413 on expense, stock, extract and service invoice (with or without Content-Length); refused files are not stored");
+    console.log("receipt uploads passed: magic-byte allowlist and 4 MB cap on expense and movement uploads; 5 MB gets a clean 413 on expense, stock, extract and service invoice (with or without Content-Length); refused files are not stored");
   } finally {
     await base.$disconnect();
     await rm(root, { recursive: true, force: true });
