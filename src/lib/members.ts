@@ -7,6 +7,7 @@ import { recordAuditLog } from "@/lib/audit";
 import { canGrantRole, parseMemberRole } from "@/lib/auth/member-rules";
 import { sessionVersionBump } from "@/lib/auth/session-version";
 import { requireCompanyId } from "@/lib/db/company-context";
+import { verifyAccountOfApprovedMembership } from "@/lib/auth/accounts/approval-verification";
 import { revokeMembershipSessions } from "@/lib/auth/accounts/login-sessions";
 import { assertEmployeeChangeAllowed, assertLastAdminKept, auditMembershipChange, auditSafetyReviewerChange, EmployeeAccessError, lockEmployeeAccess } from "@/lib/employee-reviewer-access";
 import { prisma } from "@/lib/prisma";
@@ -39,6 +40,20 @@ export async function approveMembership(actorId: string, membershipId: string, r
         description: `Changed ${target.fullName} from ${target.role.toLowerCase()} to ${role.toLowerCase()} at approval.`, before: { role: target.role }, after: { role },
         actor: { id: actor.id, name: actor.fullName, role: actor.role }
       });
+    }
+    // Wave 1 (plan 9, Resend deferred; Frankie's decision): an ADMIN's approval also marks the person's email verified, in this same
+    // transaction, only through this company's membership row, and revokes any verification code still live. A Manager's approval
+    // does not (an Admin vouches for the address). The audit row names the actor, the target account, the company and the action.
+    if (actor.role === "ADMIN") {
+      const verification = await verifyAccountOfApprovedMembership(tx, target.id);
+      if (verification?.newlyVerified) {
+        await recordAuditLog({
+          db: tx, module: "employees", entityType: "employee", entityId: target.id, action: "email_verified_by_approval",
+          description: `Email marked verified by ${actor.fullName} (Admin) when approving ${target.fullName}.`,
+          after: { accountId: verification.accountId, companyId: requireCompanyId("approveMembership"), membershipId: target.id, revokedVerificationRows: verification.revokedVerificationRows },
+          actor: { id: actor.id, name: actor.fullName, role: actor.role }
+        });
+      }
     }
     return updated;
   });
