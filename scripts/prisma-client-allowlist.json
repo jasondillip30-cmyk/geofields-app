@@ -42,6 +42,7 @@
     "scripts/test-mc-session.ts": "multi-company test: base client builds two companies, changes their status and edits LoginSession / Account rows to check the per-request session check",
     "scripts/test-mc-verify-email.ts": "multi-company test: base client seeds a migrated membership and reads Account / AccountToken rows written by the verification routes",
     "scripts/test-mc-login-account.ts": "multi-company test: base client seeds synthetic accounts, memberships and a second company, and reads AccountEvent rows",
+    "scripts/test-mc-verify-throttle.ts": "multi-company test (droppable with the verify throttle): base client reads Account, AccountToken and LoginThrottle rows",
     "scripts/test-mc-signup-throttle.ts": "multi-company test (droppable with the send throttle): base client seeds an account and reads LoginThrottle rows",
     "scripts/test-mc-signup.ts": "multi-company test: base client reads Account and AccountToken rows written by the signup route",
     "scripts/test-mc-two-factor-throttle.ts": "multi-company test (permanent 2FA throttle): base client seeds synthetic memberships, reads and clears AuthThrottle rows, and stands in for the next TOTP window",

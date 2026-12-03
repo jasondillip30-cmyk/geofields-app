@@ -179,3 +179,34 @@ export async function reserveSendAttempt(keys: SendThrottleKeys, random: () => n
   if (keys.ip) caps.set(keys.ip, SEND_THROTTLE.maxPerIp);
   return reserveThrottleKeys(caps, SEND_THROTTLE.windowMs, SEND_THROTTLE.lockMs, random);
 }
+
+/**
+ * Email verification guesses (spec 3.1, `vc:` / `vi:` keys; DROPPABLE-THROTTLE), on top of the 5 tries per code row:
+ * at most 5 code attempts per account (or per typed address when it has no account, so the answer is the same)
+ * across rows, and 20 per client IP, per 15 minutes. A right code clears the account key; the IP key stays.
+ */
+export const VERIFY_THROTTLE = { windowMs: 15 * 60 * 1000, lockMs: 15 * 60 * 1000, maxPerAccount: 5, maxPerIp: 20 } as const;
+
+export type VerifyThrottleKeys = { subject: string | null; ip: string | null };
+
+export function verifyThrottleKeys(input: { accountId?: string | null; email?: unknown; ip: string }): VerifyThrottleKeys {
+  const typed = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+  const subject = input.accountId ? `acct|${input.accountId}` : typed ? `email|${typed}` : null;
+  const ip = input.ip.trim();
+  return {
+    subject: subject ? "vc:" + sha256(`v2|${subject}`) : null,
+    ip: ip && ip !== UNKNOWN_IP && ip !== "-" ? "vi:" + sha256(`v2|verify-ip|${ip}`) : null
+  };
+}
+
+export async function reserveVerifyAttempt(keys: VerifyThrottleKeys, random: () => number = Math.random): Promise<boolean> {
+  const caps = new Map<string, number>();
+  if (keys.subject) caps.set(keys.subject, VERIFY_THROTTLE.maxPerAccount);
+  if (keys.ip) caps.set(keys.ip, VERIFY_THROTTLE.maxPerIp);
+  if (caps.size === 0) return true;
+  return reserveThrottleKeys(caps, VERIFY_THROTTLE.windowMs, VERIFY_THROTTLE.lockMs, random);
+}
+
+export async function clearVerifyThrottle(keys: VerifyThrottleKeys) {
+  if (keys.subject) await unscopedPrisma.loginThrottle.deleteMany({ where: { keyHash: keys.subject } });
+}
