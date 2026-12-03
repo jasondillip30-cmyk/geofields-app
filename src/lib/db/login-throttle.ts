@@ -127,10 +127,11 @@ async function reserveThrottleKeys(caps: Map<string, number>, windowMs: number, 
 /**
  * Deletes expired rows, at most `limit` per call (no cron: reserveLoginAttempt runs this on a few percent of attempts).
  * A row is expired when it was last updated more than a window ago (so its window is over) and holds no live lock.
- * Locked rows and rows touched in the last window stay. Send keys (`s%`, 1 h) and invite-send keys (`ia:`, 1 h;
- * `ic:`, 1 d) keep their longer windows, the same way, so a count just under the cap is not reset at 15 minutes
- * (Sentinel B2-04 gap). Skips rows another writer holds. Returns the number deleted; a failure here never fails a
- * sign-in (it returns 0).
+ * Locked rows and rows touched in the last window stay. Send and signup keys (`s%`, 1 h, including `s:`/`si:`,
+ * `sr:`/`sri:`, and the split invite/join signup prefixes `sie:`/`sit:`/`sii:` and `sje:`/`sjt:`/`sji:`) and
+ * invite-send keys (`ia:`, 1 h; `ic:`, 1 d) keep their longer windows, the same way, so a count just under the
+ * cap is not reset at 15 minutes (Sentinel B2-04 gap). Skips rows another writer holds. Returns the number
+ * deleted; a failure here never fails a sign-in (it returns 0).
  */
 export async function purgeExpiredLoginThrottle(limit: number = LOGIN_THROTTLE.cleanupBatch): Promise<number> {
   try {
@@ -161,9 +162,10 @@ export async function clearLoginThrottle(keys: LoginThrottleKeys) {
 }
 
 /**
- * Email sends (spec 3.1, `s:` keys; DROPPABLE-THROTTLE): at most 5 verification / signup mails per address and 10
- * per client IP per hour, counted on every request that would send (never cleared). The caller answers the same 202
- * either way and still pays the same bcrypt work, so a refused send looks like any other.
+ * Email sends (spec 3.1, `s:` / `si:` keys; DROPPABLE-THROTTLE): at most 5 verification / resend mails per address
+ * and 10 per client IP per hour, counted on every request that would send (never cleared). The caller answers the
+ * same 202 either way and still pays the same bcrypt work, so a refused send looks like any other. Signup itself
+ * no longer uses these keys (see INVITE_SIGNUP_THROTTLE and JOIN_SIGNUP_THROTTLE).
  */
 export const SEND_THROTTLE = { windowMs: 60 * 60 * 1000, lockMs: 60 * 60 * 1000, maxPerEmail: 5, maxPerIp: 10 } as const;
 
@@ -183,6 +185,58 @@ export async function reserveSendAttempt(keys: SendThrottleKeys, random: () => n
   if (keys.ip) caps.set(keys.ip, SEND_THROTTLE.maxPerIp);
   return reserveThrottleKeys(caps, SEND_THROTTLE.windowMs, SEND_THROTTLE.lockMs, random);
 }
+
+/**
+ * Signup throttles (DROPPABLE-THROTTLE; Sentinel Wave 1 re-check should-fix). Invite and join never share a
+ * counter: prefixes and key material are distinct, and tokens are stored only as SHA-256 (never the raw token).
+ * Invite (a token already bound to one email): 5 per email, 10 per invite token, 60 per IP, per hour.
+ * Join (a shared link): 5 per email, 40 per join token, 30 per IP, per hour.
+ */
+export const INVITE_SIGNUP_THROTTLE = { windowMs: 60 * 60 * 1000, lockMs: 60 * 60 * 1000, maxPerEmail: 5, maxPerToken: 10, maxPerIp: 60 } as const;
+export const JOIN_SIGNUP_THROTTLE = { windowMs: 60 * 60 * 1000, lockMs: 60 * 60 * 1000, maxPerEmail: 5, maxPerToken: 40, maxPerIp: 30 } as const;
+
+export type SignupThrottleKeys = { email: string; token: string | null; ip: string | null };
+
+function hashedSignupToken(token: unknown) {
+  return typeof token === "string" && token.length > 0 ? sha256(token) : null;
+}
+
+export function inviteSignupThrottleKeys(input: { email: string; token: unknown; ip: string }): SignupThrottleKeys {
+  const email = input.email.trim().toLowerCase();
+  const tokenHash = hashedSignupToken(input.token);
+  const ip = input.ip.trim();
+  return {
+    email: "sie:" + sha256(`v2|signup-invite-email|${email}`),
+    token: tokenHash ? "sit:" + sha256(`v2|signup-invite-token|${tokenHash}`) : null,
+    ip: ip && ip !== UNKNOWN_IP && ip !== "-" ? "sii:" + sha256(`v2|signup-invite-ip|${ip}`) : null
+  };
+}
+
+export function joinSignupThrottleKeys(input: { email: string; token: unknown; ip: string }): SignupThrottleKeys {
+  const email = input.email.trim().toLowerCase();
+  const tokenHash = hashedSignupToken(input.token);
+  const ip = input.ip.trim();
+  return {
+    email: "sje:" + sha256(`v2|signup-join-email|${email}`),
+    token: tokenHash ? "sjt:" + sha256(`v2|signup-join-token|${tokenHash}`) : null,
+    ip: ip && ip !== UNKNOWN_IP && ip !== "-" ? "sji:" + sha256(`v2|signup-join-ip|${ip}`) : null
+  };
+}
+
+export async function reserveInviteSignupAttempt(keys: SignupThrottleKeys, random: () => number = Math.random): Promise<boolean> {
+  const caps = new Map<string, number>([[keys.email, INVITE_SIGNUP_THROTTLE.maxPerEmail]]);
+  if (keys.token) caps.set(keys.token, INVITE_SIGNUP_THROTTLE.maxPerToken);
+  if (keys.ip) caps.set(keys.ip, INVITE_SIGNUP_THROTTLE.maxPerIp);
+  return reserveThrottleKeys(caps, INVITE_SIGNUP_THROTTLE.windowMs, INVITE_SIGNUP_THROTTLE.lockMs, random);
+}
+
+export async function reserveJoinSignupAttempt(keys: SignupThrottleKeys, random: () => number = Math.random): Promise<boolean> {
+  const caps = new Map<string, number>([[keys.email, JOIN_SIGNUP_THROTTLE.maxPerEmail]]);
+  if (keys.token) caps.set(keys.token, JOIN_SIGNUP_THROTTLE.maxPerToken);
+  if (keys.ip) caps.set(keys.ip, JOIN_SIGNUP_THROTTLE.maxPerIp);
+  return reserveThrottleKeys(caps, JOIN_SIGNUP_THROTTLE.windowMs, JOIN_SIGNUP_THROTTLE.lockMs, random);
+}
+
 
 /**
  * Password reset sends get their own bucket (`sr:` / `sri:`, Sentinel B2-07): the same caps and 1 h window as
