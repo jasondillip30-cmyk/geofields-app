@@ -2,7 +2,7 @@
 // link does not require approval; a new person on the same link still joins ACTIVE; an Admin's email invite may
 // reactivate a REMOVED member. Local disposable Postgres only, synthetic data.
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 
 import { acceptInvite, acceptJoinLink } from "../src/lib/auth/accounts/joining";

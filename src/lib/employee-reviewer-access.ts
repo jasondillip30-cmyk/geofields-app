@@ -16,7 +16,11 @@ export function employeeAccessFailure(error: unknown) {
   throw error;
 }
 
-export async function lockEmployeeAccess(tx: ScopedTransactionClient, actorId: string, targetId = actorId) {
+/**
+ * `requireManager: false` is for a member acting on their own membership (leave, spec 3.3 item 6): the actor only
+ * has to be an ACTIVE, active member; everything else (the last-Admin set) is locked the same way.
+ */
+export async function lockEmployeeAccess(tx: ScopedTransactionClient, actorId: string, targetId = actorId, options: { requireManager?: boolean } = {}) {
   // One statement, ordered by id: the actor, the target and every ACTIVE Admin membership of the company (the
   // last-Admin guard of spec 3.3 rule 4 reads the locked set, so two parallel demotions cannot both pass).
   const rows = await rawScoped<Array<EmployeeAccess & { status: string }>>(tx, "employee access lock", (company) => Prisma.sql`
@@ -27,7 +31,9 @@ export async function lockEmployeeAccess(tx: ScopedTransactionClient, actorId: s
     ORDER BY "id" FOR UPDATE
   `);
   const actor = rows.find(({ id }) => id === actorId);
-  if (!actor || !isSafetyReviewerEligible(actor.role, actor.isActive)) {
+  if (options.requireManager === false) {
+    if (!actor || !actor.isActive || actor.status !== "ACTIVE") throw new EmployeeAccessError("Member not found.", 404);
+  } else if (!actor || !isSafetyReviewerEligible(actor.role, actor.isActive)) {
     throw new EmployeeAccessError("Only active Managers and Admins can manage employee access.", 403);
   }
   const activeAdminIds = rows.filter((r) => r.role === "ADMIN" && r.isActive && r.status === "ACTIVE").map((r) => r.id);
@@ -113,19 +119,27 @@ export async function auditSafetyReviewerChange(tx: ScopedTransactionClient, act
   });
 }
 
-/** Spec 3.3 rule 5: role change, deactivation, reactivation and removal write an AuditLog row. */
+/** Spec 3.3 rule 5 and item 4: role change, deactivation, reactivation, removal, leaving and denial write AuditLog. */
 export async function auditMembershipChange(
   tx: ScopedTransactionClient,
   actor: EmployeeAccess,
   target: EmployeeAccess,
-  next: { role: UserRole; isActive: boolean } | "delete"
+  next: { role: UserRole; isActive: boolean } | "delete" | "leave" | "deny"
 ) {
   const entry = (action: string, description: string, before: Record<string, unknown>, after: Record<string, unknown>) => recordAuditLog({
     db: tx, module: "employees", entityType: "employee", entityId: target.id, action, description, before, after,
     actor: { id: actor.id, name: actor.fullName, role: actor.role }
   });
   if (next === "delete") {
-    await entry("remove_member", `Removed ${target.fullName}.`, { role: target.role, isActive: target.isActive }, {});
+    await entry("remove_member", `Removed ${target.fullName}.`, { role: target.role, isActive: target.isActive, status: "ACTIVE" }, { status: "REMOVED", isActive: false });
+    return;
+  }
+  if (next === "leave") {
+    await entry("leave_company", `${target.fullName} left the company.`, { role: target.role, isActive: target.isActive, status: "ACTIVE" }, { status: "REMOVED", isActive: false });
+    return;
+  }
+  if (next === "deny") {
+    await entry("membership_denied", `Denied ${target.fullName}'s request to join.`, { role: target.role, status: "PENDING" }, { status: "REMOVED" });
     return;
   }
   if (next.role !== target.role) {

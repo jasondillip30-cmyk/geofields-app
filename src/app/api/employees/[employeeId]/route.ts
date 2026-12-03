@@ -4,6 +4,7 @@ import { requireApiPermission } from "@/lib/auth/api-guard";
 import { sessionVersionBump } from "@/lib/auth/session-version";
 import { parseMemberRole, roleOfferedInCompany } from "@/lib/auth/member-rules";
 import { assertEmployeeChangeAllowed, assertLastAdminKept, auditMembershipChange, auditSafetyReviewerChange, EmployeeAccessError, employeeAccessFailure, lockEmployeeAccess, resolveSafetyReviewerFlag } from "@/lib/employee-reviewer-access";
+import { denyMembership, removeMembership } from "@/lib/members";
 import { prisma } from "@/lib/prisma";
 import { requireCompanyId, withCompanyRequest } from "@/lib/db/company-context";
 
@@ -108,15 +109,11 @@ async function handleDELETE(
 
   const { employeeId } = await params;
   try {
-    await prisma.$transaction(async (tx) => {
-      const { actor, target, activeAdminIds } = await lockEmployeeAccess(tx, auth.session.userId, employeeId);
-      if (!target) throw new EmployeeAccessError("Employee not found.", 404);
-      assertEmployeeChangeAllowed(actor, target, "delete");
-      assertLastAdminKept(activeAdminIds, target, "delete");
-      if (target.isSafetyReviewer) throw new EmployeeAccessError("Remove safety reviewer access before deleting this employee.", 409);
-      await auditMembershipChange(tx, actor, target, "delete");
-      await tx.user.delete({ where: { id: employeeId } });
-    });
+    // Sentinel B2-12: no hard delete. A PENDING person is denied, anyone else removed (spec 3.3 item 6); the row
+    // stays, so invites, links and business rows that point to it keep working.
+    const status = await prisma.user.findFirst({ where: { id: employeeId }, select: { status: true } });
+    if (status?.status === "PENDING") await denyMembership(auth.session.userId, employeeId);
+    else await removeMembership(auth.session.userId, employeeId);
     return NextResponse.json({ ok: true });
   } catch (error) { return employeeAccessFailure(error); }
 }

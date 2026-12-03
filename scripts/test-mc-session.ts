@@ -160,13 +160,16 @@ async function main() {
     await base.company.update({ where: { id: A }, data: { status: "ACTIVE" } });
     assert.equal(await status(listClients(withToken("/api/clients", tA4))), 200);
 
-    // Deleting a membership that has signed in removes its session rows too (LoginSession -> User ON DELETE CASCADE).
+    // Removing a membership that has signed in (DELETE is removal since Sentinel B2-12: the row stays as REMOVED)
+    // revokes its session rows and the token stops working at once.
     const temp = await mk(A, "temp-a", "OFFICE");
     const tTemp = await testSessionToken(temp.id);
     assert.equal(await sessionOk(tTemp), 200);
     const del = await deleteEmployee(withToken(`/api/employees/${temp.id}`, tA4, { method: "DELETE" }), { params: Promise.resolve({ employeeId: temp.id }) });
     assert.equal(del.status, 200, await del.clone().text());
-    assert.equal(await base.loginSession.count({ where: { membershipId: temp.id } }), 0);
+    assert.equal(await base.loginSession.count({ where: { membershipId: temp.id, revokedAt: null } }), 0, "sessions revoked");
+    assert.ok(await base.loginSession.count({ where: { membershipId: temp.id } }) > 0, "rows kept (revoked)");
+    assert.equal((await base.user.findUniqueOrThrow({ where: { id: temp.id } })).status, "REMOVED", "row kept");
     assert.equal(await sessionOk(tTemp), 401);
 
     console.log("session test passed: LoginSession row + account sv + membership msv + company re-checked per request; cross-company/account/membership, legacy, challenge-as-cookie, revoked, expired, disabled, removed and inactive-company sessions rejected; logout revokes; role/password/active changes bump msv");
