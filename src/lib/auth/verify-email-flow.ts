@@ -13,7 +13,7 @@ import { clearSessionCookie, signVerifyStepToken } from "@/lib/auth/session";
 import { completeSignIn, requestClientIp } from "@/lib/auth/sign-in";
 import { clearSignupTicketCookie, readSignupTicket } from "@/lib/auth/signup-ticket";
 
-export const RESEND_MESSAGE = "If this address still needs verifying, we sent a new code.";
+export { MAIL_UNCONFIGURED_VERIFY_MESSAGE, RESEND_MESSAGE } from "@/lib/auth/verify-email-messages";
 export const STEP_EXPIRED_MESSAGE = "This step has expired. Sign in, or ask for a password reset.";
 
 export function requestCookie(request: Request, name: string): string | null {

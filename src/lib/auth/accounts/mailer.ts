@@ -35,3 +35,8 @@ export function getAccountMailer(): AccountMailer {
 export function setAccountMailerForTests(mailer: AccountMailer | null) {
   current = mailer ?? stubMailer;
 }
+
+/** False while the default stub (or the named unconfigured Resend placeholder) is in use: nothing is delivered. */
+export function accountMailIsConfigured(): boolean {
+  return current !== stubMailer && current !== unconfiguredResendMailer;
+}

@@ -140,6 +140,14 @@ async function main() {
     assert.match(page, /signup-needs-link/, "without a token the page says so instead of showing the form");
     const card = readFileSync("src/app/invite/join-shared.tsx", "utf8");
     assert.match(card, /href="\/signup"/, "the invite and join pages link to /signup");
+    assert.match(card, /this invite link is for/, "invite wording matches copy-links, not 'was sent to'");
+    assert.match(card, /Request submitted/, "join approval is 'submitted', not 'sent'");
+    assert.doesNotMatch(card, /Request sent/);
+    assert.doesNotMatch(card, /the invite was sent to|the link you were sent|enter your code/);
+    assert.doesNotMatch(SIGNUP_TOKEN_REQUIRED_MESSAGE, /sent/);
+    assert.doesNotMatch(SIGNUP_TOKEN_EMAIL_MESSAGE, /sent/);
+    assert.match(SIGNUP_TOKEN_REQUIRED_MESSAGE, /link you were given/);
+    assert.match(SIGNUP_TOKEN_EMAIL_MESSAGE, /invite link is for/);
     assert.doesNotMatch(card, /href=\{?[`"]\/signup[?#]/, "without the token in the link");
     assert.match(readFileSync("src/lib/auth/token-links.ts", "utf8"), /export function pendingSignupToken/);
   } finally {

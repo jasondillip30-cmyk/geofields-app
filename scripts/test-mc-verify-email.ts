@@ -20,10 +20,10 @@ import { POST as setPassword } from "../src/app/api/auth/verify-email/password/r
 import { POST as resend } from "../src/app/api/auth/verify-email/resend/route";
 import { GET as listClients } from "../src/app/api/clients/route";
 import { VERIFY_FAILURE_MESSAGE } from "../src/lib/auth/accounts/email-verification";
-import { setAccountMailerForTests, type AccountMail } from "../src/lib/auth/accounts/mailer";
+import { accountMailIsConfigured, setAccountMailerForTests, type AccountMail } from "../src/lib/auth/accounts/mailer";
 import { resolveAuthSecretBytes } from "../src/lib/auth/secret";
 import { verifyAnySessionToken } from "../src/lib/auth/session";
-import { RESEND_MESSAGE, STEP_EXPIRED_MESSAGE } from "../src/lib/auth/verify-email-flow";
+import { MAIL_UNCONFIGURED_VERIFY_MESSAGE, RESEND_MESSAGE, STEP_EXPIRED_MESSAGE } from "../src/lib/auth/verify-email-flow";
 import { middleware } from "../src/middleware";
 import { NextRequest } from "next/server";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
@@ -228,10 +228,29 @@ async function main() {
     const v8l = await post(verifyLink, "/api/auth/verify-email/link", { token: lastCode("other8l@example.invalid").token }, { gf_session: newToken, gf_signup: s8l.set.gf_signup! });
     assert.deepEqual(v8l.body, v8.body, "code page and email link answer alike");
     // The page: a verified, signed-in person is not sent to /choose-company when the code is for someone else.
-    const page = readFileSync("src/app/verify-email/page.tsx", "utf8");
+    const page = readFileSync("src/app/verify-email/verify-form.tsx", "utf8");
     assert.match(page, /forSomeoneElse/);
     assert.match(page, /if \(forSomeoneElse\) setOtherSignedIn/);
     assert.match(page, /else router\.replace\("\/choose-company"\)/);
+    assert.match(page, /MAIL_UNCONFIGURED_VERIFY_MESSAGE/);
+    assert.match(page, /mailConfigured/);
+    for (const old of [/we emailed/i, /We sent a 6-digit/i, /we sent a new code/i]) {
+      assert.ok(!old.test(page), `old mail wording is gone from /verify-email: ${old}`);
+    }
+    assert.match(readFileSync("src/app/verify-email/page.tsx", "utf8"), /accountMailIsConfigured\(\)/, "the page reads whether mail is configured on the server");
+
+    // When mail is the stub (Wave 1), resend still answers 202 but tells the person to ask an Admin (same body for any address).
+    assert.equal(accountMailIsConfigured(), true, "this test's capture mailer counts as configured");
+    setAccountMailerForTests(null);
+    assert.equal(accountMailIsConfigured(), false);
+    const beforeStub = mail.length;
+    for (const email of ["nobody-stub@example.invalid", "resend@example.invalid"]) {
+      const r = await post(resend, "/api/auth/verify-email/resend", { email });
+      assert.deepEqual({ status: r.status, body: r.body }, { status: 202, body: { message: MAIL_UNCONFIGURED_VERIFY_MESSAGE } }, email);
+    }
+    assert.equal(mail.length, beforeStub, "the stub delivers nothing");
+    setAccountMailerForTests({ async send(m) { mail.push(m); } });
+
 
     // 9. Block 7 (Sentinel should-fix): no password, no session from the ticket path. The ticket matches and the code is right,
     //    but the account has no password (cleared / taken back), so the answer is /login, never a signed-in session.

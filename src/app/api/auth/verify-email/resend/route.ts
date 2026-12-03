@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 
 import { getAccountSummary } from "@/lib/auth/accounts/accounts";
 import { resendEmailVerification } from "@/lib/auth/accounts/email-verification";
-import { readVerifier, RESEND_MESSAGE } from "@/lib/auth/verify-email-flow";
+import { accountMailIsConfigured } from "@/lib/auth/accounts/mailer";
+import { MAIL_UNCONFIGURED_VERIFY_MESSAGE, readVerifier, RESEND_MESSAGE } from "@/lib/auth/verify-email-flow";
 import { enterRequestCompanyContext, withCompanyRequest } from "@/lib/db/company-context";
 import { loginClientIp, reserveSendAttempt, sendThrottleKeys } from "@/lib/db/login-throttle";
 
@@ -20,7 +21,7 @@ async function handlePOST(request: Request) {
       await resendEmailVerification(verifier.accountId, verifier.ticket);
     }
   }
-  return NextResponse.json({ message: RESEND_MESSAGE }, { status: 202 });
+  return NextResponse.json({ message: accountMailIsConfigured() ? RESEND_MESSAGE : MAIL_UNCONFIGURED_VERIFY_MESSAGE }, { status: 202 });
 }
 
 export const POST = withCompanyRequest(handlePOST);

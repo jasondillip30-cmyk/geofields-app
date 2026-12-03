@@ -12,8 +12,9 @@ import { PRODUCT_NAME } from "@/lib/brand";
 
 const INPUT = "mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 outline-none ring-brand-300 focus:ring";
 
-// Spec 3.1 signup. The answer is the same "Check your email" for every valid request; the code and link arrive by
-// email, and /verify-email takes the code.
+// Spec 3.1 signup. Wave 1 (copy-links): a join-link signup goes on to sign in and ask to join (an Admin approves and
+// confirms the email). An invite for this address confirms it, so the person signs in to accept. Messages talk about
+// the link they were given, not about mail being sent.
 export default function SignupPage() {
   const router = useRouter();
   const [form, setForm] = useState({ firstName: "", surname: "", email: "", password: "" });
@@ -45,7 +46,7 @@ export default function SignupPage() {
         setLink(null);
       }
       // Wave 1: an invite for this address confirms it, so the account is ready (201) and the person signs in to accept; 409 means
-      // an account for the address already exists (sign in instead). Join links still go through email verification (202).
+      // an account for the address already exists (sign in instead). A join-link signup (202) goes on to sign in and ask to join.
       if (response.status === 409 && payload.code === "ACCOUNT_EXISTS") {
         setExistingNext(safeNextPath(payload.next) ?? "/login");
         return setError(payload.message);

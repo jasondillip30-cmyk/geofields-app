@@ -15,7 +15,7 @@ type Kind = "invite" | "join";
 
 const COPY: Record<Kind, { title: string; intro: string; action: string; api: string; failure: string }> = {
   invite: {
-    title: "Accept your invite", intro: "Sign in with the email address the invite was sent to, then accept it.",
+    title: "Accept your invite", intro: "Sign in with the email address this invite link is for, then accept it.",
     action: "Accept invite", api: "/api/invites/accept", failure: "This invite is not valid."
   },
   join: {
@@ -103,7 +103,7 @@ export function JoinCard({ kind, legacyToken }: { kind: Kind; legacyToken?: stri
   }
   if (pending) {
     return (
-      <Card title="Request sent">
+      <Card title="Request submitted">
         <p className="mt-1 text-sm text-ink-600">An Admin of the company has to approve your request. You can sign in again once they have. Their approval also confirms your email address.</p>
       </Card>
     );
@@ -121,7 +121,7 @@ export function JoinCard({ kind, legacyToken }: { kind: Kind; legacyToken?: stri
         )}
         {verify && (
           <p className="text-sm text-ink-700">
-            Verify your email address first: <Link className="text-brand-700 underline" href="/verify-email">enter your code</Link>; you will come back to this page to finish.
+            Verify your email address first. Ask an Admin to verify you or to send you an invite link, or <Link className="text-brand-700 underline" href="/verify-email">open the verification page</Link>; you will come back to this page to finish.
           </p>
         )}
         <button type="button" disabled={loading || !token} onClick={() => void accept()} className={BUTTON}>
