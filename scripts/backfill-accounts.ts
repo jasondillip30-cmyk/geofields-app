@@ -1,17 +1,22 @@
-// Accounts backfill (spec 5 step 6a): one Account per distinct normalised email, User.accountId set. Stops on
-// any pre-flight finding. Idempotent and batched. Refuses production targets before connecting; running it on
-// production needs Jason's approval and its own reviewed change.
+// Accounts backfill (spec 5 step 6a): one Account per distinct normalised email, User.accountId set. Stops on any pre-flight
+// finding. Idempotent and batched.
+//   node --import tsx scripts/backfill-accounts.ts --preflight [--allow-production]   read-only report, exit 2 on a blocking finding
+//   node --import tsx scripts/backfill-accounts.ts [--allow-production]               the backfill
+// A production target needs the explicit --allow-production flag AND the host guard: the database host must be listed in
+// GEOFIELDS_PROD_DB_HOSTS (an unlisted remote host is refused even with the flag). Running it on production is Jason-gated
+// (see the Wave 1 report, runbook step M1). Details and the options: scripts/lib/backfill-cli.ts.
 import { PrismaClient } from "@prisma/client";
 
-import { assertCliNotOnProdDatabase } from "../src/lib/prod-db-guard";
-import { backfillAccounts } from "./lib/account-backfill";
+import { assertBackfillTarget, parseBackfillArgs, runBackfillCli } from "./lib/backfill-cli";
 
 async function main() {
-  if (process.env.VERCEL_ENV === "production" || process.env.NODE_ENV === "production") throw new Error("Backfill refused: production environment.");
-  assertCliNotOnProdDatabase();
+  const argv = process.argv.slice(2);
+  assertBackfillTarget(process.env, parseBackfillArgs(argv)); // before any connection is made
   const db = new PrismaClient();
   try {
-    console.log(JSON.stringify(await backfillAccounts(db)));
+    const { exitCode, output } = await runBackfillCli(db, argv, process.env);
+    console.log(JSON.stringify(output, null, 2));
+    process.exitCode = exitCode;
   } finally {
     await db.$disconnect();
   }
