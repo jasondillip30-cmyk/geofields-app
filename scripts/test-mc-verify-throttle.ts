@@ -14,6 +14,7 @@ import { VERIFY_FAILURE_MESSAGE } from "../src/lib/auth/accounts/email-verificat
 import { setAccountMailerForTests, type AccountMail } from "../src/lib/auth/accounts/mailer";
 import { LOGIN_THROTTLED_MESSAGE, VERIFY_THROTTLE } from "../src/lib/db/login-throttle";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
+import { signupToken } from "./lib/signup-token-fixture";
 
 async function main() {
   assertMcTestDatabaseUrl();
@@ -23,6 +24,7 @@ async function main() {
   const mail: AccountMail[] = [];
   setAccountMailerForTests({ async send(m) { mail.push(m); } });
   let n = 0;
+  let tok: Record<string, string> = {}; // Wave 1 (R2): a live join token for the signups
   const post = async (handler: (r: Request) => Promise<Response>, path: string, body: unknown, ip: string = `203.0.113.${++n % 250}`, cookie = "") => {
     const res = await handler(new Request("http://localhost" + path, {
       method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": ip, ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body)
@@ -35,9 +37,10 @@ async function main() {
   const locked = { status: 429, message: LOGIN_THROTTLED_MESSAGE };
   try {
     assert.equal(await base.account.count(), 0, "start with an empty disposable database");
+    tok = await signupToken(base);
 
     // 1. vc: 5 code attempts per account across IPs and code rows; then even the right code is refused.
-    const s1 = await post(signup, "/api/auth/signup", { firstName: "A", surname: "B", email: "vc@example.invalid", password: "a long enough pass" });
+    const s1 = await post(signup, "/api/auth/signup", { firstName: "A", surname: "B", email: "vc@example.invalid", password: "a long enough pass", ...tok });
     const ticket = "gf_signup=" + s1.res.cookies.get("gf_signup")!.value;
     for (let i = 0; i < 3; i++) assert.equal((await post(verifyCode, "/api/auth/verify-email", { email: "vc@example.invalid", code: wrong(codeFor("vc@example.invalid")) }, undefined, ticket)).status, 400);
     await backdate("vc@example.invalid");
@@ -55,7 +58,7 @@ async function main() {
     assert.deepEqual({ status: g.status, message: g.body.message }, locked, "no account: same lock");
 
     // 2. A right code clears the account key: 4 misses, success, then the count starts again.
-    await post(signup, "/api/auth/signup", { firstName: "A", surname: "B", email: "clear@example.invalid", password: "a long enough pass" });
+    await post(signup, "/api/auth/signup", { firstName: "A", surname: "B", email: "clear@example.invalid", password: "a long enough pass", ...tok });
     for (let i = 0; i < 4; i++) await post(verifyCode, "/api/auth/verify-email", { email: "clear@example.invalid", code: wrong(codeFor("clear@example.invalid")) });
     assert.equal((await post(verifyCode, "/api/auth/verify-email", { email: "clear@example.invalid", code: codeFor("clear@example.invalid") })).status, 200);
     assert.equal(await base.loginThrottle.count({ where: { keyHash: { startsWith: "vc:" }, failures: { gte: 4 } } }), 2, "vc and ghost stay, clear@ key gone");
@@ -71,7 +74,7 @@ async function main() {
     assert.equal((await post(verifyCode, "/api/auth/verify-email", { email: "fresh@example.invalid", code: "123456" }, "198.51.100.78")).status, 400, "another address unaffected");
 
     // 4. Re-send shares the s: cap with signup: 1 signup + 4 re-sends mail, the rest answer 202 and send nothing.
-    await post(signup, "/api/auth/signup", { firstName: "A", surname: "B", email: "cap@example.invalid", password: "a long enough pass" });
+    await post(signup, "/api/auth/signup", { firstName: "A", surname: "B", email: "cap@example.invalid", password: "a long enough pass", ...tok });
     for (let i = 0; i < 6; i++) {
       await backdate("cap@example.invalid");
       assert.equal((await post(resend, "/api/auth/verify-email/resend", { email: "cap@example.invalid" })).status, 202);

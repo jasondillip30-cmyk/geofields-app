@@ -90,6 +90,22 @@ export function forgetStoredToken(kind: TokenLinkKind) {
 }
 
 /**
+ * Wave 1 (R2): the invite or join token waiting in this tab, for /signup to send in its POST body. Browser only. It is read
+ * from this tab's sessionStorage (put there by the invite or join page); it never goes in a URL.
+ */
+export function pendingSignupToken(): { kind: "invite" | "join"; token: string } | null {
+  try {
+    for (const kind of ["invite", "join"] as const) {
+      const token = window.sessionStorage.getItem(storageKey(kind));
+      if (token) return { kind, token };
+    }
+  } catch {
+    // storage blocked
+  }
+  return null;
+}
+
+/**
  * Scout block-4 F4: the invite or join page whose token is still waiting in this tab (the person left it to sign in
  * or sign up), or null. Browser only; never returns the token itself.
  */

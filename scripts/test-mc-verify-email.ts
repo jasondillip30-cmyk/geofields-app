@@ -27,6 +27,7 @@ import { RESEND_MESSAGE, STEP_EXPIRED_MESSAGE } from "../src/lib/auth/verify-ema
 import { middleware } from "../src/middleware";
 import { NextRequest } from "next/server";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
+import { signupToken } from "./lib/signup-token-fixture";
 
 type Jar = Record<string, string>;
 type Result = { status: number; body: Record<string, any>; set: Record<string, string | undefined> }; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -55,13 +56,15 @@ async function main() {
     assert.ok(m, `a code was mailed to ${to}`);
     return { code: m.code, token: new URL("http://x" + m.linkPath).searchParams.get("token")! };
   };
-  const doSignup = (email: string, password: string) => post(signup, "/api/auth/signup", { firstName: "Ver", surname: "Ify", email, password });
+  let tok: Record<string, string> = {}; // Wave 1 (R2): a live join token
+  const doSignup = (email: string, password: string) => post(signup, "/api/auth/signup", { firstName: "Ver", surname: "Ify", email, password, ...tok });
   const signIn = (email: string, password: string) => post(login, "/api/auth/login", { email, password });
   const wrong = (code: string) => (code === "000000" ? "111111" : "000000");
   const failed = { status: 400, message: VERIFY_FAILURE_MESSAGE };
   const backdate = (email: string) => base.accountToken.updateMany({ where: { email }, data: { sentAt: new Date(Date.now() - 2 * 60_000) } });
   try {
     assert.equal(await base.account.count(), 0, "start with an empty disposable database");
+    tok = await signupToken(base);
 
     // 1. Same browser (signup ticket), not signed in: code verifies, password kept, signed in (F9); ticket cookie cleared.
     const s1 = await doSignup("same@example.invalid", "first long password");

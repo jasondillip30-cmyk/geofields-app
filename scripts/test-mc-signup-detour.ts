@@ -21,6 +21,7 @@ import { GET as memberships } from "../src/app/api/account/memberships/route";
 import { setAccountMailerForTests, type AccountMail } from "../src/lib/auth/accounts/mailer";
 import { loginPageFor, safeAuthPush } from "../src/lib/auth/post-login";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
+import { signupToken } from "./lib/signup-token-fixture";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
 
 const sha = (v: string) => createHash("sha256").update(v).digest("hex");
@@ -45,11 +46,13 @@ async function main() {
     assert.ok(m, `a code was mailed to ${to}`);
     return { code: m.code, token: new URL("http://x" + m.linkPath).searchParams.get("token")! };
   };
-  const doSignup = (email: string) => post(signup, "/api/auth/signup", { firstName: "Det", surname: "Our", email, password: "detour long password" });
+  let tok: Record<string, string> = {}; // Wave 1 (R2): a live join token
+  const doSignup = (email: string) => post(signup, "/api/auth/signup", { firstName: "Det", surname: "Our", email, password: "detour long password", ...tok });
   const withSession = (set: Jar) => ({ gf_session: set.gf_session });
   try {
     assert.equal(await base.account.count(), 0, "start with an empty disposable database");
     const admin = await fx.member(COMPANY_A, "admin", "ADMIN");
+    tok = await signupToken(base);
     const linkToken = fx.newToken();
     await base.joinLink.create({ data: { companyId: COMPANY_A, tokenHash: sha(linkToken), role: "FIELD", requiresApproval: false, expiresAt: new Date(Date.now() + 86_400_000), createdById: admin.id } });
     const joinAs = async (jar: Jar, token = linkToken) => fx.json(joinAccept(fx.req("/api/join/accept", jar.gf_session ?? null, "POST", { token })));

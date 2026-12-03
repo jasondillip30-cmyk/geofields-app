@@ -1,19 +1,27 @@
 import { NextResponse } from "next/server";
 
 import { normaliseAccountEmail, normaliseName, registerAccount } from "@/lib/auth/accounts/accounts";
+import { checkSignupToken } from "@/lib/auth/accounts/joining";
 import { hashAccountPassword, passwordProblem, passwordProblemMessage } from "@/lib/auth/accounts/passwords";
 import { requestClientIp } from "@/lib/auth/sign-in";
+import { SIGNUP_TOKEN_EMAIL_MESSAGE, SIGNUP_TOKEN_INVALID_MESSAGE, SIGNUP_TOKEN_REQUIRED_MESSAGE } from "@/lib/auth/signup-messages";
 import { CHECK_EMAIL_MESSAGE, newSignupTicket, setSignupTicketCookie } from "@/lib/auth/signup-ticket";
 import { enterRequestCompanyContext, withCompanyRequest } from "@/lib/db/company-context";
 import { loginClientIp, reserveSendAttempt, sendThrottleKeys } from "@/lib/db/login-throttle";
 
-// Spec 3.1 signup: first name, surname, email, password. Input problems are a 400 (they say nothing about who has an
+// Spec 3.1 signup (+ Wave 1 R2: needs a live invite or join token in the body): first name, surname, email, password. Input problems are a 400 (they say nothing about who has an
 // account). Every valid request gets the same 202 "Check your email" after the same work, whether the address is
 // new, unverified or already in use (src/lib/auth/accounts/accounts.ts registerAccount). The browser gets the signup
 // ticket cookie (src/lib/auth/signup-ticket.ts). No session is issued: the person signs in after verifying.
 async function handlePOST(request: Request) {
   enterRequestCompanyContext(); // fresh, unbound company context for this request (first, synchronous statement)
   const body = await request.json().catch(() => null);
+  // Wave 1 (R2): a live invite or join token is required (looked at, not used up). Nothing is created or sent without it.
+  const tokenCheck = await checkSignupToken({ kind: body?.kind, token: body?.token }, normaliseAccountEmail(body?.email));
+  if (!tokenCheck.ok) {
+    const [message, code] = tokenCheck.reason === "missing" ? [SIGNUP_TOKEN_REQUIRED_MESSAGE, "SIGNUP_TOKEN_REQUIRED"] : tokenCheck.reason === "email" ? [SIGNUP_TOKEN_EMAIL_MESSAGE, "SIGNUP_TOKEN_EMAIL"] : [SIGNUP_TOKEN_INVALID_MESSAGE, "SIGNUP_TOKEN_INVALID"];
+    return NextResponse.json({ message, code }, { status: 400 });
+  }
   const firstName = normaliseName(body?.firstName);
   const surname = normaliseName(body?.surname);
   const email = normaliseAccountEmail(body?.email);

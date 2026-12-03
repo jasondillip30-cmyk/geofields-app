@@ -14,6 +14,7 @@ import { POST as signup } from "../src/app/api/auth/signup/route";
 import { setAccountMailerForTests, type AccountMail } from "../src/lib/auth/accounts/mailer";
 import { CHECK_EMAIL_MESSAGE } from "../src/lib/auth/signup-ticket";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
+import { signupToken } from "./lib/signup-token-fixture";
 
 const sha256 = (v: string) => createHash("sha256").update(v).digest("hex");
 
@@ -23,9 +24,10 @@ async function main() {
   const mail: AccountMail[] = [];
   setAccountMailerForTests({ async send(m) { mail.push(m); } });
   let ip = 0;
+  let tok: Record<string, string> = {}; // Wave 1 (R2): a live join token, set once the database is known to be empty
   const call = async (body: Record<string, unknown>) => {
     const res = await signup(new Request("http://localhost/api/auth/signup", {
-      method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": `198.51.100.${++ip % 250}` }, body: JSON.stringify(body)
+      method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": `198.51.100.${++ip % 250}` }, body: JSON.stringify({ ...tok, ...body })
     }));
     const cookie = (res as NextResponse).cookies.get("gf_signup");
     return { status: res.status, body: (await res.json()) as Record<string, unknown>, cookie, setCookie: res.headers.get("set-cookie") || "" };
@@ -33,6 +35,7 @@ async function main() {
   const person = (email: string, password = "a long enough pass") => ({ firstName: "  Ada ", surname: "Lovelace", email, password });
   try {
     assert.equal(await base.account.count(), 0, "start with an empty disposable database");
+    tok = await signupToken(base);
 
     // 1. Input problems: 400, nothing created, nothing mailed.
     for (const [body, label] of [

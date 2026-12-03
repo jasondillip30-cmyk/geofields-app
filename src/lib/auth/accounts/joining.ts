@@ -205,3 +205,36 @@ export async function acceptJoinLink(accountId: string, token: unknown, options:
   const alreadyMember = !result.created && result.status === "ACTIVE" ? { role: result.role } : undefined;
   return { ok: true, membershipId: result.id, companyId: found.companyId, state: result.status === "ACTIVE" ? "active" : "pending", ...(alreadyMember ? { alreadyMember } : {}) };
 }
+
+export { SIGNUP_TOKEN_EMAIL_MESSAGE, SIGNUP_TOKEN_INVALID_MESSAGE, SIGNUP_TOKEN_REQUIRED_MESSAGE } from "@/lib/auth/signup-messages";
+
+export type SignupTokenCheck = { ok: true } | { ok: false; reason: "missing" | "invalid" | "email" };
+
+/**
+ * Wave 1 (R2): /signup needs a live invite or join token. This only LOOKS: nothing is claimed, counted or changed, so the link
+ * still works for the accept step afterwards. Live = found, not revoked, not expired, company ACTIVE, and (invite) not yet
+ * accepted, (join link) under its maxUses. An invite is bound to its email: the signup address must be the invited one (it
+ * could never accept it otherwise). The creator's authority is re-checked at accept time (creatorStillAllowed), not here:
+ * signing up creates an account with no membership and no data. The token is never logged or put in a URL.
+ */
+export async function checkSignupToken(input: { kind: unknown; token: unknown }, email: string | null, now = new Date()): Promise<SignupTokenCheck> {
+  const { kind, token } = input;
+  if (token === undefined || token === null || token === "") return { ok: false, reason: "missing" };
+  if ((kind !== "invite" && kind !== "join") || typeof token !== "string" || !TOKEN_SHAPE.test(token)) return { ok: false, reason: "invalid" };
+  if (kind === "invite") {
+    const invite = await unscopedPrisma.userInvite.findUnique({
+      where: { tokenHash: sha256Hex(token) },
+      select: { email: true, acceptedAt: true, revokedAt: true, expiresAt: true, company: { select: { status: true } } }
+    });
+    if (!invite || invite.acceptedAt || invite.revokedAt || invite.expiresAt <= now || invite.company.status !== "ACTIVE") return { ok: false, reason: "invalid" };
+    if (email !== invite.email) return { ok: false, reason: "email" };
+    return { ok: true };
+  }
+  const link = await unscopedPrisma.joinLink.findUnique({
+    where: { tokenHash: sha256Hex(token) },
+    select: { revokedAt: true, expiresAt: true, maxUses: true, useCount: true, company: { select: { status: true } } }
+  });
+  if (!link || link.revokedAt || link.expiresAt <= now || link.company.status !== "ACTIVE") return { ok: false, reason: "invalid" };
+  if (link.maxUses !== null && link.useCount >= link.maxUses) return { ok: false, reason: "invalid" };
+  return { ok: true };
+}

@@ -11,6 +11,7 @@ import { setAccountMailerForTests, type AccountMail } from "../src/lib/auth/acco
 import { purgeExpiredLoginThrottle, SEND_THROTTLE, sendThrottleKeys } from "../src/lib/db/login-throttle";
 import { CHECK_EMAIL_MESSAGE } from "../src/lib/auth/signup-ticket";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
+import { signupToken } from "./lib/signup-token-fixture";
 
 async function main() {
   assertMcTestDatabaseUrl();
@@ -18,15 +19,17 @@ async function main() {
   const base = new PrismaClient();
   const mail: AccountMail[] = [];
   setAccountMailerForTests({ async send(m) { mail.push(m); } });
+  let tok: Record<string, string> = {}; // Wave 1 (R2): a live join token
   const call = async (email: string, ip: string | null) => {
     const res = await signup(new Request("http://localhost/api/auth/signup", {
       method: "POST", headers: { "content-type": "application/json", ...(ip ? { "x-forwarded-for": ip } : {}) },
-      body: JSON.stringify({ firstName: "Send", surname: "Throttle", email, password: "a long enough pass" })
+      body: JSON.stringify({ firstName: "Send", surname: "Throttle", email, password: "a long enough pass", ...tok })
     }));
     return { status: res.status, body: (await res.json()) as Record<string, unknown>, cookie: res.headers.get("set-cookie") || "" };
   };
   try {
     assert.equal(await base.account.count(), 0, "start with an empty disposable database");
+    tok = await signupToken(base);
     // 1. Per address: a verified owner gets at most 5 "someone tried to sign up" notes an hour, from any IPs.
     await base.account.create({ data: { email: "owner@example.invalid", firstName: "O", surname: "W", passwordHash: await hash("x-long-password", 4), emailVerifiedAt: new Date() } });
     for (let i = 0; i < 7; i++) {

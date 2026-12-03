@@ -127,6 +127,10 @@ export function JoinCard({ kind, legacyToken }: { kind: Kind; legacyToken?: stri
         <button type="button" disabled={loading || !token} onClick={() => void accept()} className={BUTTON}>
           {loading ? "Working..." : copy.action}
         </button>
+        {/* Wave 1 (R2): /signup needs this link's token; it waits in this tab's sessionStorage, never in the address. */}
+        <p className="text-sm text-ink-600">
+          New here? <Link className="text-brand-700 underline" href="/signup">Create an account</Link>; you will come back to this page to finish.
+        </p>
       </div>
     </Card>
   );
