@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { useRole } from "@/components/layout/role-provider";
 import { getDefaultRouteForRole } from "@/lib/auth/landing";
+import { AuthBrandHeader } from "@/components/brand/brand";
 import { PRODUCT_NAME } from "@/lib/brand";
 import type { UserRole } from "@/lib/types";
 
@@ -54,6 +55,7 @@ export default function ChooseCompanyPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
       <section className="w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 shadow-card">
+        <AuthBrandHeader />
         <h1 className="font-display text-2xl text-ink-900">Choose a company</h1>
         {data && <p className="mt-1 text-sm text-ink-600">Signed in to {PRODUCT_NAME} as {data.account.email}.</p>}
         {!data && !error && <p className="mt-4 text-sm text-ink-600">Loading your companies...</p>}

@@ -26,4 +26,4 @@ export const BRAND = {
 } as const;
 
 // Product name for user-facing text. New UI text uses this constant, never a hard-coded name.
-export const PRODUCT_NAME = "GeoFields";
+export const PRODUCT_NAME = BRAND.name;

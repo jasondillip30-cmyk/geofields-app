@@ -1,0 +1,43 @@
+import Image from "next/image";
+
+import { BRAND } from "@/lib/brand";
+
+// The one place the product brand is drawn (brand guidelines sections 2-4). The wordmark is always the approved
+// SVG artwork, never retyped text; black on light surfaces, white on dark; never narrower than 64 px; never placed
+// in one lockup with a tenant name (the tenant name is separate text from data).
+const MIN_WORDMARK_WIDTH = 64;
+
+type Tone = "black" | "white";
+
+export function Wordmark({ width = 112, tone = "black", className }: { width?: number; tone?: Tone; className?: string }) {
+  const w = Math.max(MIN_WORDMARK_WIDTH, Math.round(width));
+  return (
+    <Image
+      src={tone === "white" ? BRAND.assets.wordmarkWhite : BRAND.assets.wordmarkBlack}
+      alt={BRAND.name}
+      width={w}
+      height={Math.round(w / BRAND.wordmarkAspect)}
+      className={className}
+      unoptimized
+      priority
+    />
+  );
+}
+
+export function AppIcon({ size = 32, className }: { size?: number; className?: string }) {
+  return <Image src={BRAND.assets.appIcon} alt="" aria-hidden width={size} height={size} className={className} unoptimized />;
+}
+
+export function Tagline({ className }: { className?: string }) {
+  return <p className={className}>{BRAND.tagline}</p>;
+}
+
+/** Header for the signed-out screens (sign-in, sign-up, verify, choose company): wordmark, then the tagline. */
+export function AuthBrandHeader() {
+  return (
+    <div className="mb-5">
+      <Wordmark width={120} />
+      <Tagline className="mt-2 text-xs text-ink-500" />
+    </div>
+  );
+}

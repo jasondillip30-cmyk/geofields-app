@@ -7,7 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { getDefaultRouteForRole } from "@/lib/auth/landing";
 import { canAccess } from "@/lib/auth/permissions";
 import { getPermissionForPath } from "@/lib/auth/route-permissions";
-import { PRODUCT_NAME } from "@/lib/brand";
+import { AuthBrandHeader } from "@/components/brand/brand";
 import type { UserRole } from "@/lib/types";
 import { useRole } from "@/components/layout/role-provider";
 
@@ -138,6 +138,7 @@ function LoginShell({
     return (
       <main className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
         <section className="w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 shadow-card">
+          <AuthBrandHeader />
           <h1 className="font-display text-2xl text-ink-900">Two-step verification</h1>
           <p className="mt-1 text-sm text-ink-600">
             Enter the 6-digit code from your authenticator app, or one of your recovery codes.
@@ -177,9 +178,11 @@ function LoginShell({
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
+    // data-app is the dev-server identity marker (scripts/dev-server.ts APP_IDENTITY_MARKER); keep them in step.
+    <main data-app="gevro" className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
       <section className="w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 shadow-card">
-        <h1 className="font-display text-2xl text-ink-900">{PRODUCT_NAME} Sign In</h1>
+        <AuthBrandHeader />
+        <h1 className="font-display text-2xl text-ink-900">Sign in</h1>
         <p className="mt-1 text-sm text-ink-600">
           Sign in with your email and password. If you work for several companies, you choose one next.
         </p>

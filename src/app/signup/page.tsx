@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import { AuthBrandHeader } from "@/components/brand/brand";
 import { PRODUCT_NAME } from "@/lib/brand";
 
 const INPUT = "mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 outline-none ring-brand-300 focus:ring";
@@ -41,6 +42,7 @@ export default function SignupPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
       <section className="w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 shadow-card">
+        <AuthBrandHeader />
         <h1 className="font-display text-2xl text-ink-900">Create your {PRODUCT_NAME} account</h1>
         <p className="mt-1 text-sm text-ink-600">
           One account for every company you work for. A company Admin adds you to their company after you sign up.
