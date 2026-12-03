@@ -1,0 +1,278 @@
+// Fail-closed, company-scoped Prisma client (spec multi-company.md sections 2.2 and 2.3).
+//
+// createScopedPrisma(base) returns base.$extends(...) where EVERY operation needs a company context
+// (see ./company-context.ts) and is forced into that company:
+//   - reads, counts, aggregate, groupBy, updateMany, deleteMany: `companyId` is added to `where`;
+//   - findUnique / update / delete / upsert: `companyId` is added to the unique `where` (Prisma
+//     extended unique filters), so another company's id finds nothing;
+//   - create / createMany / createManyAndReturn / upsert.create: `companyId` is stamped on every row,
+//     including nested creates, connectOrCreate and nested createMany, walked through the Prisma DMMF;
+//   - nested connect / set / disconnect / delete / update / updateMany / deleteMany / upsert get the
+//     company filter on their `where`;
+//   - a `companyId` (or `company` relation write) for another company in data or where throws; a
+//     row can never be moved to another company through this client;
+//   - `$queryRawUnsafe` / `$executeRawUnsafe` always throw; `$queryRaw` / `$executeRaw` throw unless the
+//     SQL references "companyId" and binds the current company id (heuristic; RLS in phase 6 is the real
+//     control for raw SQL);
+//   - unknown operations throw, so a new Prisma operation cannot bypass the scope.
+// Global models: `Role` is read-only here; `Company` is read-only and limited to the current company.
+// There is no bypass on this client. Unscoped access (login, signup, platform, seeds, migrations) uses
+// the plain PrismaClient, which phase 2 exports as `unscopedPrisma` behind an ESLint allowlist.
+//
+// Phase 1: NOT wired into src/lib/prisma.ts yet. Phase 2 swaps the exported `prisma` for this client
+// and enters the context in the API guard.
+import { Prisma, type PrismaClient } from "@prisma/client";
+
+import { TenantScopeError, requireCompanyId } from "./company-context";
+
+type Dict = Record<string, unknown>;
+type RelationInfo = { model: string; isList: boolean };
+
+const COMPANY_MODEL = "Company";
+const READ_ONLY_GLOBAL_MODELS = new Set(["Role", COMPANY_MODEL]);
+
+const READ_OPERATIONS = new Set(["findMany", "findFirst", "findFirstOrThrow", "count", "aggregate", "groupBy"]);
+const UNIQUE_READ_OPERATIONS = new Set(["findUnique", "findUniqueOrThrow"]);
+const ALL_OPERATIONS = new Set([
+  ...READ_OPERATIONS, ...UNIQUE_READ_OPERATIONS,
+  "create", "createMany", "createManyAndReturn", "update", "updateMany", "updateManyAndReturn", "upsert", "delete", "deleteMany"
+]);
+
+const models = Prisma.dmmf.datamodel.models;
+/** Models that carry a companyId column: the tenant models (derived, so new models are covered). */
+export const TENANT_MODELS: ReadonlySet<string> = new Set(
+  models.filter((m) => m.fields.some((f) => f.name === "companyId" && f.kind === "scalar")).map((m) => m.name)
+);
+const relations = new Map<string, Map<string, RelationInfo>>(
+  models.map((m) => [m.name, new Map(m.fields.filter((f) => f.kind === "object").map((f) => [f.name, { model: f.type, isList: f.isList }]))])
+);
+/** Owning-side relation fields (the model holds the FK); their presence means the "checked" create input. */
+const owningRelations = new Map<string, Set<string>>(
+  models.map((m) => [m.name, new Set(m.fields.filter((f) => f.kind === "object" && (f.relationFromFields?.length ?? 0) > 0).map((f) => f.name))])
+);
+
+const isObject = (value: unknown): value is Dict => typeof value === "object" && value !== null && !Array.isArray(value);
+const asArray = <T>(value: T | T[]): T[] => (Array.isArray(value) ? value : [value]);
+const lowerFirst = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
+
+function deny(message: string): never {
+  throw new TenantScopeError(message);
+}
+
+/** Add `companyId` to a where (unique or not). Another company's id, or a non-literal filter, throws. */
+function scopeWhere(model: string, where: unknown, companyId: string): Dict {
+  if (where !== undefined && !isObject(where)) deny(`${model}: invalid where`);
+  const scoped: Dict = { ...(where ?? {}) };
+  if (scoped.companyId !== undefined && scoped.companyId !== companyId) {
+    deny(`${model}: where.companyId must be the current company (plain value only)`);
+  }
+  for (const [key, value] of Object.entries(scoped)) {
+    // Compound unique inputs that include companyId, e.g. companyId_id / companyId_key.
+    if (key.startsWith("companyId_") && (!isObject(value) || value.companyId !== companyId)) {
+      deny(`${model}: ${key}.companyId must be the current company`);
+    }
+  }
+  if (scoped.company !== undefined) deny(`${model}: filtering on the company relation is not allowed; it is implied`);
+  scoped.companyId = companyId;
+  return scoped;
+}
+
+function checkCompanyValue(model: string, data: Dict, companyId: string) {
+  if (data.companyId !== undefined && data.companyId !== companyId) deny(`${model}: data.companyId must be the current company`);
+  if (data.company !== undefined) deny(`${model}: writing the company relation is not allowed; it is set from the context`);
+}
+
+/** Stamp companyId on one row of create data (top level or nested) and walk its nested writes. */
+function stampCreate(model: string, data: unknown, companyId: string): Dict {
+  if (!isObject(data)) deny(`${model}: invalid create data`);
+  checkCompanyValue(model, data, companyId);
+  const out = walkRelations(model, data, companyId);
+  const owning = owningRelations.get(model) ?? new Set();
+  const checked = Object.keys(out).some((key) => owning.has(key) && key !== "company");
+  delete out.companyId;
+  // Prisma's "checked" input (relation objects) cannot take the scalar, the "unchecked" one needs it.
+  if (checked) out.company = { connect: { id: companyId } };
+  else out.companyId = companyId;
+  return out;
+}
+
+/** Update data: companyId may not change; nested writes are scoped. */
+function scopeUpdateData(model: string, data: unknown, companyId: string): Dict {
+  if (!isObject(data)) deny(`${model}: invalid update data`);
+  checkCompanyValue(model, data, companyId);
+  const out = walkRelations(model, data, companyId);
+  delete out.companyId;
+  return out;
+}
+
+function walkRelations(model: string, data: Dict, companyId: string): Dict {
+  const out: Dict = { ...data };
+  const rels = relations.get(model);
+  for (const [field, value] of Object.entries(data)) {
+    const rel = rels?.get(field);
+    if (!rel || field === "company") continue;
+    if (!isObject(value)) deny(`${model}.${field}: invalid nested write`);
+    out[field] = scopeNestedWrite(`${model}.${field}`, rel, value, companyId);
+  }
+  return out;
+}
+
+function scopeNestedWrite(path: string, rel: RelationInfo, ops: Dict, companyId: string): Dict {
+  const target = rel.model;
+  if (!TENANT_MODELS.has(target)) {
+    // Global targets: only linking to a Role is allowed.
+    if (target === "Role" && Object.keys(ops).every((op) => op === "connect" || op === "disconnect")) return ops;
+    deny(`${path}: nested writes to ${target} are not allowed on the scoped client`);
+  }
+  const where = (value: unknown) => scopeWhere(target, value, companyId);
+  const out: Dict = {};
+  for (const [op, value] of Object.entries(ops)) {
+    switch (op) {
+      case "create":
+        out.create = Array.isArray(value) ? value.map((row) => stampCreate(target, row, companyId)) : stampCreate(target, value, companyId);
+        break;
+      case "createMany": {
+        if (!isObject(value)) deny(`${path}: invalid createMany`);
+        out.createMany = { ...value, data: asArray(value.data).map((row) => {
+          if (!isObject(row)) deny(`${path}: invalid createMany row`);
+          checkCompanyValue(target, row, companyId);
+          return { ...row, companyId };
+        }) };
+        break;
+      }
+      case "connectOrCreate":
+        out.connectOrCreate = asArray(value).map((entry) => {
+          if (!isObject(entry)) deny(`${path}: invalid connectOrCreate`);
+          return { where: where(entry.where), create: stampCreate(target, entry.create, companyId) };
+        });
+        if (!Array.isArray(value)) out.connectOrCreate = (out.connectOrCreate as Dict[])[0];
+        break;
+      case "connect":
+      case "set":
+        out[op] = Array.isArray(value) ? value.map(where) : where(value);
+        break;
+      case "disconnect":
+      case "delete":
+        // `true` on a to-one relation acts on the already-scoped parent's own child.
+        out[op] = typeof value === "boolean" ? value : Array.isArray(value) ? value.map(where) : where(value);
+        break;
+      case "deleteMany":
+        out.deleteMany = Array.isArray(value) ? value.map(where) : where(value);
+        break;
+      case "update":
+      case "updateMany":
+        out[op] = asArray(value).map((entry) => {
+          if (!isObject(entry)) deny(`${path}: invalid ${op}`);
+          const wrapped = "data" in entry && Object.keys(entry).every((key) => key === "data" || key === "where");
+          if (!wrapped) {
+            if (rel.isList || op === "updateMany") deny(`${path}: ${op} needs { where, data }`);
+            return scopeUpdateData(target, entry, companyId); // to-one shorthand: update: { ...data }
+          }
+          return { where: where(entry.where), data: scopeUpdateData(target, entry.data, companyId) };
+        });
+        if (!Array.isArray(value)) out[op] = (out[op] as Dict[])[0];
+        break;
+      case "upsert":
+        out.upsert = asArray(value).map((entry) => {
+          if (!isObject(entry)) deny(`${path}: invalid upsert`);
+          return {
+            ...(entry.where !== undefined || rel.isList ? { where: where(entry.where) } : {}),
+            create: stampCreate(target, entry.create, companyId),
+            update: scopeUpdateData(target, entry.update, companyId)
+          };
+        });
+        if (!Array.isArray(value)) out.upsert = (out.upsert as Dict[])[0];
+        break;
+      default:
+        deny(`${path}: unsupported nested operation "${op}"`);
+    }
+  }
+  return out;
+}
+
+function scopeModelArgs(model: string, operation: string, args: Dict | undefined, companyId: string): Dict {
+  const a: Dict = { ...(args ?? {}) };
+  if (!ALL_OPERATIONS.has(operation)) deny(`${model}.${operation}: unknown operation`);
+  if (READ_ONLY_GLOBAL_MODELS.has(model)) {
+    if (!READ_OPERATIONS.has(operation) && !UNIQUE_READ_OPERATIONS.has(operation)) {
+      deny(`${model}.${operation}: ${model} is read-only on the scoped client`);
+    }
+    if (model === COMPANY_MODEL) {
+      const where: Dict = isObject(a.where) ? { ...a.where } : {};
+      if (where.id !== undefined && where.id !== companyId) deny("Company: only the current company is visible");
+      where.id = companyId;
+      a.where = where;
+    }
+    return a;
+  }
+  if (!TENANT_MODELS.has(model)) deny(`${model}: not a tenant model and not on the global allowlist`);
+  switch (operation) {
+    case "create":
+      a.data = stampCreate(model, a.data, companyId);
+      break;
+    case "createMany":
+    case "createManyAndReturn":
+      a.data = asArray(a.data as Dict | Dict[]).map((row) => {
+        if (!isObject(row)) deny(`${model}.${operation}: invalid row`);
+        checkCompanyValue(model, row, companyId);
+        return { ...row, companyId };
+      });
+      break;
+    case "update":
+    case "updateMany":
+    case "updateManyAndReturn":
+      a.where = scopeWhere(model, a.where, companyId);
+      a.data = scopeUpdateData(model, a.data, companyId);
+      break;
+    case "upsert":
+      a.where = scopeWhere(model, a.where, companyId);
+      a.create = stampCreate(model, a.create, companyId);
+      a.update = scopeUpdateData(model, a.update, companyId);
+      break;
+    default:
+      // reads, unique reads, count, aggregate, groupBy, delete, deleteMany
+      a.where = scopeWhere(model, a.where, companyId);
+  }
+  return a;
+}
+
+function rawSqlParts(args: unknown): { text: string; values: unknown[] } {
+  // Prisma passes the tagged-template Sql object (strings + values) or [strings, ...values].
+  if (isObject(args) && Array.isArray(args.strings)) return { text: (args.strings as string[]).join("?"), values: (args.values as unknown[]) ?? [] };
+  if (isObject(args) && typeof args.sql === "string") return { text: args.sql, values: (args.values as unknown[]) ?? [] };
+  if (Array.isArray(args) && isObject(args[0]) && Array.isArray((args[0] as Dict).strings)) return rawSqlParts(args[0]);
+  if (Array.isArray(args) && Array.isArray(args[0])) return { text: (args[0] as string[]).join("?"), values: args.slice(1) };
+  deny("raw query: unrecognised arguments");
+}
+
+function checkRawQuery(operation: string, args: unknown, companyId: string) {
+  if (operation === "$queryRaw" || operation === "$executeRaw") {
+    const { text, values } = rawSqlParts(args);
+    if (!text.includes('"companyId"') || !values.includes(companyId)) {
+      deny(`${operation}: raw SQL on the scoped client must filter by "companyId" = <current company> (spec 2.3)`);
+    }
+    return;
+  }
+  deny(`${operation}: not allowed on the scoped client`);
+}
+
+export function createScopedPrisma(base: PrismaClient) {
+  return base.$extends({
+    name: "geofields-company-scope",
+    query: {
+      async $allOperations({ model, operation, args, query }) {
+        const companyId = requireCompanyId(model ? `${model}.${operation}` : operation);
+        if (!model) {
+          checkRawQuery(operation, args, companyId);
+          return query(args);
+        }
+        return query(scopeModelArgs(model, operation, args as Dict | undefined, companyId) as typeof args);
+      }
+    }
+  });
+}
+
+export type ScopedPrismaClient = ReturnType<typeof createScopedPrisma>;
+
+/** Delegate name on the client for a model (e.g. "InventoryItem" -> "inventoryItem"); used by tests. */
+export const delegateName = lowerFirst;
