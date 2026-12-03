@@ -2,7 +2,7 @@
 // must bump sessionVersion) plus the sessionVersionBump helper. No database.
 import assert from "node:assert/strict";
 
-import { sessionVersionBump } from "../src/lib/auth/session-version";
+import { accountSessionVersionBump, sessionVersionBump } from "../src/lib/auth/session-version";
 import { checkRepoSessionVersion, findSessionVersionViolations } from "./lib/session-version-guard";
 
 assert.deepEqual(checkRepoSessionVersion(), [], "the repository is clean");
@@ -34,4 +34,16 @@ bad("await prisma.user.update({\n where: { id },\n data: {\n  fullName,\n  ...(x
 // `sessionVersion` mentioned only in `where` or `select` does not satisfy the rule.
 bad("await prisma.user.update({ where: { id, sessionVersion: 1 }, data: { role } });", /without sessionVersion/);
 
-console.log("session version guard passed: repo clean; role/isActive/passwordHash writes without sessionVersion are caught");
+// Membership status (removal, approval) is a membership-counter change too.
+bad("await tx.user.update({ where: { id }, data: { status: 'REMOVED', removedAt } });", /role\/isActive\/status/);
+assert.deepEqual(run("await tx.user.update({ where: { id }, data: { status: 'REMOVED', ...sessionVersionBump({ activeChanged: true }) } });"), []);
+// Account counter: password, 2FA, disabling.
+assert.deepEqual(accountSessionVersionBump("2fa"), { sessionVersion: { increment: 1 } });
+assert.deepEqual(run("await tx.account.update({ where: { id }, data: { passwordHash, ...accountSessionVersionBump('password') } });"), []);
+assert.deepEqual(run("await tx.account.update({ where: { id }, data: { firstName, surname, locale } });"), [], "profile edits are fine");
+for (const field of ["passwordHash: h", "totpSecretEnc: s, totpEnrolledAt: now", "disabledAt: now"]) {
+  bad(`await tx.account.update({ where: { id }, data: { ${field} } });`, /account\.update changes the password, 2FA or disabled state/);
+}
+bad("await tx.account.updateMany({ where: { id }, data: { totpEnrolledAt: null } });", /account\.updateMany/);
+
+console.log("session version guard passed: repo clean; membership (role/isActive/status/password) and account (password/2FA/disabled) writes without their sessionVersion are caught");

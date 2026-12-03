@@ -7,8 +7,13 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const USER_WRITE = /\.user\.(update|updateMany|upsert)\s*\(/g;
-const SENSITIVE = /\b(role|isActive|passwordHash)\b/;
+const USER_WRITE = /\.(user|account)\.(update|updateMany|upsert)\s*\(/g;
+// Membership counter (User.sessionVersion, `msv`): role, active flag, membership status, (legacy) password.
+// Account counter (Account.sessionVersion, `sv`): password, any 2FA change, disabling (spec 3.2).
+const SENSITIVE: Record<string, RegExp> = {
+  user: /\b(role|isActive|passwordHash|status)\b/,
+  account: /\b(passwordHash|totpSecretEnc|totpEnrolledAt|disabledAt)\b/
+};
 
 function strip(text: string) {
   return text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")).replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
@@ -38,13 +43,16 @@ export function findSessionVersionViolations(files: Array<{ file: string; text: 
       const line = text.slice(0, m.index).split("\n").length;
       const args = balanced(text, m.index! + m[0].length - 1);
       const where = `${file}:${line}`;
-      if (args === null) { out.push(`${where}: cannot read the arguments of user.${m[1]}`); continue; }
-      const key = m[1] === "upsert" ? "update" : "data";
+      const [model, op] = [m[1], m[2]];
+      if (args === null) { out.push(`${where}: cannot read the arguments of ${model}.${op}`); continue; }
+      const key = op === "upsert" ? "update" : "data";
       const start = new RegExp(`\\b${key}\\s*:\\s*\\{`).exec(args);
-      if (!start) { out.push(`${where}: user.${m[1]} needs an inline \`${key}: { ... }\` so the sessionVersion rule can be checked`); continue; }
+      if (!start) { out.push(`${where}: ${model}.${op} needs an inline \`${key}: { ... }\` so the sessionVersion rule can be checked`); continue; }
       const block = balanced(args, start.index + start[0].length - 1) ?? "";
-      if (SENSITIVE.test(block) && !/\bsessionVersion/.test(block)) {
-        out.push(`${where}: user.${m[1]} changes role/isActive/passwordHash without sessionVersion; spread sessionVersionBump({...}) from @/lib/auth/session-version into the data`);
+      if (SENSITIVE[model].test(block) && !/\b(sessionVersion|accountSessionVersionBump\s*\()/.test(block)) {
+        out.push(model === "user"
+          ? `${where}: user.${op} changes role/isActive/status/passwordHash without sessionVersion; spread sessionVersionBump({...}) from @/lib/auth/session-version into the data`
+          : `${where}: account.${op} changes the password, 2FA or disabled state without sessionVersion; spread accountSessionVersionBump() from @/lib/auth/session-version into the data`);
       }
     }
   }
