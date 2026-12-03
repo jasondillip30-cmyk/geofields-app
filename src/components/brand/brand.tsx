@@ -40,7 +40,8 @@ export function AuthBrandHeader() {
     // Bore 3: centred on the signed-out screens (guidelines section 9).
     <div className="mb-5 flex flex-col items-center text-center">
       <Wordmark width={120} />
-      <Tagline className="mt-2 text-xs text-ink-500" />
+      {/* Bore 4: 0.5X of the 120 px wordmark is 16 px from the mark's ink to the tagline (13 px + the line's leading). */}
+      <Tagline className="mt-[13px] text-xs text-ink-500" />
     </div>
   );
 }
