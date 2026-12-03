@@ -3,11 +3,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getAllowedHomeHref } from "@/lib/auth/landing";
 import { canAccess } from "@/lib/auth/permissions";
 import { getPermissionForPath } from "@/lib/auth/route-permissions";
-import { PROTECTED_PAGE_HEADER, SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
+import { CHOOSE_COMPANY_PAGE, PROTECTED_PAGE_HEADER, SESSION_COOKIE_NAME, VERIFY_EMAIL_PAGE } from "@/lib/auth/session-config";
 import { AuthConfigurationError } from "@/lib/auth/secret";
-import { verifyEdgeSessionToken } from "@/lib/auth/session-edge";
+import { verifyEdgeAnyToken } from "@/lib/auth/session-edge";
 
-const publicPaths = ["/login", "/unauthorized", "/api/health/db-host"];
+// Spec 3.2: public or limited pages. They load their own state through /api/auth/* and /api/account/*, whose route
+// guards check the session against the database (the middleware is a signature/typ/expiry gate, not a control).
+const publicPaths = ["/login", "/signup", "/verify-email", "/choose-company", "/unauthorized", "/api/health/db-host"];
 
 function isPublicPath(pathname: string) {
   return publicPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
@@ -59,8 +61,8 @@ export async function middleware(request: NextRequest) {
     return pass(request, null);
   }
 
-  if (pathname.startsWith("/api/auth/")) {
-    return pass(request, null);
+  if (pathname.startsWith("/api/auth/") || pathname.startsWith("/api/account/")) {
+    return pass(request, null); // checked in the route (requireAccountApiSession / requireSignedInAccount)
   }
 
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
@@ -75,7 +77,7 @@ export async function middleware(request: NextRequest) {
 
   let session = null;
   try {
-    session = await verifyEdgeSessionToken(token);
+    session = await verifyEdgeAnyToken(token);
   } catch (error) {
     if (error instanceof AuthConfigurationError) {
       const message = "Server auth configuration error: missing AUTH_SECRET.";
@@ -93,6 +95,12 @@ export async function middleware(request: NextRequest) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", `${pathname}${search}`);
     return NextResponse.redirect(loginUrl);
+  }
+
+  if (session.typ === "account") {
+    // Signed in without a company (spec 3.2): no tenant API, and pages go to the picker (or email verification).
+    if (isApiRoute) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+    return NextResponse.redirect(new URL(session.ev ? CHOOSE_COMPANY_PAGE : VERIFY_EMAIL_PAGE, request.url));
   }
 
   if (!isApiRoute && (pathname.startsWith("/spending/profit") || pathname.startsWith("/spending/expenses"))) {

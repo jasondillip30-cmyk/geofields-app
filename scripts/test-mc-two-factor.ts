@@ -110,7 +110,7 @@ async function main() {
     // 4. Login with the authenticator: password -> challenge (no cookie) -> code -> session.
     await base.account.update({ where: { id: accountId }, data: { passwordHash: await hash("tfa-admin-pass", 4) } });
     const loginAs = (email: string, password: string) => json(login(new Request("http://localhost/api/auth/login", {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ companyCode: "geofields", email, password })
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password })
     })));
     const step1 = await loginAs(admin.email, "tfa-admin-pass");
     assert.equal(step1.status, 200);
@@ -125,9 +125,9 @@ async function main() {
     assert.equal((await step2("000000")).status, 401, "wrong code");
     assert.equal((await step2(totpCode(secret), "not-a-challenge")).status, 401, "bad challenge");
     assert.equal((await step2(totpCode(secret), done.cookie!)).status, 401, "a session token is not a challenge");
-    const forged = await signTwoFactorChallenge({ accountId, membershipId: office.id, challengeId: "x" });
-    await ensureTestAccount(office.id);
-    assert.equal((await step2(totpCode(secret), forged)).status, 401, "challenge naming another person's membership");
+    const officeAccount = (await ensureTestAccount(office.id))!;
+    const forged = await signTwoFactorChallenge({ accountId: officeAccount, challengeId: "x" });
+    assert.equal((await step2(totpCode(secret), forged)).status, 401, "another person's challenge: the code is checked against that account");
     await rewind();
     const once = (await loginAs(admin.email, "tfa-admin-pass")).body.challenge as string;
     const ok = await step2(totpCode(secret), once);
@@ -191,7 +191,7 @@ async function main() {
     assert.equal((await json(listClients(req("/api/clients", raisedAfter)))).body.code, "2FA_ENROLLMENT_REQUIRED");
 
     // 7. Middleware typ gate: a challenge is never a cookie.
-    const challengeCookie = await signTwoFactorChallenge({ accountId, membershipId: admin.id, challengeId: "y" });
+    const challengeCookie = await signTwoFactorChallenge({ accountId, challengeId: "y" });
     const mwApi = await middleware(new NextRequest("http://localhost/api/clients", { headers: { cookie: "gf_session=" + challengeCookie } }));
     assert.equal(mwApi.status, 401);
     const mwPage = await middleware(new NextRequest("http://localhost/projects", { headers: { cookie: "gf_session=" + challengeCookie } }));

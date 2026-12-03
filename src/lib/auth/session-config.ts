@@ -3,8 +3,12 @@ export const SESSION_COOKIE_NAME = "gf_session";
 // request; the token only bounds how long a stolen cookie stays usable.
 export const SESSION_TTL_SECONDS = 60 * 60 * 8;
 
-/** Token kinds (spec 3.2). Only `session` is a cookie today; `2fa` is a login challenge and never a cookie. */
+/**
+ * Token kinds (spec 3.2). `session` (a company) and `account` (signed in, no company) are cookies; `2fa` is a login
+ * challenge and never a cookie.
+ */
 export const SESSION_TOKEN_TYP = "session";
+export const ACCOUNT_TOKEN_TYP = "account";
 export const TWO_FACTOR_CHALLENGE_TYP = "2fa";
 /** The login challenge lives 5 minutes (spec 3.1 step 2). */
 export const TWO_FACTOR_CHALLENGE_TTL_SECONDS = 5 * 60;
@@ -20,3 +24,10 @@ export const TWO_FACTOR_ENROLLMENT_REQUIRED = "2FA_ENROLLMENT_REQUIRED";
  * stale or wrong-company token to /login (Scout P2 F5), which the Edge middleware cannot do.
  */
 export const PROTECTED_PAGE_HEADER = "x-gf-protected-page";
+
+/** Signed in without a company: the picker, or "ask your Admin for an invite" when there is no membership. */
+export const CHOOSE_COMPANY_PAGE = "/choose-company";
+/** Where an account without a verified email and without a usable membership is sent (spec 3.1). */
+export const VERIFY_EMAIL_PAGE = "/verify-email";
+/** 403 code for account routes that need a verified email (joining a company, spec 3.1). */
+export const EMAIL_VERIFICATION_REQUIRED = "EMAIL_VERIFICATION_REQUIRED";

@@ -1,16 +1,20 @@
-// Sentinel F3: business uniques are per company (Jason, 2 Dec 2026 12:45 CST: login = company code + email +
-// password; one email may belong to several companies). Checks:
+// Sentinel F3: business uniques are per company (one email may belong to several companies; since Dec 2, 2026
+// 10:18 PM one personal account per person with a membership per company). Checks:
 // 1) Static: every unique on a tenant model is (companyId, x) or on the reviewed "kept" list below.
 // 2) DB: the same business values can exist in two companies; a duplicate inside one company is refused.
 // 3) The scoped client lifts { email } to companyId_email and finds only the current company's row.
-// 4) Login resolves the company code first, then (companyId, email) to the membership, and checks the password of
-//    its personal Account (one account, two companies); every failure is the same 401.
+// 4) Login is email + password on the personal Account (spec 3.1, no company code); with two usable memberships it
+//    lands on the picker (an `account` session), then /api/account/switch enters either company. Every failure is
+//    the same 401. (scripts/test-mc-login-account.ts covers the login in depth.)
 // Local disposable Postgres only (see scripts/lib/mc-test-db.ts).
 import assert from "node:assert/strict";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 
+import { POST as switchRoute } from "../src/app/api/account/switch/route";
 import { POST as login } from "../src/app/api/auth/login/route";
+import { verifyAnySessionToken } from "../src/lib/auth/session";
+import { NextRequest, type NextResponse } from "next/server";
 import { runAsCompany } from "../src/lib/db/company-context";
 import { createScopedPrisma } from "../src/lib/db/scoped-prisma";
 import { assertMcTestDatabaseUrl, seedSyntheticRows } from "./lib/mc-test-db";
@@ -61,15 +65,19 @@ function staticCheck() {
   assert.deepEqual(found.sort(), Object.keys(KEPT_NON_COMPANY_UNIQUES).sort(), "non-company uniques on tenant models are only the reviewed ones");
 }
 
-// The login throttle (5 misses per code+email+IP) would answer 429 in the middle of these cases; this test is
-// about the 401 semantics, so each attempt starts with an empty throttle (scripts/test-mc-login-throttle.ts
-// covers the throttle).
-let clearThrottle: () => Promise<unknown> = async () => undefined;
-
+// Each attempt comes from its own client address, so a login throttle (if shipped) stays out of the way; this test
+// is about the 401 semantics.
+let attempt = 0;
 async function postLogin(body: Record<string, unknown>) {
-  await clearThrottle();
-  const res = await login(new Request("http://localhost/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
-  return { status: res.status, body: (await res.json()) as { message?: string; user?: { id: string } } };
+  attempt += 1;
+  const res = await login(new Request("http://localhost/api/auth/login", {
+    method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": `203.0.113.${attempt}` }, body: JSON.stringify(body)
+  }));
+  return {
+    status: res.status,
+    body: (await res.json()) as { message?: string; user?: { id: string } | null; next?: string | null },
+    cookie: (res as NextResponse).cookies?.get("gf_session")?.value
+  };
 }
 
 async function main() {
@@ -77,7 +85,6 @@ async function main() {
 
   assertMcTestDatabaseUrl();
   const base = new PrismaClient();
-  clearThrottle = () => base.loginThrottle.deleteMany();
   try {
     assert.equal(await base.user.count(), 0, "start with an empty disposable database");
     await base.$executeRawUnsafe(`INSERT INTO "Company" (id, name, code, status, "blobPrefix", "updatedAt") VALUES ($1, 'MC Test B', 'mc-test-b', 'ACTIVE', 'c/' || $1 || '/', now())`, B);
@@ -126,63 +133,52 @@ async function main() {
     assert.equal((await runAsCompany(A, async () => await db.inventoryItem.findUniqueOrThrow({ where: { sku: "shared-2" } as never }))).companyId, A);
     assert.equal((await runAsCompany(A, async () => await db.appSetting.findUniqueOrThrow({ where: { key: "shared-1" } as never }))).companyId, A);
 
-    // Login: company code first, then (companyId, email) picks the membership; the password is the person's one
-    // Account (spec 3.1: one account, memberships in several companies). Synthetic passwords only.
+    // Login: email + password on the person's one Account (spec 3.1); two usable memberships -> the picker.
     const email = "same.person@example.invalid";
     const account = await base.account.create({ data: { email, firstName: "Same", surname: "Person", passwordHash: await hash("pw-same-person", 4), emailVerifiedAt: new Date() } });
     await base.user.update({ where: { id: ua.id }, data: { email, accountId: account.id, role: "OFFICE", isActive: true } });
     await base.user.update({ where: { id: ub.id }, data: { email, accountId: account.id, role: "FIELD", isActive: true } });
-    let r = await postLogin({ companyCode: "geofields", email: "Same.Person@example.invalid ", password: "pw-same-person" });
+    const r = await postLogin({ email: "Same.Person@example.invalid ", password: "pw-same-person" });
     assert.equal(r.status, 200);
-    assert.equal(r.body.user?.id, ua.id);
-    r = await postLogin({ companyCode: "  MC-Test-B ", email, password: "pw-same-person" });
-    assert.equal(r.status, 200);
-    assert.equal(r.body.user?.id, ub.id, "the code picks company B's membership of the same account");
-    const generic = { status: 401, body: { message: "Invalid company code, email or password." } };
-    // Scout F2: the code is required. Missing, empty, whitespace-only or non-string codes fail exactly like an
-    // unknown code, even with the right password (no fallback to "geofields").
-    for (const companyCode of [undefined, "", "   ", "\t\n", 123, null, true, ["geofields"], { code: "geofields" }]) {
-      const body = companyCode === undefined ? { email, password: "pw-same-person" } : { companyCode, email, password: "pw-same-person" };
-      assert.deepEqual(await postLogin(body), generic, `code ${JSON.stringify(companyCode)}`);
-    }
-    // Same dummy-hash work as an unknown company (a missing code must not answer measurably faster).
-    const timed = async (body: Record<string, unknown>) => {
-      const ms: number[] = [];
-      for (let i = 0; i < 5; i += 1) {
-        const t = performance.now();
-        assert.equal((await postLogin(body)).status, 401);
-        ms.push(performance.now() - t);
-      }
-      return ms.sort((x, y) => x - y)[2];
+    assert.equal(r.body.user, null, "two companies: no company chosen for the person");
+    assert.equal(r.body.next, "/choose-company");
+    assert.equal((await verifyAnySessionToken(r.cookie!))?.typ, "account");
+    const enter = async (cookie: string, membershipId: string) => {
+      const res = await switchRoute(new NextRequest("http://localhost/api/account/switch", {
+        method: "POST", headers: { cookie: "gf_session=" + cookie, "content-type": "application/json" }, body: JSON.stringify({ membershipId })
+      }));
+      return { status: res.status, cookie: (res as NextResponse).cookies?.get("gf_session")?.value };
     };
-    await postLogin({ companyCode: "no-such-co", email, password: "warm-up" }); // warm-up
-    const unknownCo = await timed({ companyCode: "no-such-co", email, password: "pw-same-person" });
-    const noCode = await timed({ email, password: "pw-same-person" });
-    const blankCode = await timed({ companyCode: "  ", email, password: "pw-same-person" });
-    assert.ok(unknownCo > 10, `dummy compare runs for an unknown company (${unknownCo.toFixed(1)} ms)`);
-    for (const [label, t] of [["missing", noCode], ["blank", blankCode]] as const) {
-      assert.ok(t > unknownCo * 0.5, `${label} code takes the dummy-compare path (${t.toFixed(1)} vs ${unknownCo.toFixed(1)} ms)`);
-    }
-    assert.deepEqual(await postLogin({ companyCode: "mc-test-b", email, password: "pw-wrong-one" }), generic, "wrong password");
-    assert.deepEqual(await postLogin({ companyCode: "no-such-co", email, password: "pw-same-person" }), generic);
-    assert.deepEqual(await postLogin({ companyCode: "x", email, password: "pw-same-person" }), generic);
+    const inB = await enter(r.cookie!, ub.id);
+    assert.equal(inB.status, 200);
+    const bSession = await verifyAnySessionToken(inB.cookie!);
+    assert.ok(bSession?.typ === "session" && bSession.companyId === B && bSession.membershipId === ub.id, "picker -> company B's membership");
+    const inA = await enter(inB.cookie!, ua.id);
+    assert.equal(inA.status, 200, "switch from B to A");
+    // Last company used (spec 3.1 step 3): the next login goes straight to A.
+    const again = await postLogin({ email, password: "pw-same-person" });
+    assert.equal(again.body.user?.id, ua.id, "the last membership used");
+    const generic = { status: 401, body: { message: "Invalid email or password." } };
+    const fail = async (body: Record<string, unknown>) => { const x = await postLogin(body); return { status: x.status, body: x.body }; };
+    assert.deepEqual(await fail({ email, password: "pw-wrong-one" }), generic, "wrong password");
+    assert.deepEqual(await fail({ email: "nobody@example.invalid", password: "pw-same-person" }), generic, "unknown email");
+    assert.deepEqual(await fail({ email: "not an email", password: "pw-same-person" }), generic, "malformed email");
     // The membership's own legacy hash is not a login any more: a membership without an account cannot sign in.
     const legacy = await base.user.create({ data: { companyId: A, email: "legacy.only@example.invalid", fullName: "Legacy Only", passwordHash: await hash("pw-legacy-hash", 4), role: "OFFICE" } });
-    assert.deepEqual(await postLogin({ companyCode: "geofields", email: legacy.email, password: "pw-legacy-hash" }), generic, "no account: no login");
-    // Removed membership, disabled account, Google-only account: the same 401.
-    await base.user.update({ where: { id: ub.id }, data: { status: "REMOVED" } });
-    assert.deepEqual(await postLogin({ companyCode: "mc-test-b", email, password: "pw-same-person" }), generic, "removed membership");
-    assert.equal((await postLogin({ companyCode: "geofields", email, password: "pw-same-person" })).status, 200, "the other company is untouched");
-    await base.user.update({ where: { id: ub.id }, data: { status: "ACTIVE" } });
+    assert.deepEqual(await fail({ email: legacy.email, password: "pw-legacy-hash" }), generic, "no account: no login");
+    // Removed membership: the other company is untouched (one usable membership -> straight in).
+    await base.user.update({ where: { id: ua.id }, data: { status: "REMOVED" } });
+    assert.equal((await postLogin({ email, password: "pw-same-person" })).body.user?.id, ub.id, "only B is left");
+    await base.user.update({ where: { id: ua.id }, data: { status: "ACTIVE" } });
     await base.account.update({ where: { id: account.id }, data: { disabledAt: new Date() } });
-    assert.deepEqual(await postLogin({ companyCode: "geofields", email, password: "pw-same-person" }), generic, "disabled account");
+    assert.deepEqual(await fail({ email, password: "pw-same-person" }), generic, "disabled account");
     await base.account.update({ where: { id: account.id }, data: { disabledAt: null, passwordHash: null } });
-    assert.deepEqual(await postLogin({ companyCode: "geofields", email, password: "pw-same-person" }), generic, "Google-only account (no password)");
-    await base.account.update({ where: { id: account.id }, data: { passwordHash: await hash("pw-same-person", 4) } });
+    assert.deepEqual(await fail({ email, password: "pw-same-person" }), generic, "Google-only account (no password)");
+    await base.account.update({ where: { id: account.id }, data: { passwordHash: await hash("pw-same-person", 4), lastMembershipId: null } });
     await base.company.update({ where: { id: B }, data: { status: "SUSPENDED" } });
-    assert.deepEqual(await postLogin({ companyCode: "mc-test-b", email, password: "pw-same-person" }), generic, "non-ACTIVE company: no login (phase 3 adds lock handling)");
+    assert.equal((await postLogin({ email, password: "pw-same-person" })).body.user?.id, ua.id, "non-ACTIVE company is not entered (lock states come later)");
 
-    console.log("test-mc-unique-swap: OK (12 per-company uniques, kept list, scoped lift, login by company code onto one account with two memberships)");
+    console.log("test-mc-unique-swap: OK (12 per-company uniques, kept list, scoped lift, email login onto one account with two memberships, picker, switch)");
   } finally {
     await base.$disconnect();
   }

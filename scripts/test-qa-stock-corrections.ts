@@ -24,7 +24,7 @@ async function post(path: string, body: unknown, cookie?: string) {
 }
 
 async function signIn(role: string) {
-  const response = await post("/api/auth/login", { companyCode: "geofields", email: `qa.${role}@geofields.test`, password });
+  const response = await post("/api/auth/login", { email: `qa.${role}@geofields.test`, password });
   assert.equal(response.status, 200, `QA ${role} sign-in`);
   const cookie = response.headers.get("set-cookie")?.match(/gf_session=[^;]+/)?.[0];
   assert.ok(cookie);

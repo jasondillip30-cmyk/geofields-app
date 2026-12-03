@@ -82,7 +82,7 @@ async function main() {
     const legacy = await new SignJWT({ userId: adminA.id, email: adminA.email, name: adminA.fullName, role: adminA.role, companyId: A, sv: 1 })
       .setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("1h").sign(resolveAuthSecretBytes());
     assert.equal(await sessionOk(legacy), 401);
-    const challenge = await signTwoFactorChallenge({ accountId: cA.accountId, membershipId: adminA.id, challengeId: "c1" });
+    const challenge = await signTwoFactorChallenge({ accountId: cA.accountId, challengeId: "c1" });
     assert.equal(await sessionOk(challenge), 401, "a 2fa challenge is never a session");
     const raw = (claims: Record<string, unknown>) =>
       new SignJWT(claims).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("1h").sign(resolveAuthSecretBytes());

@@ -3,16 +3,17 @@ import { NextResponse } from "next/server";
 import { SessionIssueError } from "@/lib/auth/accounts/login-sessions";
 import { verifySecondFactor } from "@/lib/auth/accounts/two-factor";
 import { AuthConfigurationError } from "@/lib/auth/secret";
-import { setSessionCookie, signSessionToken, verifyTwoFactorChallenge } from "@/lib/auth/session";
+import { verifyTwoFactorChallenge } from "@/lib/auth/session";
 import { TWO_FACTOR_CHALLENGE_TTL_SECONDS } from "@/lib/auth/session-config";
+import { completeSignIn, requestClientIp } from "@/lib/auth/sign-in";
 import { enterRequestCompanyContext, withCompanyRequest } from "@/lib/db/company-context";
 import { attemptClientIp, clearTwoFactorThrottle, consumeTwoFactorChallenge, reserveTwoFactorAttempt, TOO_MANY_ATTEMPTS_MESSAGE, twoFactorThrottleKeys } from "@/lib/db/auth-throttle";
 
 const INVALID = "That code is not valid or has expired."; // one answer for a bad challenge, code or account
 
 // Login step 2 (spec 3.1): the signed 5-minute challenge from /api/auth/login plus a 6-digit authenticator code or a
-// recovery code. Success issues the session with amr [pwd, totp]. A used recovery code ends the person's other
-// sessions (Account.sessionVersion bump) before this one is issued.
+// recovery code. Success signs in with amr [pwd, totp] and then chooses the company (spec 3.1 step 3, sign-in.ts). A
+// used recovery code ends the person's other sessions (Account.sessionVersion bump) before this one is issued.
 async function handlePOST(request: Request) {
   enterRequestCompanyContext(); // fresh, unbound company context for this request (first, synchronous statement)
   const body = await request.json().catch(() => null);
@@ -31,13 +32,10 @@ async function handlePOST(request: Request) {
     if (!(await consumeTwoFactorChallenge(challenge.challengeId, TWO_FACTOR_CHALLENGE_TTL_SECONDS * 1000))) {
       return NextResponse.json({ message: INVALID }, { status: 401 });
     }
-    const { token, session } = await signSessionToken({ membershipId: challenge.membershipId, accountId: challenge.accountId, amr: ["pwd", "totp"] });
-    const response = NextResponse.json({
-      user: { id: session.userId, name: session.name, email: session.email, role: session.role },
-      usedRecoveryCode: result.method === "recovery"
+    return await completeSignIn({
+      accountId: challenge.accountId, amr: ["pwd", "totp"], ip: requestClientIp(request), event: "login_2fa",
+      extra: { usedRecoveryCode: result.method === "recovery" }
     });
-    setSessionCookie(response, token);
-    return response;
   } catch (error) {
     if (error instanceof SessionIssueError) return NextResponse.json({ message: INVALID }, { status: 401 });
     if (error instanceof AuthConfigurationError) {

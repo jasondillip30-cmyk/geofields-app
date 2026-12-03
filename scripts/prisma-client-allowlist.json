@@ -40,6 +40,7 @@
     "scripts/test-mc-backfill-legacy-usage.ts": "multi-company test: base client seeds two companies and reads back the rows the script changed",
     "scripts/test-mc-context-isolation.ts": "multi-company test: base client seeds two companies",
     "scripts/test-mc-session.ts": "multi-company test: base client builds two companies, changes their status and edits LoginSession / Account rows to check the per-request session check",
+    "scripts/test-mc-login-account.ts": "multi-company test: base client seeds synthetic accounts, memberships and a second company, and reads AccountEvent rows",
     "scripts/test-mc-two-factor-throttle.ts": "multi-company test (permanent 2FA throttle): base client seeds synthetic memberships, reads and clears AuthThrottle rows, and stands in for the next TOTP window",
     "scripts/test-mc-two-factor.ts": "multi-company test: base client seeds synthetic memberships, reads what the 2FA routes stored, and stands in for the next TOTP window",
     "scripts/test-mc-unique-swap.ts": "multi-company test: base client to build two companies, scoped client and login route on top"

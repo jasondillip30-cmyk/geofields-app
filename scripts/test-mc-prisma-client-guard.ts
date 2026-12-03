@@ -38,7 +38,8 @@ async function main() {
   // Unscoped client imports.
   const unscoped = loadUnscopedAllowlist();
   assert.deepEqual(checkRepoUnscopedImports(), [], "repo imports the unscoped client only from allowlisted files");
-  assert.ok(unscoped["src/app/api/auth/login/route.ts"] && unscoped["src/lib/prisma.ts"]);
+  assert.ok(unscoped["src/lib/auth/accounts/accounts.ts"] && unscoped["src/lib/prisma.ts"]);
+  assert.ok(!Object.keys(unscoped).some((f) => f.startsWith("src/app/")), "no route imports the unscoped client (login reads accounts through src/lib/auth/accounts/)");
   const badImports = findUnscopedImportViolations([
     { file: "src/app/api/x/route.ts", text: 'import { unscopedPrisma } from "@/lib/db/unscoped";\n' },
     { file: "src/lib/y.ts", text: 'const { unscopedPrisma } = await import("../db/unscoped");\n' },
@@ -65,8 +66,10 @@ async function main() {
   assert.ok(lintBad.messages.some((m) => m.ruleId === "no-restricted-imports"), "ESLint flags an unscoped import");
   const [lintRel] = await eslint.lintText('import { unscopedPrisma } from "../db/unscoped";\nexport const db = unscopedPrisma;\n', { filePath: "src/lib/auth/stray.ts" });
   assert.ok(lintRel.messages.some((m) => m.ruleId === "no-restricted-imports"), "ESLint flags a relative unscoped import");
-  const [lintOk] = await eslint.lintText('import { unscopedPrisma } from "@/lib/db/unscoped";\nexport const db = unscopedPrisma;\n', { filePath: "src/app/api/auth/login/route.ts" });
-  assert.ok(!lintOk.messages.some((m) => m.ruleId === "no-restricted-imports"), "allowlisted login route passes");
+  const [lintOk] = await eslint.lintText('import { unscopedPrisma } from "@/lib/db/unscoped";\nexport const db = unscopedPrisma;\n', { filePath: "src/lib/auth/accounts/accounts.ts" });
+  assert.ok(!lintOk.messages.some((m) => m.ruleId === "no-restricted-imports"), "allowlisted accounts module passes");
+  const [lintLogin] = await eslint.lintText('import { unscopedPrisma } from "@/lib/db/unscoped";\nexport const db = unscopedPrisma;\n', { filePath: "src/app/api/auth/login/route.ts" });
+  assert.ok(lintLogin.messages.some((m) => m.ruleId === "no-restricted-imports"), "the login route is no longer allowlisted");
   console.log("prisma client guard passed: arch:guard and ESLint both reject new PrismaClient( and unscoped-client imports outside their allowlists");
 }
 

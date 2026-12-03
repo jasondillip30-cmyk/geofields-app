@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { getDefaultRouteForRole } from "@/lib/auth/landing";
 import { canAccess } from "@/lib/auth/permissions";
 import { getPermissionForPath } from "@/lib/auth/route-permissions";
+import { PRODUCT_NAME } from "@/lib/brand";
 import type { UserRole } from "@/lib/types";
 import { useRole } from "@/components/layout/role-provider";
 
@@ -21,7 +22,6 @@ function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { refreshSession } = useRole();
-  const [companyCode, setCompanyCode] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -51,7 +51,7 @@ function LoginContent() {
               "Content-Type": "application/json"
             },
             credentials: "include",
-            body: JSON.stringify({ companyCode, email, password })
+            body: JSON.stringify({ email, password })
           });
 
       if (!response.ok) {
@@ -74,9 +74,9 @@ function LoginContent() {
       } catch { /* Storage can be disabled. */ }
       await refreshSession();
 
-      if (payload?.needs2faEnrollment) {
-        // Admin / Manager without an authenticator: set it up before anything else (spec 3.1).
-        router.push("/account/security");
+      if (typeof payload?.next === "string" && payload.next.startsWith("/") && !payload.next.startsWith("//")) {
+        // Spec 3.1: authenticator setup (Admin / Manager without one), the company picker, or email verification.
+        router.push(payload.next);
         router.refresh();
         return;
       }
@@ -95,10 +95,8 @@ function LoginContent() {
     <LoginShell
       loading={loading}
       error={error}
-      companyCode={companyCode}
       email={email}
       password={password}
-      onCompanyCodeChange={setCompanyCode}
       onEmailChange={setEmail}
       onPasswordChange={setPassword}
       onSubmit={handleSubmit}
@@ -113,10 +111,8 @@ function LoginContent() {
 function LoginShell({
   loading,
   error,
-  companyCode,
   email,
   password,
-  onCompanyCodeChange,
   onEmailChange,
   onPasswordChange,
   onSubmit,
@@ -127,10 +123,8 @@ function LoginShell({
 }: {
   loading: boolean;
   error: string;
-  companyCode: string;
   email: string;
   password: string;
-  onCompanyCodeChange: (value: string) => void;
   onEmailChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
@@ -184,27 +178,12 @@ function LoginShell({
   return (
     <main className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
       <section className="w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 shadow-card">
-        <h1 className="font-display text-2xl text-ink-900">GeoFields Sign In</h1>
+        <h1 className="font-display text-2xl text-ink-900">{PRODUCT_NAME} Sign In</h1>
         <p className="mt-1 text-sm text-ink-600">
-          Sign in with your company code and employee account. If you need access, contact your company administrator.
+          Sign in with your email and password. If you work for several companies, you choose one next.
         </p>
 
         <form onSubmit={onSubmit} className="mt-5 space-y-4">
-          <label className="block text-sm text-ink-700">
-            Company code
-            <input
-              type="text"
-              name="companyCode"
-              autoComplete="organization"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              value={companyCode}
-              onChange={(event) => onCompanyCodeChange(event.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 outline-none ring-brand-300 focus:ring"
-              required
-            />
-          </label>
           <label className="block text-sm text-ink-700">
             Email
             <input

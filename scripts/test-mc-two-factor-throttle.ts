@@ -34,7 +34,7 @@ async function main() {
     const secret = testTotpSecret(accountId)!;
     assert.ok(secret, "enrolled by the harness");
     const rewind = () => base.account.update({ where: { id: accountId }, data: { totpLastStep: null } }); // next 30 s window
-    const challenge = () => signTwoFactorChallenge({ accountId, membershipId: admin.id, challengeId: randomBytes(12).toString("hex") });
+    const challenge = () => signTwoFactorChallenge({ accountId, challengeId: randomBytes(12).toString("hex") });
     const step2 = async (challengeToken: string, code: string, ip: string) => {
       const res = await secondFactor(new Request("http://localhost/api/auth/2fa", {
         method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": ip }, body: JSON.stringify({ challenge: challengeToken, code })
@@ -83,7 +83,7 @@ async function main() {
 
     // 4. tc: 5 attempts per challenge token, even when correct codes in between clear the account keys.
     const cid = randomBytes(12).toString("hex");
-    const one = await signTwoFactorChallenge({ accountId, membershipId: admin.id, challengeId: cid });
+    const one = await signTwoFactorChallenge({ accountId, challengeId: cid });
     for (let i = 0; i < 4; i++) assert.equal(await step2(one, "000000", ip), 401);
     await rewind();
     assert.equal(await post(regenerateRoute, "/api/account/2fa/recovery-codes", (await testSessionToken(admin.id)), { code: totpCode(secret) }, ip), 200, "a right code elsewhere clears t:/ti:");

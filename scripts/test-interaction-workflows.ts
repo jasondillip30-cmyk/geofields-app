@@ -1261,7 +1261,7 @@ async function loginAndGetCookie(baseUrl: string, email: string, password: strin
         headers: {
           "Content-Type": "application/json"
         },
-        body: JSON.stringify({ companyCode: "geofields", email, password })
+        body: JSON.stringify({ email, password })
       });
 
       const responseText = await response.clone().text().catch(() => "");

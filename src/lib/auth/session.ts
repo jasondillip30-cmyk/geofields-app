@@ -1,8 +1,9 @@
 import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 import type { NextRequest, NextResponse } from "next/server";
 
-import { issueLoginSession } from "@/lib/auth/accounts/login-sessions";
+import { issueAccountLoginSession, issueLoginSession } from "@/lib/auth/accounts/login-sessions";
 import {
+  ACCOUNT_TOKEN_TYP,
   SESSION_COOKIE_NAME,
   SESSION_TOKEN_TYP,
   SESSION_TTL_SECONDS,
@@ -10,8 +11,8 @@ import {
   TWO_FACTOR_CHALLENGE_TYP
 } from "@/lib/auth/session-config";
 import { resolveAuthSecretBytes } from "@/lib/auth/secret";
-import { parseSessionClaims } from "@/lib/auth/session-claims";
-import type { AuthSession, SessionAmr } from "@/lib/auth/session-types";
+import { parseAccountClaims, parseSessionClaims } from "@/lib/auth/session-claims";
+import type { AccountOnlySession, AuthSession, SessionAmr } from "@/lib/auth/session-types";
 
 /** Signs already-issued claims. Exported for the Edge/claims tests; a token is only accepted with a live LoginSession. */
 export async function signSessionClaims(session: AuthSession) {
@@ -46,33 +47,65 @@ export async function signSessionToken(input: { membershipId: string; amr: Sessi
   return { token: await signSessionClaims(session), session };
 }
 
-export async function verifySessionToken(token: string): Promise<AuthSession | null> {
-  const secret = resolveAuthSecretBytes();
+/**
+ * Spec 3.2: an `account` token (signed in, no company), backed by a LoginSession row without a membership. For the
+ * company picker, "ask for an invite" and email verification; never accepted by a tenant route.
+ */
+export async function signAccountToken(input: { accountId: string; amr: SessionAmr[] }) {
+  const issued = await issueAccountLoginSession(input);
+  const session: AccountOnlySession = { typ: "account", ...issued };
+  const token = await new SignJWT({ ...session } as unknown as JWTPayload)
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime(`${SESSION_TTL_SECONDS}s`)
+    .sign(resolveAuthSecretBytes());
+  return { token, session };
+}
+
+async function verifiedPayload(token: string) {
   try {
-    const { payload } = await jwtVerify(token, secret, { algorithms: ["HS256"], requiredClaims: ["exp"] });
-    return parseSessionClaims(payload as Record<string, unknown>);
+    const { payload } = await jwtVerify(token, resolveAuthSecretBytes(), { algorithms: ["HS256"], requiredClaims: ["exp"] });
+    return payload as Record<string, unknown>;
   } catch {
     return null;
   }
 }
 
-/** Login step 2 challenge (spec 3.1): signed, `typ: "2fa"`, 5 minutes, never a cookie. */
-export async function signTwoFactorChallenge(input: { accountId: string; membershipId: string; challengeId: string }) {
-  return new SignJWT({ typ: TWO_FACTOR_CHALLENGE_TYP, accountId: input.accountId, membershipId: input.membershipId, cid: input.challengeId })
+/** A company session token, or null (bad signature, expired, wrong `typ` such as `account` or `2fa`). */
+export async function verifySessionToken(token: string): Promise<AuthSession | null> {
+  resolveAuthSecretBytes(); // a missing secret throws AuthConfigurationError here, not "invalid token"
+  const payload = await verifiedPayload(token);
+  return payload ? parseSessionClaims(payload) : null;
+}
+
+/** Either cookie kind: a company session or an `account` token (signature, expiry and claim shape only). */
+export async function verifyAnySessionToken(token: string): Promise<AuthSession | AccountOnlySession | null> {
+  resolveAuthSecretBytes(); // as above
+  const payload = await verifiedPayload(token);
+  if (!payload) return null;
+  return payload.typ === ACCOUNT_TOKEN_TYP ? parseAccountClaims(payload) : parseSessionClaims(payload);
+}
+
+/**
+ * Login step 2 challenge (spec 3.1): signed, `typ: "2fa"`, 5 minutes, never a cookie. It names the account only;
+ * the company is chosen after the second factor (spec 3.1 step 3).
+ */
+export async function signTwoFactorChallenge(input: { accountId: string; challengeId: string }) {
+  return new SignJWT({ typ: TWO_FACTOR_CHALLENGE_TYP, accountId: input.accountId, cid: input.challengeId })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${TWO_FACTOR_CHALLENGE_TTL_SECONDS}s`)
     .sign(resolveAuthSecretBytes());
 }
 
-export async function verifyTwoFactorChallenge(token: unknown): Promise<{ accountId: string; membershipId: string; challengeId: string } | null> {
+export async function verifyTwoFactorChallenge(token: unknown): Promise<{ accountId: string; challengeId: string } | null> {
   if (typeof token !== "string" || !token) return null;
   try {
     const { payload } = await jwtVerify(token, resolveAuthSecretBytes(), { algorithms: ["HS256"] });
     if (payload.typ !== TWO_FACTOR_CHALLENGE_TYP) return null;
-    const { accountId, membershipId, cid } = payload as Record<string, unknown>;
-    if (typeof accountId !== "string" || typeof membershipId !== "string" || typeof cid !== "string") return null;
-    return { accountId, membershipId, challengeId: cid };
+    const { accountId, cid } = payload as Record<string, unknown>;
+    if (typeof accountId !== "string" || !accountId || typeof cid !== "string" || !cid) return null;
+    return { accountId, challengeId: cid };
   } catch {
     return null;
   }

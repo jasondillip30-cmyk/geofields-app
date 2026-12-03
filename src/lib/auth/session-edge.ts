@@ -1,9 +1,9 @@
 import { resolveAuthSecretValue } from "@/lib/auth/secret";
-import { parseSessionClaims } from "@/lib/auth/session-claims";
-import type { AuthSession } from "@/lib/auth/session-types";
+import { parseAccountClaims, parseSessionClaims } from "@/lib/auth/session-claims";
+import type { AccountOnlySession, AuthSession } from "@/lib/auth/session-types";
 
 interface EdgeSessionPayload {
-  claims: AuthSession;
+  claims: AuthSession | AccountOnlySession;
   exp?: number;
   nbf?: number;
 }
@@ -39,8 +39,9 @@ function parsePayload(payloadSegment: string): EdgeSessionPayload | null {
   try {
     const payload = JSON.parse(decoded) as Record<string, unknown> | null;
     if (!payload || typeof payload !== "object") return null;
-    // Spec 3.2: only a `session` token with every claim; a `2fa` challenge or an older token is not a session.
-    const claims = parseSessionClaims(payload);
+    // Spec 3.2: a `session` token or an `account` token with every claim; a `2fa` challenge or an older token is
+    // neither.
+    const claims = payload.typ === "account" ? parseAccountClaims(payload) : parseSessionClaims(payload);
     if (!claims) return null;
     return {
       claims,
@@ -79,7 +80,14 @@ async function verifySignature({
   return crypto.subtle.verify("HMAC", key, signature, data);
 }
 
+/** A company session token (signature, expiry, claims), or null. */
 export async function verifyEdgeSessionToken(token: string): Promise<AuthSession | null> {
+  const claims = await verifyEdgeAnyToken(token);
+  return claims?.typ === "session" ? claims : null;
+}
+
+/** Either cookie kind: a company session or an `account` token (signature, expiry, claims), or null. */
+export async function verifyEdgeAnyToken(token: string): Promise<AuthSession | AccountOnlySession | null> {
   const [headerSegment, payloadSegment, signatureSegment] = token.split(".");
   if (!headerSegment || !payloadSegment || !signatureSegment) {
     return null;

@@ -26,11 +26,19 @@ export async function findAccountForLogin(email: string) {
   });
 }
 
-/** Company-code login (until the email-only login of section 10 item 5 lands): the membership's account. */
-export async function findAccountByIdForLogin(accountId: string) {
+/** The company last entered (spec 3.1 step 3); set on sign-in and on every switch. */
+export async function rememberLastMembership(accountId: string, membershipId: string) {
+  await unscopedPrisma.account.update({ where: { id: accountId }, data: { lastMembershipId: membershipId } });
+}
+
+export async function isAccountEmailVerified(accountId: string) {
+  return Boolean((await unscopedPrisma.account.findUnique({ where: { id: accountId }, select: { emailVerifiedAt: true } }))?.emailVerifiedAt);
+}
+
+export async function getAccountLanding(accountId: string) {
   return unscopedPrisma.account.findUnique({
     where: { id: accountId },
-    select: { id: true, passwordHash: true, disabledAt: true, totpEnrolledAt: true }
+    select: { id: true, disabledAt: true, emailVerifiedAt: true, lastMembershipId: true, totpEnrolledAt: true }
   });
 }
 

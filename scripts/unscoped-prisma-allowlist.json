@@ -12,7 +12,6 @@
     "src/lib/db/auth-throttle.ts": "permanent 2FA attempt throttle (spec 3.1 t:/ti:/tc:, Sentinel must-fix 1): the global AuthThrottle table, written before any company context exists",
     "src/lib/prisma.ts": "wraps the unscoped client in the company scope; the only app-wide export",
     "src/lib/db/login-throttle.ts": "login throttle (droppable M3 commit): the global LoginThrottle table has no company and is written before any company context exists",
-    "src/app/api/auth/login/route.ts": "login: looks up the Company by its code before any company context exists",
     "scripts/lib/gf5-route-test-harness.ts": "test harness: checks current_database() of the disposable DB with raw SQL, and offers tests only a DDL-only ddl() helper (no client is returned)",
     "scripts/lib/gf7-route-test-harness.ts": "test harness: checks current_database() of the disposable DB with raw SQL, and offers tests only a DDL-only ddl() helper (no client is returned)",
     "scripts/test-qa-receipt-currency-posting.ts": "test on a disposable DB: checks the database identity with raw SQL before running",

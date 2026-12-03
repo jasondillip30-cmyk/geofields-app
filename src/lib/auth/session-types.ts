@@ -27,3 +27,20 @@ export interface AuthSession {
   name: string;
   role: UserRole;
 }
+
+/**
+ * Signed in without a company (spec 3.2, token `typ: "account"`): the company picker, the "ask for an invite" page,
+ * email verification, and /api/account/* routes that need no company. Never reaches tenant data. Like a company
+ * session it is backed by a LoginSession row (with no membership) and re-checked on every request.
+ */
+export interface AccountOnlySession {
+  typ: "account";
+  jti: string;
+  accountId: string;
+  sv: number;
+  amr: SessionAmr[];
+  email: string;
+  name: string;
+  /** Hint for the Edge redirect only (unverified -> /verify-email); the guards read Account.emailVerifiedAt. */
+  ev: boolean;
+}

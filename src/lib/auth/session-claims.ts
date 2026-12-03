@@ -1,6 +1,6 @@
 // Claim shape of a company session token (spec 3.2). Edge-safe: no Node or Prisma imports (used by the middleware).
-import { SESSION_TOKEN_TYP } from "@/lib/auth/session-config";
-import type { AuthSession, SessionAmr } from "@/lib/auth/session-types";
+import { ACCOUNT_TOKEN_TYP, SESSION_TOKEN_TYP } from "@/lib/auth/session-config";
+import type { AccountOnlySession, AuthSession, SessionAmr } from "@/lib/auth/session-types";
 
 const AMR_VALUES: ReadonlySet<string> = new Set<SessionAmr>(["pwd", "totp", "google"]);
 
@@ -27,5 +27,25 @@ export function parseSessionClaims(payload: Record<string, unknown>): AuthSessio
     email: payload.email as string,
     name: payload.name as string,
     role: payload.role as AuthSession["role"]
+  };
+}
+
+/** Shape check of an `account` token (signed in, no company). Company claims must be absent. */
+export function parseAccountClaims(payload: Record<string, unknown>): AccountOnlySession | null {
+  const str = (v: unknown) => typeof v === "string" && v.length > 0;
+  if (payload.typ !== ACCOUNT_TOKEN_TYP) return null;
+  if (!str(payload.jti) || !str(payload.accountId) || !str(payload.email) || !str(payload.name)) return null;
+  if (typeof payload.sv !== "number" || !Number.isInteger(payload.sv) || typeof payload.ev !== "boolean") return null;
+  if (payload.membershipId !== undefined || payload.companyId !== undefined || payload.userId !== undefined || payload.role !== undefined) return null;
+  if (!Array.isArray(payload.amr) || payload.amr.length === 0 || !payload.amr.every((a) => typeof a === "string" && AMR_VALUES.has(a))) return null;
+  return {
+    typ: "account",
+    jti: payload.jti as string,
+    accountId: payload.accountId as string,
+    sv: payload.sv as number,
+    amr: payload.amr as SessionAmr[],
+    email: payload.email as string,
+    name: payload.name as string,
+    ev: payload.ev as boolean
   };
 }

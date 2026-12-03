@@ -71,6 +71,28 @@ export async function issueLoginSession(input: { membershipId: string; amr: Amr[
 }
 
 /**
+ * An `account` session (spec 3.2: signed in, no company): a LoginSession row with no membership, for an existing,
+ * enabled account. Used for the company picker, "ask for an invite" and email verification.
+ */
+export async function issueAccountLoginSession(input: { accountId: string; amr: Amr[]; now?: Date }) {
+  const account = await unscopedPrisma.account.findUnique({
+    where: { id: input.accountId },
+    select: { id: true, email: true, firstName: true, surname: true, sessionVersion: true, disabledAt: true, emailVerifiedAt: true }
+  });
+  if (!account || account.disabledAt) throw new SessionIssueError("Account cannot sign in.");
+  const row = await createLoginSession({ accountId: account.id, membershipId: null, amr: input.amr, now: input.now });
+  return {
+    jti: row.id,
+    accountId: account.id,
+    sv: account.sessionVersion,
+    amr: row.amr as Amr[],
+    email: account.email,
+    name: `${account.firstName} ${account.surname}`.trim(),
+    ev: account.emailVerifiedAt !== null
+  };
+}
+
+/**
  * Spec 3.2, the per-request check: one indexed read of LoginSession joined to its account, membership and company.
  * The caller compares it with the token's claims; nothing here trusts the token.
  */
@@ -79,7 +101,7 @@ export async function loadLoginSessionForCheck(jti: string) {
     where: { id: jti },
     select: {
       id: true, accountId: true, membershipId: true, amr: true, expiresAt: true, revokedAt: true,
-      account: { select: { id: true, email: true, sessionVersion: true, disabledAt: true, totpEnrolledAt: true } },
+      account: { select: { id: true, email: true, firstName: true, surname: true, sessionVersion: true, disabledAt: true, totpEnrolledAt: true, emailVerifiedAt: true } },
       membership: {
         select: {
           id: true, accountId: true, companyId: true, role: true, fullName: true, status: true, isActive: true, sessionVersion: true,
