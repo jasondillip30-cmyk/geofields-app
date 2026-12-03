@@ -1157,6 +1157,39 @@ async function sleep(ms: number) {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const TRA_MAX_REDIRECTS = 3;
+
+/** The next URL of a redirect if it stays on a TRA host over http(s), else null (security audit Batch C #3). */
+export function traRedirectTarget(current: string, location: string | null): string | null {
+  if (!location) return null;
+  let next: URL;
+  try {
+    next = new URL(location, current);
+  } catch {
+    return null;
+  }
+  if (next.protocol !== "https:" && next.protocol !== "http:") return null;
+  if (next.username || next.password) return null;
+  return isTraVerificationUrl(next.toString()) ? next.toString() : null;
+}
+
+/**
+ * SSRF guard for the TRA lookup fallback (security audit Batch C #3, GF-1 L5): redirects are not followed
+ * automatically (redirect: "manual"); each hop is re-checked and must stay on *.tra.go.tz, at most 3 hops.
+ */
+export async function fetchWithinTra(url: string, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<Response> {
+  let current = url;
+  for (let hop = 0; ; hop += 1) {
+    if (!isTraVerificationUrl(current)) throw new Error("TRA lookup refused a non-TRA address.");
+    const response = await fetchImpl(current, { method: "GET", signal, redirect: "manual" });
+    if (response.status < 300 || response.status >= 400) return response;
+    const next = traRedirectTarget(current, response.headers.get("location"));
+    if (!next) throw new Error("TRA lookup refused a redirect away from TRA.");
+    if (hop >= TRA_MAX_REDIRECTS) throw new Error("TRA lookup stopped after too many redirects.");
+    current = next;
+  }
+}
+
 async function fetchTraRenderedHtml(
   url: string,
   profile: TraLookupAttemptProfile
@@ -1174,10 +1207,7 @@ async function fetchTraRenderedHtml(
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), profile.fallbackTimeoutMs);
     try {
-      const response = await fetch(url, {
-        method: "GET",
-        signal: controller.signal
-      });
+      const response = await fetchWithinTra(url, controller.signal);
       const html = await response.text().catch(() => "");
       const metrics = buildTraHtmlKeywordMetrics(html);
       if (process.env.NODE_ENV !== "production") {
@@ -1229,6 +1259,18 @@ async function fetchTraRenderedHtml(
     });
     try {
       const page = await browser.newPage();
+      // Batch C #3: a page navigation may not leave TRA, including through a redirect hop (each hop is fetched
+      // here with no automatic redirect and checked before the browser follows it).
+      await page.route("**/*", async (route) => {
+        const request = route.request();
+        if (!request.isNavigationRequest()) return route.continue();
+        if (!isTraVerificationUrl(request.url())) return route.abort("blockedbyclient");
+        const hop = await route.fetch({ maxRedirects: 0 });
+        if (hop.status() >= 300 && hop.status() < 400 && !traRedirectTarget(request.url(), hop.headers()["location"] ?? null)) {
+          return route.abort("blockedbyclient");
+        }
+        return route.fulfill({ response: hop });
+      });
       const response = await page.goto(url, {
         waitUntil: "networkidle",
         timeout: profile.gotoTimeoutMs
@@ -1255,6 +1297,7 @@ async function fetchTraRenderedHtml(
         )
         .catch(() => null);
 
+      if (!isTraVerificationUrl(page.url())) throw new Error("TRA lookup ended outside TRA.");
       const html = await page.content();
       const status = response?.status() ?? null;
       const ok = response ? response.ok() : true;
