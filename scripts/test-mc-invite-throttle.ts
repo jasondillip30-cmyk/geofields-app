@@ -1,4 +1,4 @@
-// Invite / join-link accept throttle (spec 3.1 `n:` keys; DROPPABLE-THROTTLE): 10 attempts per token and 20 per
+// Invite / join-link accept throttle (spec 3.1 `n:` keys; DROPPABLE-THROTTLE): 10 attempts per token and 100 per
 // client IP per 15 minutes; over the cap a 429 before the token is looked at, the same for valid and invalid tokens.
 // Local disposable Postgres only.
 import assert from "node:assert/strict";
@@ -38,11 +38,11 @@ async function main() {
     assert.equal(held.body.message, LOGIN_THROTTLED_MESSAGE);
     assert.equal((await call(acceptInviteRoute, "/api/invites/accept", tok, "203.0.113.98")).status, 429, "shared n: key per token");
 
-    // Per IP: 20 different tokens from one address, the 21st is throttled.
-    for (let i = 0; i < 20; i++) assert.equal((await call(acceptInviteRoute, "/api/invites/accept", String(i).padStart(43, "b"), "198.51.100.50")).status, 400);
+    // Per IP: 100 different tokens from one address (a crew on one site NAT, Sentinel B2-06), the 101st is throttled.
+    for (let i = 0; i < 100; i++) assert.equal((await call(acceptInviteRoute, "/api/invites/accept", String(i).padStart(43, "b"), "198.51.100.50")).status, 400);
     assert.equal((await call(acceptInviteRoute, "/api/invites/accept", "c".repeat(43), "198.51.100.50")).status, 429);
     assert.equal((await call(acceptInviteRoute, "/api/invites/accept", "c".repeat(43), "198.51.100.51")).status, 400, "another address still gets an answer");
-    console.log("invite throttle test passed: n: keys cap accepts at 10 per token and 20 per IP; 429 before the token is read");
+    console.log("invite throttle test passed: n: keys cap accepts at 10 per token and 100 per IP; 429 before the token is read");
   } finally {
     await base.$disconnect();
   }

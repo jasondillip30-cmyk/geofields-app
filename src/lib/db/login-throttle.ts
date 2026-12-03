@@ -216,10 +216,12 @@ export async function clearVerifyThrottle(keys: VerifyThrottleKeys) {
 }
 
 /**
- * Invite and join-link accepts (spec 3.1 `n:` keys; DROPPABLE-THROTTLE): at most 20 attempts per client IP and 10
+ * Invite and join-link accepts (spec 3.1 `n:` keys; DROPPABLE-THROTTLE): at most 100 attempts per client IP and 10
  * per token (by its SHA-256) per 15 minutes, counted on every attempt. Over the cap: the same 429 whatever the token.
+ * The IP cap is 100, not 20 (Sentinel B2-06): a crew joining from one site or office NAT with one join link must not
+ * lock itself out; guessing a 256-bit token is not what this key protects against, the per-token key stays at 10.
  */
-export const INVITE_THROTTLE = { windowMs: 15 * 60 * 1000, lockMs: 15 * 60 * 1000, maxPerIp: 20, maxPerToken: 10 } as const;
+export const INVITE_THROTTLE = { windowMs: 15 * 60 * 1000, lockMs: 15 * 60 * 1000, maxPerIp: 100, maxPerToken: 10 } as const;
 
 export type InviteThrottleKeys = { token: string | null; ip: string | null };
 
