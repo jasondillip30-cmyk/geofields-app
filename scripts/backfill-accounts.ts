@@ -2,6 +2,7 @@
 // finding. Idempotent and batched.
 //   node --import tsx scripts/backfill-accounts.ts --preflight [--allow-production]   read-only report, exit 2 on a blocking finding
 //   node --import tsx scripts/backfill-accounts.ts [--allow-production]               the backfill
+//   ... --verify-active-staff   OFF by default, NOT APPROVED BY JASON YET: also sets emailVerifiedAt for ACTIVE staff (one log line each)
 // A production target needs the explicit --allow-production flag AND the host guard: the database host must be listed in
 // GEOFIELDS_PROD_DB_HOSTS (an unlisted remote host is refused even with the flag). Running it on production is Jason-gated
 // (see the Wave 1 report, runbook step M1). Details and the options: scripts/lib/backfill-cli.ts.

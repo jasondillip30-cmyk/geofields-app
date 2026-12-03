@@ -16,8 +16,8 @@ const url = (host: string) => `postgresql://u:p@${host}/db`;
 function guardTests() {
   const none = parseBackfillArgs([]);
   const allow = parseBackfillArgs(["--allow-production"]);
-  assert.deepEqual(none, { preflight: false, allowProduction: false });
-  assert.deepEqual(parseBackfillArgs(["--preflight", "--allow-production"]), { preflight: true, allowProduction: true });
+  assert.deepEqual(none, { preflight: false, allowProduction: false, verifyActiveStaff: false });
+  assert.deepEqual(parseBackfillArgs(["--preflight", "--allow-production"]), { preflight: true, allowProduction: true, verifyActiveStaff: false });
   assert.throws(() => parseBackfillArgs(["--allow-prod"]), /Unknown option/);
   assert.throws(() => parseBackfillArgs(["--force"]), /Unknown option/);
 

@@ -78,6 +78,7 @@
     "scripts/test-mc-approval-verifies.ts": "Wave 1 approval-verifies regression test: base client seeds a second company, join links and unverified accounts, reads accounts, tokens and audit rows (synthetic, local disposable Postgres)",
     "scripts/test-mc-invite-copy-link.ts": "Wave 1 invite copy-link regression test: base client seeds Admin/Manager/Office memberships and reads invites and audit rows (synthetic, local disposable Postgres)",
     "scripts/test-mc-admin-reset-link.ts": "Wave 1 admin reset-link regression test: base client seeds two companies and memberships and reads tokens, sessions and audit rows (synthetic, local disposable Postgres)",
+    "scripts/test-mc-verify-active-staff.ts": "Wave 1 --verify-active-staff test: base client seeds synthetic users in the local disposable Postgres",
     "scripts/test-mc-backfill-cli.ts": "Wave 1 backfill CLI test: base client seeds synthetic users in the local disposable Postgres and checks that preflight writes nothing",
     "scripts/test-mc-signup-detour.ts": "Scout block-5 F9 regression test: base client seeds a company, join link, invite and account flags (synthetic, local disposable Postgres)"
   }

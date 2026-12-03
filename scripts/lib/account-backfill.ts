@@ -116,3 +116,41 @@ export async function assertBackfillComplete(db: PrismaClient, beforePerCompany?
     }
   }
 }
+
+// ---- --verify-active-staff (Sentinel M1 part 2). NOT APPROVED BY JASON YET: separable, off by default. ----
+// Legacy staff were typed in by their own company's Admin in the old app; without this their accounts keep emailVerifiedAt null and
+// Admins/Managers cannot enrol in 2FA (enrolment needs a verified email). Eligible: an account that is not disabled, has a password
+// and is still unverified, with at least one membership that is ACTIVE, isActive and carries a legacy password hash (not the
+// "account-login-only" placeholder of memberships created by the new join flows). Accounts made by signup/invite/join are never touched.
+export const LEGACY_MEMBERSHIP_PLACEHOLDER = "account-login-only"; // = MEMBERSHIP_NO_PASSWORD (src/lib/auth/accounts/joining.ts); the test pins it
+
+const eligibleAccountWhere = {
+  emailVerifiedAt: null,
+  disabledAt: null,
+  passwordHash: { not: null },
+  memberships: { some: { isActive: true, status: "ACTIVE" as const, passwordHash: { not: LEGACY_MEMBERSHIP_PLACEHOLDER } } }
+};
+
+export const maskEmail = (email: string) => {
+  const [local = "", domain = ""] = email.split("@");
+  return `${local.slice(0, 1)}***@${domain}`;
+};
+
+export async function countActiveStaffToVerify(db: PrismaClient): Promise<number> {
+  return db.account.count({ where: eligibleAccountWhere });
+}
+
+export async function verifyActiveStaff(db: PrismaClient, options: { now?: Date; log?: (line: string) => void } = {}): Promise<{ verified: number }> {
+  const now = options.now ?? new Date();
+  const log = options.log ?? ((line: string) => console.error(line));
+  const rows = await db.account.findMany({ where: eligibleAccountWhere, select: { id: true, email: true }, orderBy: { id: "asc" } });
+  let verified = 0;
+  for (const row of rows) {
+    // Re-checks emailVerifiedAt: null in the write, so an account verified meanwhile is not overwritten or logged.
+    const done = await db.account.updateMany({ where: { id: row.id, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
+    if (done.count !== 1) continue;
+    verified++;
+    log(`verify-active-staff: account ${row.id} (${maskEmail(row.email)}) emailVerifiedAt set`);
+  }
+  return { verified };
+}

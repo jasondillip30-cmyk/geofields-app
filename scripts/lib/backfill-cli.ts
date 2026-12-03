@@ -4,21 +4,22 @@
 //   --preflight          read-only report (counts and user ids, never emails); exit 2 on any blocking finding; writes nothing
 //                        (the reads run inside a READ ONLY transaction).
 //   --allow-production   REQUIRED to touch a database that is declared production (see assertBackfillTarget); never implied.
-//   (--verify-active-staff is added by its own commit.)
+//   --verify-active-staff  OFF by default. NOT APPROVED BY JASON YET (Sentinel M1 recommendation only): after the backfill, sets
+//                        emailVerifiedAt for accounts of ACTIVE staff, one log line per account. See verifyActiveStaff.
 import type { PrismaClient } from "@prisma/client";
 
 import { collectDatabaseTargets, hostFingerprint, isListedProdDbHost, maskHost, PROD_DB_HOSTS_ENV, assertCliNotOnProdDatabase, readProdDbHosts } from "../../src/lib/prod-db-guard";
-import { backfillAccounts, preflightAccounts, type BackfillResult, type PreflightReport } from "./account-backfill";
+import { backfillAccounts, countActiveStaffToVerify, preflightAccounts, verifyActiveStaff, type BackfillResult, type PreflightReport } from "./account-backfill";
 
 type Env = Record<string, string | undefined>;
 
-export type BackfillFlags = { preflight: boolean; allowProduction: boolean };
+export type BackfillFlags = { preflight: boolean; allowProduction: boolean; verifyActiveStaff: boolean };
 
-const KNOWN_FLAGS = new Set(["--preflight", "--allow-production"]);
+const KNOWN_FLAGS = new Set(["--preflight", "--allow-production", "--verify-active-staff"]);
 
 export function parseBackfillArgs(argv: readonly string[]): BackfillFlags {
   for (const arg of argv) if (!KNOWN_FLAGS.has(arg)) throw new Error(`Unknown option ${JSON.stringify(arg)}. Options: ${[...KNOWN_FLAGS].join(", ")}.`);
-  return { preflight: argv.includes("--preflight"), allowProduction: argv.includes("--allow-production") };
+  return { preflight: argv.includes("--preflight"), allowProduction: argv.includes("--allow-production"), verifyActiveStaff: argv.includes("--verify-active-staff") };
 }
 
 const isProductionEnv = (env: Env) => env.VERCEL_ENV === "production" || env.NODE_ENV === "production";
@@ -47,28 +48,31 @@ export function assertBackfillTarget(env: Env, flags: BackfillFlags): { masked: 
   return { masked: first.isLocal ? first.host : maskHost(first.host), fingerprint: hostFingerprint(first.host), local: first.isLocal };
 }
 
-export type PreflightOutput = PreflightReport & { expectedAccounts: number };
+export type PreflightOutput = PreflightReport & { expectedAccounts: number; activeStaffToVerify?: number };
 
 /** Reads only, inside a READ ONLY transaction (the database itself refuses a write). Counts and ids, never emails. */
-export async function runPreflight(db: PrismaClient): Promise<PreflightOutput> {
+export async function runPreflight(db: PrismaClient, options: { verifyActiveStaff?: boolean } = {}): Promise<PreflightOutput> {
   return db.$transaction(async (tx) => {
     await tx.$executeRawUnsafe("SET TRANSACTION READ ONLY");
     const client = tx as unknown as PrismaClient;
     const report = await preflightAccounts(client);
     const [{ n }] = await client.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(DISTINCT lower(btrim(email))) FILTER (WHERE btrim(email) <> '') AS n FROM "User"`);
-    return { ...report, expectedAccounts: Number(n) };
+    const out: PreflightOutput = { ...report, expectedAccounts: Number(n) };
+    if (options.verifyActiveStaff) out.activeStaffToVerify = await countActiveStaffToVerify(client);
+    return out;
   }, { timeout: 60_000 });
 }
 
 export type BackfillCliResult = { exitCode: number; output: Record<string, unknown> };
 
-export async function runBackfillCli(db: PrismaClient, argv: readonly string[], env: Env): Promise<BackfillCliResult> {
+export async function runBackfillCli(db: PrismaClient, argv: readonly string[], env: Env, log: (line: string) => void = (line) => console.error(line)): Promise<BackfillCliResult> {
   const flags = parseBackfillArgs(argv);
   const target = assertBackfillTarget(env, flags);
   if (flags.preflight) {
-    const report = await runPreflight(db);
+    const report = await runPreflight(db, flags);
     return { exitCode: report.blocking ? 2 : 0, output: { mode: "preflight", target, ...report } };
   }
   const result: BackfillResult = await backfillAccounts(db);
-  return { exitCode: 0, output: { mode: "backfill", target, ...result } };
+  const verified = flags.verifyActiveStaff ? await verifyActiveStaff(db, { log }) : undefined;
+  return { exitCode: 0, output: { mode: "backfill", target, ...result, ...(verified ? { verifiedActiveStaff: verified.verified } : {}) } };
 }
