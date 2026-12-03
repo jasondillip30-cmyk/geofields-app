@@ -17,7 +17,8 @@ import {
   toUrl
 } from "@/lib/inventory-receipt-intake-qr";
 import {
-  buildQrDetectionVariants,
+  planQrDetectionVariants,
+  type QrDetectionVariantPlan,
   getQrDecoderStrategies,
   isValidQrAssistCrop,
   looksLikeQrOnlyImage,
@@ -128,6 +129,17 @@ const TRA_LOOKUP_ATTEMPT_PROFILES: TraLookupAttemptProfile[] = [
     fallbackTimeoutMs: 6500
   }
 ];
+
+/**
+ * Block 8 (Scout N1): the most time one scan spends trying QR variants before it gives up and continues with OCR. An image that has
+ * a readable QR decodes in the first variants; one that does not used to try every variant (tens of seconds). Tunable with
+ * RECEIPT_QR_BUDGET_MS.
+ */
+const DEFAULT_QR_DETECTION_BUDGET_MS = 8_000;
+function qrDetectionBudgetMs() {
+  const configured = Number(process.env.RECEIPT_QR_BUDGET_MS);
+  return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_QR_DETECTION_BUDGET_MS;
+}
 
 export async function extractQrDataFromReceipt({
   fileBuffer,
@@ -264,7 +276,8 @@ export async function extractQrDataFromReceipt({
       });
     }
 
-    const pass1Variants = await buildQrDetectionVariants({
+    // Block 8 (Scout N1): variants are planned here and rendered one at a time inside runPass (see planQrDetectionVariants).
+    const pass1Variants = planQrDetectionVariants({
       image: primaryImage,
       width: primaryMetadata.width,
       height: primaryMetadata.height,
@@ -281,7 +294,7 @@ export async function extractQrDataFromReceipt({
       width: number | null;
       height: number | null;
     } = { width: null, height: null };
-    let pass2Variants: Array<{ label: string; data: Uint8ClampedArray; width: number; height: number }> = [];
+    let pass2Variants: QrDetectionVariantPlan[] = [];
     try {
       const enhancedImage = sharp(enhancedSourceBuffer, { failOn: "none" }).rotate();
       const metadata = await enhancedImage.metadata();
@@ -290,7 +303,7 @@ export async function extractQrDataFromReceipt({
         height: metadata.height ?? null
       };
       if (metadata.width && metadata.height) {
-        pass2Variants = await buildQrDetectionVariants({
+        pass2Variants = planQrDetectionVariants({
           image: enhancedImage,
           width: metadata.width,
           height: metadata.height,
@@ -368,14 +381,24 @@ export async function extractQrDataFromReceipt({
       totalVariantCount
     });
 
+    const detectionStartedAt = Date.now();
+    const budgetMs = qrDetectionBudgetMs();
+    let budgetExhausted = false;
     const runPass = async ({
       variants,
       passGroup
     }: {
-      variants: Array<{ label: string; data: Uint8ClampedArray; width: number; height: number }>;
+      variants: QrDetectionVariantPlan[];
       passGroup: "pass1-primary" | "pass2-enhanced";
     }) => {
-      for (const variant of variants) {
+      for (const plan of variants) {
+        if (Date.now() - detectionStartedAt > budgetMs) {
+          budgetExhausted = true;
+          return null;
+        }
+        // Render this variant only now; it is released when the next one replaces it.
+        const variant = await plan.render();
+        if (!variant) continue;
         for (const decoderStrategy of decoderStrategies) {
           const attemptLabel = `${variant.label}|${decoderStrategy.name}`;
           attemptLabels.push(attemptLabel);
@@ -462,6 +485,9 @@ export async function extractQrDataFromReceipt({
       return enhancedPassResult;
     }
 
+    if (budgetExhausted) {
+      receiptTraceLog("[inventory][receipt-intake][qr][budget-exhausted]", { budgetMs, attempts: attemptLabels.length, plannedVariants: totalVariantCount });
+    }
     const likelyQrRegion = isValidQrAssistCrop(qrAssistCrop) || isQrOnlyCandidate;
     const decodeStatus: ReceiptQrDecodeStatus = likelyQrRegion ? "DECODE_FAILED" : "NOT_DETECTED";
     const failureMessage =
