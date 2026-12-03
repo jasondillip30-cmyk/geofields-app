@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { JoinLinksPanel, PendingApprovalsPanel } from "@/components/employees/member-access-panels";
 import { AccessGate } from "@/components/layout/access-gate";
 import { Card, MetricCard } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
@@ -45,7 +46,7 @@ export default function EmployeesPage() {
   }, []);
 
   async function deleteEmployee(id: string) {
-    if (!window.confirm("Delete this employee account?")) {
+    if (!window.confirm("Remove this person from the company? Their history stays; they lose access at once.")) {
       return;
     }
 
@@ -56,11 +57,11 @@ export default function EmployeesPage() {
     });
     if (response.ok) {
       await loadEmployees();
-      setNotice("Employee deleted.");
+      setNotice("Removed from the company.");
       return;
     }
     const payload = await response.json().catch(() => null);
-    setError(payload?.message || "Unable to delete employee.");
+    setError(payload?.message || "Unable to remove this person.");
   }
 
   return (
@@ -98,6 +99,11 @@ export default function EmployeesPage() {
           </p>
         ) : null}
 
+        <AccessGate permission="employees:manage">
+          <PendingApprovalsPanel employees={employees} onChanged={loadEmployees} />
+          <JoinLinksPanel />
+        </AccessGate>
+
         <Card title="Employee Directory">
           {loading ? (
             <p className="text-sm text-ink-600">Loading employees...</p>
@@ -130,7 +136,7 @@ export default function EmployeesPage() {
                       className="rounded-md border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50"
                       onClick={() => void deleteEmployee(employee.id)}
                     >
-                      Delete
+                      Remove
                     </button>
                   </AccessGate>
                 </div>
