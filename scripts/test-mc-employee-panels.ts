@@ -32,6 +32,10 @@ function checkSource() {
   assert.match(panel, /import \{ AppIcon \} from "@\/components\/brand\/brand";/);
   assert.ok(!panel.includes(BRAND.name) && !/GeoFields/i.test(panel), "no hard-coded product or tenant name");
   assert.ok(panel.includes(`max={${JOIN_LINK_MAX_DAYS}}`), "expiry field matches JOIN_LINK_MAX_DAYS");
+  // Wave 1 (Bore): every join-link signup is PENDING, so the panel offers no "no approval" choice and never sends the flag.
+  assert.ok(!/requiresApproval/.test(panel.replace(/type JoinLinkRow = \{[^}]*\};/, "")), "no requiresApproval in the form state or the create body");
+  assert.ok(!/type="checkbox"/.test(panel) && !panel.includes("Joins directly"), "no approval checkbox and no 'Joins directly' label");
+  assert.ok(panel.includes("Everyone who joins needs an Admin"), "the panel says approval is always needed");
   const roles = /const JOIN_LINK_ROLES: UserRole\[\] = \[([^\]]+)\]/.exec(panel)![1].match(/[A-Z]+/g)!;
   for (const role of roles) assert.ok(joinLinkRoleAllowed(role as never, "cmp_other"), `join-link role ${role} is accepted in any company`);
   assert.ok(!/qrcode|qr-code/i.test(panel), "no QR library");

@@ -62,7 +62,7 @@ async function main() {
       }));
       assert.equal(joined.status, 200, `crew member ${i + 1} joins`);
     }
-    assert.equal(await base.user.count({ where: { joinLinkId: link.id, status: "ACTIVE" } }), 15);
+    assert.equal(await base.user.count({ where: { joinLinkId: link.id, status: "PENDING" } }), 15, "Wave 1: all 15 land PENDING");
     // Failures on that token still count: once the link is revoked, 10 failed tries, then 429.
     await base.joinLink.update({ where: { id: link.id }, data: { revokedAt: new Date() } });
     for (let i = 0; i < 10; i++) assert.equal((await call(joinRoute, "/api/join/accept", crewToken, `203.0.113.${150 + i}`)).status, 400);

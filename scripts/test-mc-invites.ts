@@ -184,9 +184,21 @@ async function main() {
     assert.ok(!JSON.stringify((await json(listLinks(req("/api/join-links", tAdminA)))).body).includes(linkToken));
 
     // 6. Wave 1 (plan 9): an UNVERIFIED account may use a join link but is always PENDING (even on an approval-free link) and is NOT
-    //    verified by it; a verified one on the same approval-free link is ACTIVE.
-    const freeLink = await json(createLink(req("/api/join-links", tAdminA, "POST", { role: "FIELD", requiresApproval: false })));
-    const freeToken = String(freeLink.body.data.path).replace("/join#token=", "");
+    //    verified by it; a verified one on the same approval-free link is PENDING too.
+    //    Wave 1 (Bore): the create API refuses a no-approval link, and a link that already carries requiresApproval=false (made before
+    //    this rule, written directly) is forced to PENDING at use time for verified and unverified accounts alike.
+    const refused = await json(createLink(req("/api/join-links", tAdminA, "POST", { role: "FIELD", requiresApproval: false })));
+    assert.equal(refused.status, 400, "creating a no-approval link is refused");
+    assert.match(String(refused.body.message), /always need approval/);
+    const linksBefore = await base.joinLink.count({ where: { companyId: A } });
+    for (const odd of [{ requiresApproval: "false" }, { requiresApproval: 0 }, { requiresApproval: null }]) {
+      assert.equal((await json(createLink(req("/api/join-links", tAdminA, "POST", { role: "FIELD", ...odd })))).status, 400, "a non-boolean flag is still a 400");
+    }
+    assert.equal(await base.joinLink.count({ where: { companyId: A } }), linksBefore, "the refused calls created nothing");
+    const explicit = await json(createLink(req("/api/join-links", tAdminA, "POST", { role: "FIELD", requiresApproval: true })));
+    assert.equal(explicit.body.data.requiresApproval, true);
+    const freeToken = randomBytes(32).toString("base64url");
+    await base.joinLink.create({ data: { companyId: A, tokenHash: sha256(freeToken), role: "FIELD", requiresApproval: false, expiresAt: new Date(Date.now() + 86_400_000), createdById: adminA.id } });
     const unverifiedJoiner = await mkAccount("unverified.joiner@example.invalid", false);
     const tUnverified = await signIn("unverified.joiner@example.invalid");
     const unverifiedJoin = await json(joinRoute(req("/api/join/accept", tUnverified, "POST", { token: freeToken })));
@@ -196,7 +208,9 @@ async function main() {
     assert.equal((await base.account.findUniqueOrThrow({ where: { id: unverifiedJoiner.id } })).emailVerifiedAt, null, "a join link never verifies the email");
     const verifiedJoiner = await mkAccount("verified.freejoiner@example.invalid");
     const freeJoin = await json(joinRoute(req("/api/join/accept", await signIn(verifiedJoiner.email), "POST", { token: freeToken })));
-    assert.deepEqual([freeJoin.status, freeJoin.body.state], [200, "active"], "verified on a no-approval link: ACTIVE");
+    assert.deepEqual([freeJoin.status, freeJoin.body.state], [200, "pending"], "verified on a legacy no-approval link: PENDING too (Wave 1)");
+    assert.deepEqual((await base.user.findFirstOrThrow({ where: { companyId: A, accountId: verifiedJoiner.id } })).status, "PENDING");
+    assert.equal((await base.user.findFirstOrThrow({ where: { companyId: A, accountId: verifiedJoiner.id } })).isActive, false);
 
     // 7. maxUses under 20 parallel uses: exactly 5 PENDING memberships; the same account twice is a no-op.
     const joiners = await Promise.all(Array.from({ length: 20 }, (_, i) => mkAccount(`joiner${i}@example.invalid`)));
@@ -238,13 +252,13 @@ async function main() {
     assert.ok(await base.auditLog.findFirst({ where: { companyId: A, action: "membership_approved", entityId: pend.id } }));
 
     // 9. Expiry and revocation of links; an approval-free link gives ACTIVE; two companies, two memberships.
-    const open = await json(createLink(req("/api/join-links", tAdminB, "POST", { role: "FIELD", requiresApproval: false })));
+    const open = await json(createLink(req("/api/join-links", tAdminB, "POST", { role: "FIELD" })));
     const openToken = String(open.body.data.path).replace("/join#token=", "");
     const both = joiners[0];
     const tBoth = joinTokens[0];
     const inB = await json(joinRoute(req("/api/join/accept", tBoth, "POST", { token: openToken })));
     assert.equal(inB.status, 200);
-    assert.equal(inB.body.state, "active");
+    assert.equal(inB.body.state, "pending", "Wave 1: a join link always lands PENDING");
     assert.equal(await base.user.count({ where: { accountId: both.id } }), (await base.user.count({ where: { accountId: both.id, companyId: A } })) + 1, "independent membership in B");
     assert.equal((await json(revokeLinkRoute(req("/x", tAdminA, "DELETE"), { params: Promise.resolve({ linkId: open.body.data.id }) }))).status, 404, "A cannot revoke B's link");
     assert.equal((await json(revokeLinkRoute(req("/x", tAdminB, "DELETE"), { params: Promise.resolve({ linkId: open.body.data.id }) }))).status, 200);

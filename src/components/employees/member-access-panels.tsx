@@ -192,7 +192,7 @@ export function JoinLinksPanel() {
   const { role } = useRole();
   const isAdmin = role === "ADMIN";
   const [links, setLinks] = useState<JoinLinkRow[]>([]);
-  const [form, setForm] = useState({ role: "FIELD" as UserRole, requiresApproval: true, expiresInDays: "7", maxUses: "" });
+  const [form, setForm] = useState({ role: "FIELD" as UserRole, expiresInDays: "7", maxUses: "" });
   const [created, setCreated] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -217,7 +217,6 @@ export function JoinLinksPanel() {
     setCreated(null);
     const body = {
       role: form.role,
-      requiresApproval: form.requiresApproval,
       expiresInDays: Number(form.expiresInDays),
       maxUses: form.maxUses.trim() === "" ? null : Number(form.maxUses)
     };
@@ -261,10 +260,7 @@ export function JoinLinksPanel() {
           Maximum uses
           <input className={FIELD} type="number" min={1} placeholder="No limit" value={form.maxUses} onChange={(event) => setForm({ ...form, maxUses: event.target.value })} />
         </label>
-        <label className="flex items-center gap-2 text-sm text-ink-700 md:pb-2">
-          <input type="checkbox" checked={form.requiresApproval} onChange={(event) => setForm({ ...form, requiresApproval: event.target.checked })} />
-          Needs approval
-        </label>
+        <p className="text-sm text-ink-600 md:pb-2">Everyone who joins needs an Admin&apos;s approval.</p>
         <button type="submit" disabled={busy} className="rounded-lg border border-brand-300 bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-800 hover:bg-brand-100 disabled:opacity-50">
           {busy ? "Creating..." : "Create join link"}
         </button>
@@ -288,7 +284,7 @@ export function JoinLinksPanel() {
               const state = linkState(link, now);
               return [
                 roleLabel(link.role),
-                link.requiresApproval ? "Needs approval" : "Joins directly",
+                "Needs approval",
                 link.maxUses === null ? `${link.useCount}` : `${link.useCount} of ${link.maxUses}`,
                 new Date(link.expiresAt).toLocaleDateString(),
                 state,

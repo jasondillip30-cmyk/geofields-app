@@ -32,7 +32,7 @@ async function main() {
     assert.match(String(audit?.description), /waiting for approval/);
 
     const fresh = await acceptJoinLink(newcomer.id, linkToken);
-    assert.equal(fresh.ok && fresh.state, "active", "a new person on a no-approval link joins ACTIVE");
+    assert.equal(fresh.ok && fresh.state, "pending", "Wave 1: even a new person on a legacy no-approval link joins PENDING");
 
     // An Admin's invite may reactivate a REMOVED member.
     await base.user.update({ where: { id: gone.id }, data: { status: "REMOVED", isActive: false, removedAt: new Date() } });
@@ -41,7 +41,7 @@ async function main() {
     const invited = await acceptInvite(gone.accountId!, inviteToken);
     assert.equal(invited.ok && invited.state, "active");
     assert.equal((await base.user.findUniqueOrThrow({ where: { id: gone.id } })).status, "ACTIVE");
-    console.log("removed rejoin passed: REMOVED + join link comes back PENDING; new joiner ACTIVE; Admin invite reactivates");
+    console.log("removed rejoin passed: REMOVED + join link comes back PENDING; new joiner PENDING too (Wave 1); Admin invite reactivates");
   } finally {
     await base.$disconnect();
   }

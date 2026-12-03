@@ -119,8 +119,10 @@ async function main() {
     await base.joinLink.create({ data: { companyId: COMPANY_A, tokenHash: sha(linkToken), role: "FIELD", requiresApproval: false, expiresAt: new Date(Date.now() + 86_400_000), createdById: admin.id } });
     const joined = await fx.json(joinRoute(fx.req("/api/join/accept", await fx.token(joiner.id), "POST", { token: linkToken })));
     assert.equal(joined.status, 200, "join link from a company-C session");
-    assert.equal(joined.body?.state, "active");
+    assert.equal(joined.body?.state, "pending", "Wave 1: a legacy no-approval link still lands PENDING");
     assert.equal(joined.body?.alreadyMemberRole, undefined, "a new member is not 'already a member'");
+    // An Admin approves them (simulated here), so the "already a member" answer below can be tested.
+    await base.user.update({ where: { id: String(joined.body?.membershipId) }, data: { status: "ACTIVE", isActive: true } });
     // 5. Scout F8: the same link used again by that (now ACTIVE) member: "already a member as <role>", no use counted.
     const usesBefore = (await base.joinLink.findUniqueOrThrow({ where: { tokenHash: sha(linkToken) } })).useCount;
     const again = await fx.json(joinRoute(fx.req("/api/join/accept", await fx.token(joiner.id), "POST", { token: linkToken })));

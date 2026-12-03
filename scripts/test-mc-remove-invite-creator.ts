@@ -55,7 +55,7 @@ async function main() {
     assert.deepEqual(JSON.parse(audit?.afterValueJson ?? "null"), { invites: 1, joinLinks: 0 });
 
     // A second Admin creates a join link, then is removed through the remove route: the link is revoked.
-    const made = await fx.json(createLink(fx.req("/api/join-links", await fx.token(admin2.id), "POST", { role: "FIELD", requiresApproval: false })));
+    const made = await fx.json(createLink(fx.req("/api/join-links", await fx.token(admin2.id), "POST", { role: "FIELD" })));
     assert.equal(made.status, 201);
     const linkToken = String(made.body!.data.path).replace("/join#token=", "");
     assert.equal((await fx.json(remove(fx.req(`/api/members/${admin2.id}/remove`, await fx.token(admin.id), "POST", {}), fx.params({ membershipId: admin2.id })))).status, 200);

@@ -70,7 +70,7 @@ async function main() {
     assert.ok(await base.accountEvent.findFirst({ where: { accountId: acct.id, type: "login" } }), "a login event is recorded");
     const me = await fx.json(memberships(fx.req("/api/account/memberships", v1.set.gf_session!)));
     assert.equal(me.status, 200, "the new session works");
-    assert.deepEqual(await joinAs(v1.set), { status: 200, body: { membershipId: (await base.user.findFirstOrThrow({ where: { accountId: acct.id, companyId: COMPANY_A } })).id, state: "active" } }, "Join finishes with the session from verification");
+    assert.deepEqual(await joinAs(v1.set), { status: 200, body: { membershipId: (await base.user.findFirstOrThrow({ where: { accountId: acct.id, companyId: COMPANY_A } })).id, state: "pending" } }, "Join finishes with the session from verification (Wave 1: PENDING until an Admin approves)");
 
     // 2. Unverified: a signup session cannot exist, and a join without one is refused (verified-email rule intact).
     const s2 = await doSignup("early@example.invalid");

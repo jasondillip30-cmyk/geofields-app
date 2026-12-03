@@ -53,7 +53,7 @@ async function main() {
         assert.ok(results.every((s) => s === 200 || s === 429), `no 500 (${label}) ${errors.slice(0, 2).join(" | ")}`);
         if (people <= 10) assert.ok(results.every((s) => s === 200), `up to the cap all get in (${label})`);
         const ok = results.filter((s) => s === 200).length;
-        assert.equal(await base.user.count({ where: { companyId: COMPANY_A, joinLinkId: link.id, status: "ACTIVE" } }), ok, `one membership per 200 (${label})`);
+        assert.equal(await base.user.count({ where: { companyId: COMPANY_A, joinLinkId: link.id, status: "PENDING" } }), ok, `one PENDING membership per 200 (Wave 1: join links never activate) (${label})`);
         assert.equal((await base.joinLink.findUniqueOrThrow({ where: { id: link.id } })).useCount, ok, `useCount matches (${label})`);
       }
     }

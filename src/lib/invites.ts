@@ -105,7 +105,9 @@ export function parseJoinLinkInput(body: Record<string, unknown> | null, role: U
   const maxUses = body?.maxUses === undefined || body.maxUses === null ? null : Number(body.maxUses);
   if (maxUses !== null && (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 10_000)) throw new InviteRuleError("Maximum uses must be a whole number from 1.", 400);
   if (body?.requiresApproval !== undefined && typeof body.requiresApproval !== "boolean") throw new InviteRuleError("Approval must be on or off.", 400);
-  return { role, requiresApproval: body?.requiresApproval !== false, expiresInDays: days, maxUses };
+  // Wave 1: an Admin approves every person who joins by a link, so a link that joins people directly cannot be made.
+  if (body?.requiresApproval === false) throw new InviteRuleError("Join links always need approval: an Admin approves everyone who joins by a link.", 400);
+  return { role, requiresApproval: true, expiresInDays: days, maxUses };
 }
 
 /** Admin only (the route checks the role). Returns the token once, for the Admin to share. */

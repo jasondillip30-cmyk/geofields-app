@@ -198,7 +198,9 @@ export async function acceptJoinLink(accountId: string, token: unknown, options:
       // Sentinel B2-11: someone who was removed (or left) comes back by a join link only as PENDING, whatever the
       // link says; an Admin approves them again. An invite (an Admin's or a Manager's own decision) may reactivate.
       // Wave 1 (plan 9): an unverified email is also always PENDING (the approving Admin verifies it).
-      const needsApproval = link.requiresApproval || existing?.status === "REMOVED" || !account.emailVerifiedAt;
+      // Wave 1 (Bore): EVERY join-link signup is PENDING, whatever the link's requiresApproval says (links made before this rule, or
+      // rows written some other way, may still carry false): an Admin approves every person. Enforced here, on the server, at use time.
+      const needsApproval = true;
       const membership = await upsertMembership(tx, found.companyId, account, link.role, needsApproval ? "PENDING" : "ACTIVE", { joinLinkId: link.id });
       await audit(tx, found.companyId, {
         entityType: "join_link", entityId: link.id, action: "join_link_used",
