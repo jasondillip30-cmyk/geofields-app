@@ -7,6 +7,7 @@ import { recordAuditLog } from "@/lib/audit";
 import { canGrantRole, parseMemberRole } from "@/lib/auth/member-rules";
 import { sessionVersionBump } from "@/lib/auth/session-version";
 import { requireCompanyId } from "@/lib/db/company-context";
+import { accountBelongsElsewhere } from "@/lib/auth/accounts/memberships";
 import { issueAdminResetLink } from "@/lib/auth/accounts/admin-reset";
 import { verifyAccountOfApprovedMembership } from "@/lib/auth/accounts/approval-verification";
 import { revokeMembershipSessions } from "@/lib/auth/accounts/login-sessions";
@@ -173,5 +174,34 @@ export async function issueMemberResetLink(actorId: string, membershipId: string
       actor: { id: actor.id, name: actor.fullName, role: actor.role }
     });
     return { path: issued.linkPath, expiresAt: issued.expiresAt.toISOString() };
+  });
+}
+
+/**
+ * Sentinel S5: a Manager's approval does not verify an email, so an ACTIVE member approved by a Manager stays unverified (and, if a
+ * Manager or Admin, cannot enrol in 2FA). This is the Admin's separate action for that: an ADMIN marks the email of an ACTIVE member
+ * of THEIR company verified, in one scoped transaction with its audit row (`email_verified_by_admin`: actor, account, company,
+ * membership). Not for yourself (an Admin cannot vouch for their own address), not for PENDING members (approval does that), and
+ * refused for an account that also belongs to another company (the verification is global to the account).
+ */
+export async function verifyMemberEmail(actorId: string, membershipId: string, now = new Date()) {
+  return prisma.$transaction(async (tx) => {
+    const { actor, target } = await lockEmployeeAccess(tx, actorId, membershipId);
+    if (actor.role !== "ADMIN") throw new EmployeeAccessError("Only an Admin can verify an email address.", 403);
+    if (!target || target.id === actor.id) throw new EmployeeAccessError("Member not found.", 404);
+    const row = await tx.user.findFirst({ where: { id: target.id }, select: { accountId: true, status: true, isActive: true } });
+    if (!row?.accountId || row.status !== "ACTIVE" || !row.isActive) throw new EmployeeAccessError("Only an active member's email can be verified here.", 409);
+    const companyId = requireCompanyId("verifyMemberEmail");
+    if (await accountBelongsElsewhere(row.accountId, companyId)) throw new EmployeeAccessError("This person also belongs to another company, so their email cannot be verified from here.", 409);
+    const verification = await verifyAccountOfApprovedMembership(tx, target.id, now);
+    if (!verification) throw new EmployeeAccessError("Member not found.", 404);
+    if (!verification.newlyVerified) throw new EmployeeAccessError("This email is already verified (or the account is disabled).", 409);
+    await recordAuditLog({
+      db: tx, module: "employees", entityType: "employee", entityId: target.id, action: "email_verified_by_admin",
+      description: `Email marked verified by ${actor.fullName} (Admin) for ${target.fullName}.`,
+      after: { accountId: verification.accountId, companyId, membershipId: target.id, revokedVerificationRows: verification.revokedVerificationRows },
+      actor: { id: actor.id, name: actor.fullName, role: actor.role }
+    });
+    return { id: target.id, emailVerified: true as const };
   });
 }

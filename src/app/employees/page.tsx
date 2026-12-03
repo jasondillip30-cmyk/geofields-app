@@ -23,6 +23,7 @@ interface Employee {
   isActive: boolean;
   isSafetyReviewer: boolean;
   status?: "PENDING" | "ACTIVE" | "REMOVED";
+  emailVerified?: boolean;
 }
 
 export default function EmployeesPage() {
@@ -44,6 +45,19 @@ export default function EmployeesPage() {
       return;
     }
     setResetLink({ name: employee.fullName, url: `${window.location.origin}${payload.data.path}`, expiresAt: payload.data.expiresAt });
+  }
+
+  async function verifyEmail(employee: Employee) {
+    setNotice(null);
+    setError(null);
+    const response = await fetch(`/api/members/${employee.id}/verify-email`, { method: "POST" });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      setError(payload?.message || "Unable to verify the email.");
+      return;
+    }
+    setNotice(`Email verified for ${employee.fullName}.`);
+    await loadEmployees();
   }
 
   async function loadEmployees() {
@@ -162,6 +176,15 @@ export default function EmployeesPage() {
                       onClick={() => void makeResetLink(employee)}
                     >
                       Reset link
+                    </button>
+                  ) : null}
+                  {viewerRole === "ADMIN" && employee.status === "ACTIVE" && employee.emailVerified === false ? (
+                    <button
+                      type="button"
+                      className="rounded-md border border-slate-200 px-2 py-1 text-xs text-ink-700 hover:bg-slate-50"
+                      onClick={() => void verifyEmail(employee)}
+                    >
+                      Verify email
                     </button>
                   ) : null}
                   <AccessGate permission="employees:manage">

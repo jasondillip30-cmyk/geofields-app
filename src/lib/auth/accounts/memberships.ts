@@ -94,6 +94,19 @@ export async function accountEmails(accountIds: string[]): Promise<Map<string, s
   return new Map(rows.map((r) => [r.id, r.email]));
 }
 
+/** Does the account hold a non-removed membership in a company other than `companyId`? (A plain read; used to refuse company-wide actions on a shared account.) */
+export async function accountBelongsElsewhere(accountId: string, companyId: string): Promise<boolean> {
+  return (await unscopedPrisma.user.count({ where: { accountId, companyId: { not: companyId }, status: { not: "REMOVED" } } })) > 0;
+}
+
+/** Which of the given accounts have a verified email (Sentinel S5: the Employees list offers "Verify email" for the others). */
+export async function accountsEmailVerified(accountIds: string[]): Promise<Map<string, boolean>> {
+  const ids = [...new Set(accountIds)];
+  if (ids.length === 0) return new Map();
+  const rows = await unscopedPrisma.account.findMany({ where: { id: { in: ids } }, select: { id: true, emailVerifiedAt: true } });
+  return new Map(rows.map((r) => [r.id, r.emailVerifiedAt !== null]));
+}
+
 /**
  * Bore (block 4): the ACTIVE membership in `companyId` whose sign-in email (through its account, or the legacy row
  * email when it has no account) is `email`, so an invite to someone already in the company is refused up front.

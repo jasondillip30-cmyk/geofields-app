@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { normaliseAccountEmail } from "@/lib/auth/accounts/accounts";
-import { accountEmails } from "@/lib/auth/accounts/memberships";
+import { accountEmails, accountsEmailVerified } from "@/lib/auth/accounts/memberships";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { parseMemberRole } from "@/lib/auth/member-rules";
 import { requireCompanyId, withCompanyRequest } from "@/lib/db/company-context";
@@ -39,7 +39,8 @@ async function handleGET(request: NextRequest) {
     }
   });
   const emails = await accountEmails(rows.flatMap((r) => (r.accountId ? [r.accountId] : [])));
-  const data = rows.map(({ accountId, email, ...row }) => ({ ...row, email: (accountId && emails.get(accountId)) || email }));
+  const verified = await accountsEmailVerified(rows.flatMap((r) => (r.accountId ? [r.accountId] : [])));
+  const data = rows.map(({ accountId, email, ...row }) => ({ ...row, email: (accountId && emails.get(accountId)) || email, emailVerified: Boolean(accountId && verified.get(accountId)) }));
   return NextResponse.json({ data });
 }
 
