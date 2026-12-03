@@ -8,6 +8,9 @@ export const DEFAULT_EXPENSE_CATEGORIES = [
   "Rentals",
   "Accommodation",
   "Office Costs",
+  // Wave 1 (B0, Jason Q7): a label for exploration spend. It is an ordinary approved expense, so it counts in project cost
+  // and profit like any other; the list is code, not a Prisma enum, so there is no migration.
+  "Exploration",
   "Other"
 ] as const;
 
