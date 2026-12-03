@@ -24,8 +24,10 @@ export function Wordmark({ width = 112, tone = "black", className }: { width?: n
   );
 }
 
+/** App icon; below 48 px the monogram "G" (as the favicon does), since the full icon's detail does not survive. */
 export function AppIcon({ size = 32, className }: { size?: number; className?: string }) {
-  return <Image src={BRAND.assets.appIcon} alt="" aria-hidden width={size} height={size} className={className} unoptimized />;
+  const src = size < 48 ? BRAND.assets.monogram : BRAND.assets.appIcon;
+  return <Image src={src} alt="" aria-hidden width={size} height={size} className={className} unoptimized />;
 }
 
 export function Tagline({ className }: { className?: string }) {
