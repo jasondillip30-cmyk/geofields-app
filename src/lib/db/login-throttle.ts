@@ -194,6 +194,7 @@ export async function reserveSendAttempt(keys: SendThrottleKeys, random: () => n
  */
 export const INVITE_SIGNUP_THROTTLE = { windowMs: 60 * 60 * 1000, lockMs: 60 * 60 * 1000, maxPerEmail: 5, maxPerToken: 10, maxPerIp: 60 } as const;
 export const JOIN_SIGNUP_THROTTLE = { windowMs: 60 * 60 * 1000, lockMs: 60 * 60 * 1000, maxPerEmail: 5, maxPerToken: 40, maxPerIp: 30 } as const;
+export const JOIN_SIGNUP_THROTTLED_MESSAGE = "Too many sign-ups from this network. Try again in an hour or ask your Admin for an invite link.";
 
 export type SignupThrottleKeys = { email: string; token: string | null; ip: string | null };
 

@@ -7,7 +7,7 @@ import { requestClientIp } from "@/lib/auth/sign-in";
 import { SIGNUP_ACCOUNT_EXISTS_MESSAGE, SIGNUP_ACCOUNT_UNVERIFIED_MESSAGE, SIGNUP_INVITE_READY_MESSAGE, SIGNUP_TOKEN_EMAIL_MESSAGE, SIGNUP_TOKEN_INVALID_MESSAGE, SIGNUP_TOKEN_REQUIRED_MESSAGE } from "@/lib/auth/signup-messages";
 import { CHECK_EMAIL_MESSAGE, newSignupTicket, setSignupTicketCookie } from "@/lib/auth/signup-ticket";
 import { enterRequestCompanyContext, withCompanyRequest } from "@/lib/db/company-context";
-import { LOGIN_THROTTLED_MESSAGE, loginClientIp, reserveInviteSignupAttempt, reserveJoinSignupAttempt, inviteSignupThrottleKeys, joinSignupThrottleKeys } from "@/lib/db/login-throttle";
+import { JOIN_SIGNUP_THROTTLED_MESSAGE, LOGIN_THROTTLED_MESSAGE, loginClientIp, reserveInviteSignupAttempt, reserveJoinSignupAttempt, inviteSignupThrottleKeys, joinSignupThrottleKeys } from "@/lib/db/login-throttle";
 
 // Spec 3.1 signup (+ Wave 1 R2: needs a live invite or join token in the body): first name, surname, email, password. Input problems are a 400 (they say nothing about who has an
 // account). Every valid request gets the same 202 "Check your email" after the same work, whether the address is
@@ -47,15 +47,16 @@ async function handlePOST(request: Request) {
 
   const ticket = newSignupTicket();
   // Join-branch throttle (sje:/sjt:/sji:, DROPPABLE-THROTTLE; Sentinel should-fix): 5 per email, 40 per join token, 30 per IP per hour. Separate from the invite branch.
-  // Over the cap nothing is created or sent, but the answer and the bcrypt work are the same.
+  // Over the cap nothing is created or sent; the answer is a uniform 429 (same status and body for a new or known email) after the same bcrypt work.
   if (await reserveJoinSignupAttempt(joinSignupThrottleKeys({ email, token: body?.token, ip: loginClientIp(request) }))) {
     await registerAccount({ email, firstName, surname, password, ticket, ip: requestClientIp(request) });
+    const response = NextResponse.json({ message: CHECK_EMAIL_MESSAGE, next: `/verify-email?email=${encodeURIComponent(email)}` }, { status: 202 });
+    setSignupTicketCookie(response, ticket);
+    return response;
   } else {
     await hashAccountPassword(password);
+    return NextResponse.json({ message: JOIN_SIGNUP_THROTTLED_MESSAGE, code: "THROTTLED" }, { status: 429 });
   }
-  const response = NextResponse.json({ message: CHECK_EMAIL_MESSAGE, next: `/verify-email?email=${encodeURIComponent(email)}` }, { status: 202 });
-  setSignupTicketCookie(response, ticket);
-  return response;
 }
 
 export const POST = withCompanyRequest(handlePOST);
