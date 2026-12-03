@@ -1,7 +1,7 @@
 // Company code helpers (spec multi-company.md section 3.7). Signup validation and the reserved list
 // land with signup (phase 3+); phase 1 only needs normalisation for the login lookup.
 
-/** Company #1's login code. */
+/** Company #1's login code (the login form and API require a code; no request falls back to this). */
 export const LEGACY_DEFAULT_COMPANY_CODE = "geofields";
 
 const CODE_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

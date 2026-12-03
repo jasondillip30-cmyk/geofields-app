@@ -31,7 +31,7 @@ async function post(path: string, body: unknown, cookie?: string) {
 }
 
 async function login(role: string) {
-  const result = await post("/api/auth/login", { email: `qa.${role}@geofields.test`, password });
+  const result = await post("/api/auth/login", { companyCode: "geofields", email: `qa.${role}@geofields.test`, password });
   assert.equal(result.status, 200, `QA ${role} login`);
   assert.ok(result.session);
   return result.session;

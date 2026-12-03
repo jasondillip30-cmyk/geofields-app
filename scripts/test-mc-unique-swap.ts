@@ -120,17 +120,39 @@ async function main() {
     const email = "same.person@example.invalid";
     await base.user.update({ where: { id: ua.id }, data: { email, passwordHash: await hash("pw-company-a", 4), isActive: true } });
     await base.user.update({ where: { id: ub.id }, data: { email, passwordHash: await hash("pw-company-b", 4), isActive: true } });
-    let r = await postLogin({ email, password: "pw-company-a" });
-    assert.equal(r.status, 200, "no code: transitional default company #1");
-    assert.equal(r.body.user?.id, ua.id);
-    r = await postLogin({ companyCode: "geofields", email: "Same.Person@example.invalid ", password: "pw-company-a" });
+    let r = await postLogin({ companyCode: "geofields", email: "Same.Person@example.invalid ", password: "pw-company-a" });
+    assert.equal(r.status, 200);
     assert.equal(r.body.user?.id, ua.id);
     r = await postLogin({ companyCode: "  MC-Test-B ", email, password: "pw-company-b" });
     assert.equal(r.status, 200);
     assert.equal(r.body.user?.id, ub.id, "the code picks company B's user");
-    const generic = { status: 401, body: { message: "Invalid login credentials." } };
+    const generic = { status: 401, body: { message: "Invalid company code, email or password." } };
+    // Scout F2: the code is required. Missing, empty, whitespace-only or non-string codes fail exactly like an
+    // unknown code, even with the right password for company #1 (no fallback to "geofields").
+    for (const companyCode of [undefined, "", "   ", "\t\n", 123, null, true, ["geofields"], { code: "geofields" }]) {
+      const body = companyCode === undefined ? { email, password: "pw-company-a" } : { companyCode, email, password: "pw-company-a" };
+      assert.deepEqual(await postLogin(body), generic, `code ${JSON.stringify(companyCode)}`);
+    }
+    // Same dummy-hash work as an unknown company (a missing code must not answer measurably faster).
+    const timed = async (body: Record<string, unknown>) => {
+      const ms: number[] = [];
+      for (let i = 0; i < 5; i += 1) {
+        const t = performance.now();
+        assert.equal((await postLogin(body)).status, 401);
+        ms.push(performance.now() - t);
+      }
+      return ms.sort((x, y) => x - y)[2];
+    };
+    await postLogin({ companyCode: "no-such-co", email, password: "warm-up" }); // builds the dummy hash once
+    const unknownCo = await timed({ companyCode: "no-such-co", email, password: "pw-company-a" });
+    const noCode = await timed({ email, password: "pw-company-a" });
+    const blankCode = await timed({ companyCode: "  ", email, password: "pw-company-a" });
+    assert.ok(unknownCo > 10, `dummy compare runs for an unknown company (${unknownCo.toFixed(1)} ms)`);
+    for (const [label, t] of [["missing", noCode], ["blank", blankCode]] as const) {
+      assert.ok(t > unknownCo * 0.5, `${label} code takes the dummy-compare path (${t.toFixed(1)} vs ${unknownCo.toFixed(1)} ms)`);
+    }
     assert.deepEqual(await postLogin({ companyCode: "mc-test-b", email, password: "pw-company-a" }), generic, "A's password does not open B");
-    assert.deepEqual(await postLogin({ email, password: "pw-company-b" }), generic, "B's password does not open A");
+    assert.deepEqual(await postLogin({ companyCode: "geofields", email, password: "pw-company-b" }), generic, "B's password does not open A");
     assert.deepEqual(await postLogin({ companyCode: "no-such-co", email, password: "pw-company-b" }), generic);
     assert.deepEqual(await postLogin({ companyCode: "x", email, password: "pw-company-b" }), generic);
     await base.company.update({ where: { id: B }, data: { status: "SUSPENDED" } });

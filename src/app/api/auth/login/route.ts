@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 
 import { AuthConfigurationError } from "@/lib/auth/secret";
 import { signSessionToken, setSessionCookie } from "@/lib/auth/session";
-import { normalizeCompanyCode, LEGACY_DEFAULT_COMPANY_CODE } from "@/lib/company-code";
+import { normalizeCompanyCode } from "@/lib/company-code";
 import { bindRequestCompany, enterRequestCompanyContext } from "@/lib/db/company-context";
 import { unscopedPrisma } from "@/lib/db/unscoped";
 import { prisma } from "@/lib/prisma";
@@ -13,7 +13,7 @@ import { prisma } from "@/lib/prisma";
 // Compared against when the company or user is unknown, so timing does not reveal which part was wrong.
 let dummyHash: Promise<string> | null = null;
 const getDummyHash = () => (dummyHash ??= hash(randomBytes(24).toString("hex"), 10));
-const INVALID = "Invalid login credentials.";
+const INVALID = "Invalid company code, email or password."; // spec 3.1: one message for every failure
 
 export async function POST(request: Request) {
   enterRequestCompanyContext(); // fresh, unbound company context for this request (first, synchronous statement)
@@ -25,10 +25,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "Email and password are required." }, { status: 400 });
   }
 
-  // Company first (spec 3.1, Jason 12:45: company code + email + password). TRANSITIONAL: the login form has
-  // no company-code field until phase 3, so a request without one means company #1 ("geofields").
-  const rawCode = typeof body?.companyCode === "string" && body.companyCode.trim() ? body.companyCode : LEGACY_DEFAULT_COMPANY_CODE;
-  const companyCode = normalizeCompanyCode(rawCode);
+  // Company first (spec 3.1, Jason 12:45: company code + email + password). The code is required: a missing,
+  // empty, whitespace-only, malformed or non-string code fails like an unknown one (same 401, same dummy compare).
+  const companyCode = typeof body?.companyCode === "string" ? normalizeCompanyCode(body.companyCode) : null;
   const company = companyCode
     ? await unscopedPrisma.company.findUnique({ where: { code: companyCode }, select: { id: true, status: true } }) // unscoped: no company yet
     : null;

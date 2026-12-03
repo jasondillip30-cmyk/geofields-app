@@ -22,7 +22,7 @@ async function main() {
   const browser = await chromium.launch();
   try {
     async function openAs(user) {
-      const token = await new SignJWT({ userId: user.id, email: user.email, role: user.role, name: user.fullName })
+      const token = await new SignJWT({ userId: user.id, email: user.email, role: user.role, name: user.fullName, companyId: user.companyId, sv: user.sessionVersion })
         .setProtectedHeader({ alg: "HS256" }).setExpirationTime("15m").sign(new TextEncoder().encode(process.env.AUTH_SECRET));
       const context = await browser.newContext({ ...devices["iPhone 13"], baseURL });
       context.setDefaultTimeout(16000);

@@ -25,6 +25,7 @@ async function main() {
     const button = (name) => page.getByRole("button", { name, exact: true });
     const field = (name) => page.locator(`#report [name="${name}"]`);
     await page.goto("/login?next=%2Foffline-drilling.html");
+    await page.getByLabel("Company code").fill("geofields");
     await page.getByLabel("Email").fill("receipt-preview@example.invalid");
     await page.getByLabel("Password").fill(process.env.QA_PASSWORD);
     await button("Sign In").click();

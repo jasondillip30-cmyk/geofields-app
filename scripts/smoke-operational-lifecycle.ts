@@ -644,7 +644,7 @@ async function loginAndGetCookie(baseUrl: string, email: string, password: strin
   const response = await fetch(`${baseUrl}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password })
+    body: JSON.stringify({ companyCode: "geofields", email, password })
   });
   const text = await response.text();
   const payload = safeParseJson(text);
