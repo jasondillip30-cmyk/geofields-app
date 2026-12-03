@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 
 import { normaliseAccountEmail, normaliseName, registerAccount } from "@/lib/auth/accounts/accounts";
-import { passwordProblem, passwordProblemMessage } from "@/lib/auth/accounts/passwords";
+import { hashAccountPassword, passwordProblem, passwordProblemMessage } from "@/lib/auth/accounts/passwords";
 import { requestClientIp } from "@/lib/auth/sign-in";
 import { CHECK_EMAIL_MESSAGE, newSignupTicket, setSignupTicketCookie } from "@/lib/auth/signup-ticket";
 import { enterRequestCompanyContext, withCompanyRequest } from "@/lib/db/company-context";
+import { loginClientIp, reserveSendAttempt, sendThrottleKeys } from "@/lib/db/login-throttle";
 
 // Spec 3.1 signup: first name, surname, email, password. Input problems are a 400 (they say nothing about who has an
 // account). Every valid request gets the same 202 "Check your email" after the same work, whether the address is
@@ -23,7 +24,13 @@ async function handlePOST(request: Request) {
   if (problem) return NextResponse.json({ message: passwordProblemMessage(problem) }, { status: 400 });
 
   const ticket = newSignupTicket();
-  await registerAccount({ email, firstName, surname, password, ticket, ip: requestClientIp(request) });
+  // Send throttle (s:, DROPPABLE-THROTTLE): over the cap nothing is created or sent, but the answer and the bcrypt
+  // work are the same.
+  if (await reserveSendAttempt(sendThrottleKeys({ email, ip: loginClientIp(request) }))) {
+    await registerAccount({ email, firstName, surname, password, ticket, ip: requestClientIp(request) });
+  } else {
+    await hashAccountPassword(password);
+  }
   const response = NextResponse.json({ message: CHECK_EMAIL_MESSAGE, next: `/verify-email?email=${encodeURIComponent(email)}` }, { status: 202 });
   setSignupTicketCookie(response, ticket);
   return response;

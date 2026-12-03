@@ -82,6 +82,11 @@ type ThrottleRow = { keyHash: string; failures: number; expired: boolean; locked
 export async function reserveLoginAttempt(keys: LoginThrottleKeys, random: () => number = Math.random): Promise<boolean> {
   const caps = new Map<string, number>([[keys.pair, LOGIN_THROTTLE.maxFailuresPerPair], [keys.email, LOGIN_THROTTLE.maxFailuresPerEmail]]);
   if (keys.ip) caps.set(keys.ip, LOGIN_THROTTLE.maxFailuresPerIp);
+  return reserveThrottleKeys(caps, LOGIN_THROTTLE.windowMs, LOGIN_THROTTLE.lockMs, random);
+}
+
+/** The locked check-and-count step behind reserveLoginAttempt, for any keys, caps and window. */
+async function reserveThrottleKeys(caps: Map<string, number>, windowMs: number, lockMs: number, random: () => number): Promise<boolean> {
   const ordered = [...caps.keys()].sort();
   const allowed = await unscopedPrisma.$transaction(async (tx) => {
     for (const keyHash of ordered) {
@@ -92,7 +97,7 @@ export async function reserveLoginAttempt(keys: LoginThrottleKeys, random: () =>
     }
     const rows = await tx.$queryRaw<ThrottleRow[]>`
       SELECT "keyHash", "failures",
-        "windowStart" <= (now() AT TIME ZONE 'UTC') - ${LOGIN_THROTTLE.windowMs}::double precision * interval '1 millisecond' AS "expired",
+        "windowStart" <= (now() AT TIME ZONE 'UTC') - ${windowMs}::double precision * interval '1 millisecond' AS "expired",
         COALESCE("lockedUntil" > (now() AT TIME ZONE 'UTC'), false) AS "locked"
       FROM "LoginThrottle" WHERE "keyHash" = ANY(${ordered}::text[])
       ORDER BY "keyHash" FOR UPDATE`;
@@ -101,7 +106,7 @@ export async function reserveLoginAttempt(keys: LoginThrottleKeys, random: () =>
       const lock = full.filter((r) => !r.locked).map((r) => r.keyHash);
       if (lock.length > 0) {
         await tx.$executeRaw`
-          UPDATE "LoginThrottle" SET "lockedUntil" = (now() AT TIME ZONE 'UTC') + ${LOGIN_THROTTLE.lockMs}::double precision * interval '1 millisecond',
+          UPDATE "LoginThrottle" SET "lockedUntil" = (now() AT TIME ZONE 'UTC') + ${lockMs}::double precision * interval '1 millisecond',
             "updatedAt" = (now() AT TIME ZONE 'UTC')
           WHERE "keyHash" = ANY(${lock}::text[])`;
       }
@@ -109,8 +114,8 @@ export async function reserveLoginAttempt(keys: LoginThrottleKeys, random: () =>
     }
     await tx.$executeRaw`
       UPDATE "LoginThrottle" SET
-        "failures" = CASE WHEN "windowStart" <= (now() AT TIME ZONE 'UTC') - ${LOGIN_THROTTLE.windowMs}::double precision * interval '1 millisecond' THEN 1 ELSE "failures" + 1 END,
-        "windowStart" = CASE WHEN "windowStart" <= (now() AT TIME ZONE 'UTC') - ${LOGIN_THROTTLE.windowMs}::double precision * interval '1 millisecond' THEN (now() AT TIME ZONE 'UTC') ELSE "windowStart" END,
+        "failures" = CASE WHEN "windowStart" <= (now() AT TIME ZONE 'UTC') - ${windowMs}::double precision * interval '1 millisecond' THEN 1 ELSE "failures" + 1 END,
+        "windowStart" = CASE WHEN "windowStart" <= (now() AT TIME ZONE 'UTC') - ${windowMs}::double precision * interval '1 millisecond' THEN (now() AT TIME ZONE 'UTC') ELSE "windowStart" END,
         "updatedAt" = (now() AT TIME ZONE 'UTC')
       WHERE "keyHash" = ANY(${ordered}::text[])`;
     return true;
@@ -131,6 +136,7 @@ export async function purgeExpiredLoginThrottle(limit: number = LOGIN_THROTTLE.c
       DELETE FROM "LoginThrottle" WHERE "keyHash" IN (
         SELECT "keyHash" FROM "LoginThrottle"
         WHERE "updatedAt" < (now() AT TIME ZONE 'UTC') - ${LOGIN_THROTTLE.windowMs}::double precision * interval '1 millisecond'
+          AND ("keyHash" NOT LIKE 's%' OR "updatedAt" < (now() AT TIME ZONE 'UTC') - ${SEND_THROTTLE.windowMs}::double precision * interval '1 millisecond')
           AND ("lockedUntil" IS NULL OR "lockedUntil" < (now() AT TIME ZONE 'UTC'))
         ORDER BY "updatedAt" LIMIT ${limit}::int
         FOR UPDATE SKIP LOCKED)`;
@@ -148,4 +154,28 @@ export async function clearLoginThrottle(keys: LoginThrottleKeys) {
   if (keys.ip) {
     await unscopedPrisma.loginThrottle.updateMany({ where: { keyHash: keys.ip, failures: { gt: 0 } }, data: { failures: { decrement: 1 } } });
   }
+}
+
+/**
+ * Email sends (spec 3.1, `s:` keys; DROPPABLE-THROTTLE): at most 5 verification / signup mails per address and 10
+ * per client IP per hour, counted on every request that would send (never cleared). The caller answers the same 202
+ * either way and still pays the same bcrypt work, so a refused send looks like any other.
+ */
+export const SEND_THROTTLE = { windowMs: 60 * 60 * 1000, lockMs: 60 * 60 * 1000, maxPerEmail: 5, maxPerIp: 10 } as const;
+
+export type SendThrottleKeys = { email: string; ip: string | null };
+
+export function sendThrottleKeys(input: { email: string; ip: string }): SendThrottleKeys {
+  const email = input.email.trim().toLowerCase();
+  const ip = input.ip.trim();
+  return {
+    email: "s:" + sha256(`v2|send|${email}`),
+    ip: ip && ip !== UNKNOWN_IP && ip !== "-" ? "si:" + sha256(`v2|send-ip|${ip}`) : null
+  };
+}
+
+export async function reserveSendAttempt(keys: SendThrottleKeys, random: () => number = Math.random): Promise<boolean> {
+  const caps = new Map<string, number>([[keys.email, SEND_THROTTLE.maxPerEmail]]);
+  if (keys.ip) caps.set(keys.ip, SEND_THROTTLE.maxPerIp);
+  return reserveThrottleKeys(caps, SEND_THROTTLE.windowMs, SEND_THROTTLE.lockMs, random);
 }
