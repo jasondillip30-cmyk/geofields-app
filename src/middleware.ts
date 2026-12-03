@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { getAllowedHomeHref } from "@/lib/auth/landing";
+import { CROSS_SITE_MESSAGE, sameSiteRequest } from "@/lib/auth/origin-check";
 import { canAccess } from "@/lib/auth/permissions";
 import { getPermissionForPath } from "@/lib/auth/route-permissions";
 import { CHOOSE_COMPANY_PAGE, PROTECTED_PAGE_HEADER, SESSION_COOKIE_NAME, VERIFY_EMAIL_PAGE } from "@/lib/auth/session-config";
@@ -61,6 +62,14 @@ export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const isApiRoute = pathname.startsWith("/api/");
   const normalizedAuthPath = normalizeAuthPath(pathname);
+
+  // Sentinel N6: membership, invite, join-link, employee and password-reset writes must come from this site.
+  if (isApiRoute && !sameSiteRequest({
+    method: request.method, pathname, origin: request.headers.get("origin"), secFetchSite: request.headers.get("sec-fetch-site"),
+    host: request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || request.headers.get("host")
+  })) {
+    return NextResponse.json({ message: CROSS_SITE_MESSAGE }, { status: 403 });
+  }
 
   if (normalizedAuthPath) {
     const redirectUrl = request.nextUrl.clone();
