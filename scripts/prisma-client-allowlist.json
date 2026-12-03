@@ -66,6 +66,7 @@
     "scripts/test-mc-employee-panels.ts": "multi-company test: base client seeds memberships and accounts and reads User rows (block 3 item 4)",
     "scripts/test-mc-active-member-pickers.ts": "multi-company test: base client seeds memberships with inconsistent status/isActive (Sentinel S1)",
     "scripts/test-mc-token-links.ts": "multi-company test: base client seeds a membership and an account for the link shapes (Sentinel S3)",
-    "scripts/test-mc-origin-cross-company.ts": "multi-company test: base client seeds two companies, memberships, a join link and an invite (Sentinel N1, N6)"
+    "scripts/test-mc-origin-cross-company.ts": "multi-company test: base client seeds two companies, memberships, a join link and an invite (Sentinel N1, N6)",
+    "scripts/test-mc-existing-member.ts": "multi-company test: base client seeds members, invites and reads audit rows (Bore block 4 existing-member decision)"
   }
 }

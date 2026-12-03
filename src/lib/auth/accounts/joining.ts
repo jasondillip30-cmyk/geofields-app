@@ -21,7 +21,7 @@ import { recordAccountEvent } from "@/lib/auth/accounts/events";
 import { sha256Hex } from "@/lib/auth/accounts/crypto-util";
 import { canGrantRole } from "@/lib/auth/member-rules";
 import { sessionVersionBump } from "@/lib/auth/session-version";
-import { runAsCompany } from "@/lib/db/company-context";
+import { runAsJoiningCompany } from "@/lib/db/company-context";
 import { rawScoped } from "@/lib/db/raw-scoped";
 import type { ScopedDb } from "@/lib/db/scoped-types";
 import { unscopedPrisma } from "@/lib/db/unscoped";
@@ -29,10 +29,11 @@ import { unscopedPrisma } from "@/lib/db/unscoped";
 type Tx = Prisma.TransactionClient;
 
 /** AuditLog row in `companyId` (same shape as recordAuditLog; this client does not stamp the company). */
-async function audit(tx: Tx, companyId: string, row: { entityType: string; entityId: string; action: string; description: string; after: unknown; actor: { id: string; name: string; role: UserRole } }) {
+async function audit(tx: Tx, companyId: string, row: { entityType: string; entityId: string; action: string; description: string; before?: unknown; after: unknown; actor: { id: string; name: string; role: UserRole } }) {
   await tx.auditLog.create({
     data: {
       companyId, module: "employees", entityType: row.entityType, entityId: row.entityId, action: row.action, description: row.description,
+      ...(row.before === undefined ? {} : { beforeValueJson: JSON.stringify(row.before) }),
       afterValueJson: JSON.stringify(row.after), actorId: row.actor.id, actorName: row.actor.name, actorRole: row.actor.role
     }
   });
@@ -56,7 +57,8 @@ async function creatorStillAllowed(tx: Tx, creatorId: string, allowed: (role: Us
 
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 
-export type JoinResult = { ok: true; membershipId: string; companyId: string; state: "active" | "pending" } | { ok: false };
+/** `alreadyMember`: Bore (block 4) - an ACTIVE member accepted an invite; the invite is used, their role is kept. */
+export type JoinResult = { ok: true; membershipId: string; companyId: string; state: "active" | "pending"; alreadyMember?: { role: UserRole } } | { ok: false };
 
 type JoiningAccount = { id: string; email: string; firstName: string; surname: string; emailVerifiedAt: Date | null; disabledAt: Date | null };
 
@@ -64,7 +66,12 @@ async function loadAccount(accountId: string): Promise<JoiningAccount | null> {
   return unscopedPrisma.account.findUnique({ where: { id: accountId }, select: { id: true, email: true, firstName: true, surname: true, emailVerifiedAt: true, disabledAt: true } });
 }
 
-/** Creates the membership, or brings back a REMOVED one; an existing PENDING/ACTIVE one is returned unchanged. */
+type Membership = { id: string; status: "ACTIVE" | "PENDING"; role: UserRole; created: boolean };
+
+/**
+ * Creates the membership, or brings back a REMOVED one; an existing PENDING/ACTIVE one is returned unchanged.
+ * Bore (block 4): bringing back a row with a different role writes a change_role AuditLog row (before/after).
+ */
 async function upsertMembership(
   tx: Tx,
   companyId: string,
@@ -72,18 +79,26 @@ async function upsertMembership(
   role: UserRole,
   status: "ACTIVE" | "PENDING",
   source: { inviteId?: string; joinLinkId?: string }
-): Promise<{ id: string; status: "ACTIVE" | "PENDING"; created: boolean }> {
-  const existing = await tx.user.findFirst({ where: { companyId, accountId: account.id }, select: { id: true, status: true } });
+): Promise<Membership> {
+  const existing = await tx.user.findFirst({ where: { companyId, accountId: account.id }, select: { id: true, status: true, role: true } });
   const roleRef = await tx.role.findUnique({ where: { name: role }, select: { id: true } });
   // An invite (status ACTIVE) also admits someone still waiting on a join-link approval.
   const promote = existing?.status === "PENDING" && status === "ACTIVE";
-  if (existing && existing.status !== "REMOVED" && !promote) return { id: existing.id, status: existing.status, created: false };
+  if (existing && existing.status !== "REMOVED" && !promote) return { id: existing.id, status: existing.status, role: existing.role, created: false };
   if (existing) {
     await tx.user.update({
       where: { id: existing.id, companyId },
       data: { role, roleId: roleRef?.id ?? null, status, isActive: status === "ACTIVE", removedAt: null, ...source, ...sessionVersionBump({ roleChanged: true, activeChanged: true }) }
     });
-    return { id: existing.id, status, created: true };
+    if (existing.role !== role) {
+      const name = `${account.firstName} ${account.surname}`.trim();
+      await audit(tx, companyId, {
+        entityType: "employee", entityId: existing.id, action: "change_role",
+        description: `${name}'s role changed from ${existing.role.toLowerCase()} to ${role.toLowerCase()} by ${source.inviteId ? "an invite" : "a join link"}.`,
+        before: { role: existing.role, status: existing.status }, after: { role, status, ...source }, actor: { id: existing.id, name, role }
+      });
+    }
+    return { id: existing.id, status, role, created: true };
   }
   const created = await tx.user.create({
     data: {
@@ -93,7 +108,7 @@ async function upsertMembership(
     },
     select: { id: true }
   });
-  return { id: created.id, status, created: true };
+  return { id: created.id, status, role, created: true };
 }
 
 export async function acceptInvite(accountId: string, token: unknown, options: { ip?: string | null; now?: Date } = {}): Promise<JoinResult> {
@@ -108,9 +123,9 @@ export async function acceptInvite(accountId: string, token: unknown, options: {
   if (invite.acceptedAt || invite.revokedAt || invite.expiresAt <= now || invite.company.status !== "ACTIVE") return { ok: false };
   if (account.email !== invite.email) return { ok: false };
 
-  let result: { id: string; status: "ACTIVE" | "PENDING"; created: boolean };
+  let result: Membership;
   try {
-    const claimed = await runAsCompany(invite.companyId, () => unscopedPrisma.$transaction(async (tx) => {
+    const claimed = await runAsJoiningCompany(invite.companyId, () => unscopedPrisma.$transaction(async (tx) => {
       if (!(await creatorStillAllowed(tx, invite.createdById, (role) => canGrantRole(role, invite.role, invite.companyId)))) return null;
       const claim = await tx.userInvite.updateMany({
         where: { id: invite.id, companyId: invite.companyId, acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
@@ -118,10 +133,15 @@ export async function acceptInvite(accountId: string, token: unknown, options: {
       });
       if (claim.count !== 1) return null;
       const membership = await upsertMembership(tx, invite.companyId, account, invite.role, "ACTIVE", { inviteId: invite.id });
+      // Bore (block 4): an ACTIVE member keeps their role; the invite is still used up (claimed above).
+      const already = !membership.created && membership.status === "ACTIVE";
       await audit(tx, invite.companyId, {
         entityType: "invite", entityId: invite.id, action: "invite_accepted",
-        description: `Invite accepted as ${invite.role.toLowerCase()}.`, after: { membershipId: membership.id, role: invite.role },
-        actor: { id: membership.id, name: `${account.firstName} ${account.surname}`.trim(), role: invite.role }
+        description: already
+          ? `Invite used by someone already a member; their role stays ${membership.role.toLowerCase()} (the invite said ${invite.role.toLowerCase()}).`
+          : `Invite accepted as ${invite.role.toLowerCase()}.`,
+        after: { membershipId: membership.id, role: membership.role, ...(already ? { alreadyMember: true, invitedRole: invite.role } : {}) },
+        actor: { id: membership.id, name: `${account.firstName} ${account.surname}`.trim(), role: membership.role }
       });
       return membership;
     }));
@@ -135,7 +155,8 @@ export async function acceptInvite(accountId: string, token: unknown, options: {
   // The invite link counts as email verification for the invited address only (spec 3.1).
   if (!account.emailVerifiedAt) await unscopedPrisma.account.updateMany({ where: { id: account.id, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
   if (result.created) await recordAccountEvent(account.id, "membership_joined", { ip: options.ip, details: { via: "invite", companyId: invite.companyId } });
-  return { ok: true, membershipId: result.id, companyId: invite.companyId, state: result.status === "ACTIVE" ? "active" : "pending" };
+  const alreadyMember = !result.created && result.status === "ACTIVE" ? { role: result.role } : undefined;
+  return { ok: true, membershipId: result.id, companyId: invite.companyId, state: result.status === "ACTIVE" ? "active" : "pending", ...(alreadyMember ? { alreadyMember } : {}) };
 }
 
 type LockedLink = { id: string; createdById: string; role: UserRole; requiresApproval: boolean; expiresAt: Date; maxUses: number | null; useCount: number; revokedAt: Date | null };
@@ -148,17 +169,17 @@ export async function acceptJoinLink(accountId: string, token: unknown, options:
   const account = await loadAccount(accountId);
   if (!found || !account || account.disabledAt || !account.emailVerifiedAt || found.company.status !== "ACTIVE") return { ok: false };
 
-  let result: { id: string; status: "ACTIVE" | "PENDING"; created: boolean } | null;
+  let result: Membership | null;
   try {
-    result = await runAsCompany(found.companyId, () => unscopedPrisma.$transaction(async (tx) => {
+    result = await runAsJoiningCompany(found.companyId, () => unscopedPrisma.$transaction(async (tx) => {
       // Row lock: parallel uses queue here, so useCount never passes maxUses.
       const [link] = await rawScoped<LockedLink[]>(tx as unknown as ScopedDb, "join link use", (company) => Prisma.sql`
         SELECT "id", "createdById", "role", "requiresApproval", "expiresAt", "maxUses", "useCount", "revokedAt"
         FROM "JoinLink" WHERE "id" = ${found.id} AND ${company()} FOR UPDATE`);
       if (!link || link.revokedAt || link.expiresAt <= now) return null;
       if (!(await creatorStillAllowed(tx, link.createdById, (role) => role === "ADMIN"))) return null;
-      const existing = await tx.user.findFirst({ where: { companyId: found.companyId, accountId: account.id }, select: { id: true, status: true } });
-      if (existing && existing.status !== "REMOVED") return { id: existing.id, status: existing.status as "ACTIVE" | "PENDING", created: false }; // no-op, no use counted
+      const existing = await tx.user.findFirst({ where: { companyId: found.companyId, accountId: account.id }, select: { id: true, status: true, role: true } });
+      if (existing && existing.status !== "REMOVED") return { id: existing.id, status: existing.status as "ACTIVE" | "PENDING", role: existing.role, created: false }; // no-op, no use counted
       if (link.maxUses !== null && link.useCount >= link.maxUses) return null;
       await tx.joinLink.update({ where: { id: link.id, companyId: found.companyId }, data: { useCount: { increment: 1 } } });
       // Sentinel B2-11: someone who was removed (or left) comes back by a join link only as PENDING, whatever the

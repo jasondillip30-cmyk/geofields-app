@@ -7,6 +7,6 @@ import { InviteRuleError, type InviteActor } from "@/lib/invites";
 export const inviteActor = (session: AuthSession): InviteActor => ({ membershipId: session.userId, role: session.role, name: session.name });
 
 export function inviteRuleFailure(error: unknown) {
-  if (error instanceof InviteRuleError) return NextResponse.json({ message: error.message }, { status: error.status });
+  if (error instanceof InviteRuleError) return NextResponse.json({ message: error.message, ...error.details }, { status: error.status });
   throw error;
 }

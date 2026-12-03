@@ -8,6 +8,8 @@ import { recordAuditLog } from "@/lib/audit";
 import { randomToken, sha256Hex } from "@/lib/auth/accounts/crypto-util";
 import { getAccountMailer } from "@/lib/auth/accounts/mailer";
 import { canGrantRole, joinLinkRoleAllowed } from "@/lib/auth/member-rules";
+import { activeMemberWithEmail } from "@/lib/auth/accounts/memberships";
+import { roleLabels } from "@/lib/auth/roles";
 import { requireCompanyId } from "@/lib/db/company-context";
 import { prisma } from "@/lib/prisma";
 import { tokenLinkPath } from "@/lib/auth/token-links";
@@ -22,16 +24,28 @@ export const JOIN_PAGE = "/join";
 export type InviteActor = { membershipId: string; role: UserRole; name: string };
 
 export class InviteRuleError extends Error {
-  constructor(message: string, public status: 400 | 403 | 404) { super(message); }
+  constructor(message: string, public status: 400 | 403 | 404 | 409, public details?: { code: string; employeeId: string; role: UserRole }) { super(message); }
 }
+
+export const ALREADY_MEMBER_CODE = "ALREADY_MEMBER";
 
 /**
  * Email invite (rule 2 checked here). Resend = a new invite that revokes the open one for the same address. The
- * caller answers INVITE_SENT_MESSAGE whatever the address is (an account anywhere, a member already, or neither).
+ * caller answers INVITE_SENT_MESSAGE whether or not the address has an account anywhere.
+ * Bore (block 4): an address that is already an ACTIVE member of this company is refused up front (409, nothing
+ * sent, no invite row) with that member's Employees row, since a role is changed there, not by a new invite. This
+ * names only someone the inviter can already see in their own Employees list; other companies are never read.
  */
 export async function createInvite(actor: InviteActor, email: string, role: UserRole, now = new Date()) {
   const companyId = requireCompanyId("createInvite");
   if (!canGrantRole(actor.role, role, companyId)) throw new InviteRuleError("You cannot invite someone with this role.", 403);
+  const member = await activeMemberWithEmail(companyId, email);
+  if (member) {
+    throw new InviteRuleError(
+      `${member.fullName || email} is already a member as ${roleLabels[member.role]}. Change their role from their Employees row instead.`,
+      409, { code: ALREADY_MEMBER_CODE, employeeId: member.id, role: member.role }
+    );
+  }
   const token = randomToken(32);
   const expiresAt = new Date(now.getTime() + INVITE_TTL_MS);
   const company = await prisma.$transaction(async (tx) => {

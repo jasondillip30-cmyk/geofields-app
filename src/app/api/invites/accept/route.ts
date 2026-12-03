@@ -20,7 +20,8 @@ async function handlePOST(request: NextRequest) {
   }
   const result = await acceptInvite(auth.accountId, body?.token, { ip: requestClientIp(request) });
   if (!result.ok) return NextResponse.json({ message: INVITE_FAILURE_MESSAGE }, { status: 400 });
-  return NextResponse.json({ membershipId: result.membershipId, state: result.state });
+  // Bore (block 4): someone already a member keeps their role; the page says so (the invite is used up).
+  return NextResponse.json({ membershipId: result.membershipId, state: result.state, ...(result.alreadyMember ? { alreadyMemberRole: result.alreadyMember.role } : {}) });
 }
 
 export const POST = withCompanyRequest(handlePOST);

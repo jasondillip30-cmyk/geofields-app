@@ -32,6 +32,14 @@ export async function approveMembership(actorId: string, membershipId: string, r
       description: `Approved as ${role.toLowerCase()}.`, before: { status: "PENDING", role: target.role }, after: { status: "ACTIVE", role },
       actor: { id: actor.id, name: actor.fullName, role: actor.role }
     });
+    // Bore (block 4): every role change has its own change_role row, also when it happens at approval.
+    if (role !== target.role) {
+      await recordAuditLog({
+        db: tx, module: "employees", entityType: "employee", entityId: target.id, action: "change_role",
+        description: `Changed ${target.fullName} from ${target.role.toLowerCase()} to ${role.toLowerCase()} at approval.`, before: { role: target.role }, after: { role },
+        actor: { id: actor.id, name: actor.fullName, role: actor.role }
+      });
+    }
     return updated;
   });
 }

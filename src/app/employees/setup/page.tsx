@@ -54,6 +54,8 @@ function EmployeeSetupPageContent() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Bore (block 4): inviting someone who is already a member links to their row instead.
+  const [memberRowId, setMemberRowId] = useState<string | null>(null);
   const [hydratedEmployeeId, setHydratedEmployeeId] = useState("");
 
   const loadEmployees = useCallback(async () => {
@@ -111,6 +113,7 @@ function EmployeeSetupPageContent() {
     event.preventDefault();
     setSaving(true);
     setError(null);
+    setMemberRowId(null);
     setNotice(null);
 
     try {
@@ -132,6 +135,7 @@ function EmployeeSetupPageContent() {
       if (!response.ok) {
         const payload = await response.json().catch(() => ({ message: "Failed to save employee." }));
         setError(payload.message || "Failed to save employee.");
+        if (response.status === 409 && payload.code === "ALREADY_MEMBER" && typeof payload.employeeId === "string") setMemberRowId(payload.employeeId);
         return;
       }
 
@@ -161,7 +165,17 @@ function EmployeeSetupPageContent() {
           {loading ? <p className="text-sm text-ink-600">Loading employee setup...</p> : null}
 
           {error ? (
-            <p className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>
+            <p className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+              {error}
+              {memberRowId ? (
+                <>
+                  {" "}
+                  <Link className="font-medium underline" href={`/employees/setup?employeeId=${encodeURIComponent(memberRowId)}`} onClick={() => { setError(null); setMemberRowId(null); }}>
+                    Open their Employees row
+                  </Link>
+                </>
+              ) : null}
+            </p>
           ) : null}
           {notice ? (
             <p className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">

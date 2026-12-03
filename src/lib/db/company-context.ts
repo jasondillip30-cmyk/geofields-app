@@ -38,6 +38,17 @@ const storage: AsyncLocalStorage<CompanyContext> = ((globalThis as Record<symbol
   new AsyncLocalStorage<CompanyContext>()) as AsyncLocalStorage<CompanyContext>;
 const COMPANY_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
+/**
+ * Accepting an invite or a join link (spec 3.3) is account-level work: the target company comes from the token, not
+ * from the session, and the person may be signed in to another company at the time. Runs `fn` for `companyId`
+ * outside the request's company context, so a session bound to company C does not make the join to company A a
+ * nested-company error (found in block 4: a member of another company got a 500 on accept). Only
+ * src/lib/auth/accounts/joining.ts calls this.
+ */
+export function runAsJoiningCompany<T>(companyId: string, fn: () => T): T {
+  return storage.exit(() => runAsCompany(companyId, fn));
+}
+
 /** Run `fn` with `companyId` as the company for every scoped query (background work too, spec 2.3). */
 export function runAsCompany<T>(companyId: string, fn: () => T): T {
   if (typeof companyId !== "string" || !COMPANY_ID_PATTERN.test(companyId)) {

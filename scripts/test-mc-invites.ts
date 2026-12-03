@@ -79,7 +79,8 @@ async function main() {
     const [tAdminA, tManagerA, tOfficeA, tAdminB] = await Promise.all([testSessionToken(adminA.id), testSessionToken(managerA.id), testSessionToken(officeA.id), testSessionToken(adminB.id)]);
     mail.length = 0; // 2FA enrolment notices of the test Admins / Managers
 
-    // 1. Invite creation: rule 2 and STAFF; one answer for unknown, existing-account and existing-member addresses.
+    // 1. Invite creation: rule 2 and STAFF; one answer for unknown addresses and accounts of other companies.
+    // Bore (block 4): a member of this company is refused up front (409, their Employees row; see test-mc-existing-member).
     assert.equal((await json(invite(req("/api/invites", tOfficeA, "POST", { email: "x@example.invalid", role: "FIELD" })))).status, 403, "office cannot invite");
     for (const role of ["MANAGER", "ADMIN"]) {
       assert.equal((await json(invite(req("/api/invites", tManagerA, "POST", { email: "x@example.invalid", role })))).status, 403, `manager invites ${role}`);
@@ -89,11 +90,13 @@ async function main() {
     assert.equal((await json(invite(req("/api/invites", tAdminA, "POST", { email: "x@example.invalid", role: "BOSS" })))).status, 400);
     assert.equal(mail.length, 0);
     const newbie = await mkAccount("newbie@example.invalid", false); // unverified account: the invite link verifies it
-    for (const [actor, email, role] of [[tManagerA, " NEWBIE@example.invalid ", "FIELD"], [tAdminA, "nobody@example.invalid", "MANAGER"], [tAdminA, officeA.email, "OFFICE"]] as const) {
+    for (const [actor, email, role] of [[tManagerA, " NEWBIE@example.invalid ", "FIELD"], [tAdminA, "nobody@example.invalid", "MANAGER"], [tAdminA, adminB.email, "OFFICE"]] as const) {
       const r = await json(invite(req("/api/invites", actor, "POST", { email, role, companyId: B })));
       assert.equal(r.status, 202, email);
       assert.deepEqual(r.body, { message: INVITE_SENT_MESSAGE });
     }
+    assert.equal(mail.length, 3);
+    assert.equal((await json(invite(req("/api/invites", tAdminA, "POST", { email: officeA.email, role: "OFFICE" })))).status, 409, "already a member here");
     assert.equal(mail.length, 3);
     assert.equal(mail[0].to, "newbie@example.invalid");
     assert.ok(mail[0].kind === "invite" && mail[0].companyName && !JSON.stringify(mail[0]).includes("MC Invites B"), "mail names only this company");

@@ -93,3 +93,15 @@ export async function accountEmails(accountIds: string[]): Promise<Map<string, s
   const rows = await unscopedPrisma.account.findMany({ where: { id: { in: ids } }, select: { id: true, email: true } });
   return new Map(rows.map((r) => [r.id, r.email]));
 }
+
+/**
+ * Bore (block 4): the ACTIVE membership in `companyId` whose sign-in email (through its account, or the legacy row
+ * email when it has no account) is `email`, so an invite to someone already in the company is refused up front.
+ * Only the inviter's own company is read, and its Employees list already shows these people.
+ */
+export async function activeMemberWithEmail(companyId: string, email: string) {
+  return unscopedPrisma.user.findFirst({
+    where: { companyId, status: "ACTIVE", OR: [{ account: { email } }, { accountId: null, email }] },
+    select: { id: true, fullName: true, role: true }
+  });
+}

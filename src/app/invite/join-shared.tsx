@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 
 import { useRole } from "@/components/layout/role-provider";
 import { BUTTON, Card } from "@/app/verify-email/verify-shared";
+import { roleLabels } from "@/lib/auth/roles";
+import type { UserRole } from "@/lib/types";
 import { forgetStoredToken, takeTokenFromLocation, TOKEN_LINK_PAGES } from "@/lib/auth/token-links";
 
 type Kind = "invite" | "join";
@@ -34,6 +36,9 @@ export function JoinCard({ kind, legacyToken }: { kind: Kind; legacyToken?: stri
   const [signIn, setSignIn] = useState(false);
   const [verify, setVerify] = useState(false);
   const [pending, setPending] = useState(false);
+  // Bore (block 4): an invite accepted by someone already in the company keeps their role.
+  const [alreadyRole, setAlreadyRole] = useState<UserRole | null>(null);
+  const [membershipId, setMembershipId] = useState("");
   const [loading, setLoading] = useState(false);
   const [token, setToken] = useState("");
   useEffect(() => {
@@ -49,7 +54,7 @@ export function JoinCard({ kind, legacyToken }: { kind: Kind; legacyToken?: stri
       const response = await fetch(copy.api, {
         method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token })
       });
-      const payload = (await response.json().catch(() => ({}))) as { message?: string; code?: string; membershipId?: string; state?: string };
+      const payload = (await response.json().catch(() => ({}))) as { message?: string; code?: string; membershipId?: string; state?: string; alreadyMemberRole?: UserRole };
       if (response.status === 401) return setSignIn(true);
       if (response.status === 403 && payload.code === "EMAIL_VERIFICATION_REQUIRED") return setVerify(true);
       if (!response.ok || !payload.membershipId) {
@@ -58,8 +63,21 @@ export function JoinCard({ kind, legacyToken }: { kind: Kind; legacyToken?: stri
       }
       forgetStoredToken(kind);
       if (payload.state !== "active") return setPending(true);
+      if (payload.alreadyMemberRole && payload.alreadyMemberRole in roleLabels) {
+        setMembershipId(payload.membershipId);
+        return setAlreadyRole(payload.alreadyMemberRole);
+      }
+      await enter(payload.membershipId);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function enter(id: string) {
+    setLoading(true);
+    try {
       const switched = await fetch("/api/account/switch", {
-        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ membershipId: payload.membershipId })
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ membershipId: id })
       });
       const next = ((await switched.json().catch(() => ({}))) as { next?: string }).next;
       await refreshSession();
@@ -70,6 +88,18 @@ export function JoinCard({ kind, legacyToken }: { kind: Kind; legacyToken?: stri
     }
   }
 
+  if (alreadyRole) {
+    return (
+      <Card title="Already a member">
+        <p className="mt-1 text-sm text-ink-600">You&apos;re already a member as {roleLabels[alreadyRole]}; ask your Admin to change it.</p>
+        <div className="mt-5">
+          <button type="button" disabled={loading} onClick={() => void enter(membershipId)} className={BUTTON}>
+            {loading ? "Working..." : "Continue"}
+          </button>
+        </div>
+      </Card>
+    );
+  }
   if (pending) {
     return (
       <Card title="Request sent">
