@@ -56,9 +56,11 @@ export function checkRepoPrismaClients(root = process.cwd()) {
 // Multi-company phase 2: the unscoped client (src/lib/db/unscoped.ts) may only be imported by the files in
 // scripts/unscoped-prisma-allowlist.json (ESLint no-restricted-imports enforces the same list).
 // Statement-level only (line starts with import / } from / const x = [await] import|require( / await import(),
-// so a path quoted inside a string, e.g. a test fixture, does not count.
+// so a path quoted inside a string, e.g. a test fixture, does not count. Any specifier ending in `unscoped`
+// counts ("@/lib/db/unscoped", "../db/unscoped", and the relative "./unscoped" inside src/lib/db/), and so do
+// `export ... from` re-exports (Sentinel P2 F8).
 export const UNSCOPED_IMPORT =
-  /^\s*(?:import\b[^"'`]*\bfrom\s*|\}\s*from\s*|(?:export\s+)?(?:const|let|var)\s+[^=]+=\s*(?:await\s+)?(?:import|require)\s*\(\s*|(?:await\s+)?import\s*\(\s*|import\s*)["'][^"']*\bdb\/unscoped(?:\.[cm]?[jt]s)?["']/;
+  /^\s*(?:(?:import|export)\b[^"'`]*\bfrom\s*|\}\s*from\s*|(?:export\s+)?(?:const|let|var)\s+[^=]+=\s*(?:await\s+)?(?:import|require)\s*\(\s*|(?:await\s+)?import\s*\(\s*|import\s*)["'](?:[^"']*\/)?unscoped(?:\.[cm]?[jt]s)?["']/;
 const UNSCOPED_MODULE = "src/lib/db/unscoped.ts";
 
 export function loadUnscopedAllowlist(root = process.cwd()): Record<string, string> {

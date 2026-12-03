@@ -73,5 +73,14 @@ export async function openGf7TestDb() {
     return { client, rig, project, rate, location };
   }
 
-  return { prisma, rawDb: unscopedPrisma, user, token, request, call, params, baseFixtures };
+  // Narrow escape hatch for tests that break or restore the schema on purpose (triggers, renamed columns): DDL
+  // statements only, on the disposable database already checked above. No client is handed out (Sentinel P2 F8).
+  async function ddl(statement: string) {
+    assert.match(statement, /^\s*(CREATE|DROP|ALTER)\s/i, "ddl() runs CREATE / DROP / ALTER statements only");
+    const [now] = await unscopedPrisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
+    assert.equal("/" + now.name, url.pathname, "ddl() only runs on the checked disposable database");
+    await unscopedPrisma.$executeRawUnsafe(statement);
+  }
+
+  return { prisma, ddl, user, token, request, call, params, baseFixtures };
 }

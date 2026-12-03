@@ -47,6 +47,20 @@ async function main() {
     { file: "src/lib/ok.ts", text: '// see "@/lib/db/unscoped" for the plain client\nimport { prisma } from "@/lib/prisma";\n' }
   ], unscoped);
   assert.equal(badImports.length, 4, badImports.join("\n"));
+  // Sentinel P2 F8: the relative import from inside src/lib/db/ and re-exports were not matched before.
+  const holes = findUnscopedImportViolations([
+    { file: "src/lib/db/new-helper.ts", text: 'import { unscopedPrisma } from "./unscoped";\n' },
+    { file: "src/lib/db/new-helper2.ts", text: 'import { unscopedPrisma } from "./unscoped.ts";\n' },
+    { file: "src/lib/db/reexport.ts", text: 'export { unscopedPrisma } from "./unscoped";\n' },
+    { file: "src/lib/db/reexport2.ts", text: 'export * from "../db/unscoped";\n' },
+    { file: "src/lib/db/dyn.ts", text: 'const m = await import("./unscoped");\n' },
+    { file: "src/lib/db/fine.ts", text: 'import { createScopedPrisma } from "./scoped-prisma";\n// import x from "./unscoped"\n' }
+  ], unscoped);
+  assert.equal(holes.length, 5, holes.join("\n"));
+  const [lintDot] = await eslint.lintText('import { unscopedPrisma } from "./unscoped";\nexport const db = unscopedPrisma;\n', { filePath: "src/lib/db/new-helper.ts" });
+  assert.ok(lintDot.messages.some((m) => m.ruleId === "no-restricted-imports"), "ESLint flags ./unscoped inside src/lib/db");
+  const [lintSelf] = await eslint.lintText('import { PrismaClient } from "@prisma/client";\nexport const unscopedPrisma = new PrismaClient();\n', { filePath: "src/lib/db/unscoped.ts" });
+  assert.ok(!lintSelf.messages.some((m) => m.ruleId === "no-restricted-imports"), "unscoped.ts itself is fine");
   const [lintBad] = await eslint.lintText('import { unscopedPrisma } from "@/lib/db/unscoped";\nexport const db = unscopedPrisma;\n', { filePath: "src/app/api/stray/route.ts" });
   assert.ok(lintBad.messages.some((m) => m.ruleId === "no-restricted-imports"), "ESLint flags an unscoped import");
   const [lintRel] = await eslint.lintText('import { unscopedPrisma } from "../db/unscoped";\nexport const db = unscopedPrisma;\n', { filePath: "src/lib/auth/stray.ts" });

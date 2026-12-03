@@ -10,7 +10,7 @@ const S4 = "workshop.manager_can_approve_own_restock";
 const S5 = "stock.office_can_approve_own_usage";
 
 async function main() {
-  const { prisma, user, request, call, params, rawDb } = await openGf5TestDb();
+  const { prisma, user, request, call, params, ddl } = await openGf5TestDb();
   const settings = await import("../src/app/api/admin/settings/route");
   const settingKey = await import("../src/app/api/admin/settings/[key]/route");
   const history = await import("../src/app/api/admin/settings/history/route");
@@ -124,15 +124,15 @@ async function main() {
     assert.equal((await get(admin, 200)).data.every((row: { value: boolean; default: boolean }) => row.value === row.default), true);
 
     // Audit write failure rolls the change back (test-only trigger on this disposable DB).
-    await rawDb.$executeRawUnsafe(`CREATE FUNCTION gf6_fail_audit() RETURNS trigger AS $$ BEGIN IF NEW.module = 'admin_settings' THEN RAISE EXCEPTION 'gf6 simulated audit failure'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`);
-    await rawDb.$executeRawUnsafe(`CREATE TRIGGER gf6_fail_audit BEFORE INSERT ON "AuditLog" FOR EACH ROW EXECUTE FUNCTION gf6_fail_audit()`);
+    await ddl(`CREATE FUNCTION gf6_fail_audit() RETURNS trigger AS $$ BEGIN IF NEW.module = 'admin_settings' THEN RAISE EXCEPTION 'gf6 simulated audit failure'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`);
+    await ddl(`CREATE TRIGGER gf6_fail_audit BEFORE INSERT ON "AuditLog" FOR EACH ROW EXECUTE FUNCTION gf6_fail_audit()`);
     const auditCount = await settingsAudit();
     const s5Before = await prisma.appSetting.findUnique({ where: { companyId_key: { companyId: "cmp_geofields", key: S5 } } });
     await put(admin, S5, valid(false, true), 500, "audit failure");
     assert.deepEqual(await prisma.appSetting.findUnique({ where: { companyId_key: { companyId: "cmp_geofields", key: S5 } } }), s5Before);
     assert.equal(valueOf(await get(admin, 200), S5).value, true);
-    await rawDb.$executeRawUnsafe(`DROP TRIGGER gf6_fail_audit ON "AuditLog"`);
-    await rawDb.$executeRawUnsafe(`DROP FUNCTION gf6_fail_audit()`);
+    await ddl(`DROP TRIGGER gf6_fail_audit ON "AuditLog"`);
+    await ddl(`DROP FUNCTION gf6_fail_audit()`);
     assert.equal(await settingsAudit(), auditCount);
 
     // 8.5.1 corrupted value: stricter value, flagged as needing attention; an Admin can repair it.
@@ -143,19 +143,19 @@ async function main() {
     assert.equal(valueOf(await get(admin, 200), S5).needsAttention, false);
 
     // 8.5.2 settings read errors: GET and capabilities 503 (decision endpoints: switches test).
-    await rawDb.$executeRawUnsafe(`ALTER TABLE "AppSetting" RENAME COLUMN "valueJson" TO "gf6_broken"`);
+    await ddl(`ALTER TABLE "AppSetting" RENAME COLUMN "valueJson" TO "gf6_broken"`);
     await get(admin, 503);
     await call(capabilities.GET(await request("/api/workflow-capabilities", office)), 503, "caps on broken settings");
     await put(admin, S1, valid(true, true), 503, "write on broken settings");
-    await rawDb.$executeRawUnsafe(`ALTER TABLE "AppSetting" RENAME COLUMN "gf6_broken" TO "valueJson"`);
+    await ddl(`ALTER TABLE "AppSetting" RENAME COLUMN "gf6_broken" TO "valueJson"`);
 
     // 8.2.5 table missing (code deployed before the migration): defaults, writes 503, no 500.
-    await rawDb.$executeRawUnsafe(`ALTER TABLE "AppSetting" RENAME TO "gf6_hidden_settings"`);
+    await ddl(`ALTER TABLE "AppSetting" RENAME TO "gf6_hidden_settings"`);
     const missing = await get(admin, 200);
     assert.equal(missing.ready, false);
     assert.equal(missing.data.every((row: { value: boolean; default: boolean; isDefault: boolean }) => row.value === row.default && row.isDefault), true);
     await put(admin, S1, valid(false, true), 503, "write without table");
-    await rawDb.$executeRawUnsafe(`ALTER TABLE "gf6_hidden_settings" RENAME TO "AppSetting"`);
+    await ddl(`ALTER TABLE "gf6_hidden_settings" RENAME TO "AppSetting"`);
     console.log("GF-6 settings API passed: Admin-only (DB role + active), defaults S1-S3/S5 ON and S4 OFF, reason 5-300 required, audited once per change, history Admin-only, 409 on conflicts, rollback on audit failure, fail-closed reads, missing table = defaults.");
   } finally {
     await prisma.$disconnect();

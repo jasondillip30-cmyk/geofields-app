@@ -14,7 +14,7 @@ const S4 = "workshop.manager_can_approve_own_restock";
 const S5 = "stock.office_can_approve_own_usage";
 
 async function main() {
-  const { prisma, user, request, call, params, baseFixtures, rawDb } = await openGf5TestDb();
+  const { prisma, user, request, call, params, baseFixtures, ddl } = await openGf5TestDb();
   const settingKey = await import("../src/app/api/admin/settings/[key]/route");
   const reports = await import("../src/app/api/drilling-reports/route");
   const reportStatus = await import("../src/app/api/drilling-reports/[reportId]/status/route");
@@ -191,21 +191,21 @@ async function main() {
     const pendingRestock = await restock(managerA);
     const pendingUse = await stockUse(o1);
     const incomeBefore = await income(); const stockBefore503 = await stock();
-    await rawDb.$executeRawUnsafe(`ALTER TABLE "AppSetting" RENAME COLUMN "valueJson" TO "gf6_broken"`);
+    await ddl(`ALTER TABLE "AppSetting" RENAME COLUMN "valueJson" TO "gf6_broken"`);
     await decideReport(o1, pendingReport, "approve", 503);
     await decideRestock(managerA, pendingRestock, 503);
     await decideUse(o1, pendingUse, "approve", 503);
-    await rawDb.$executeRawUnsafe(`ALTER TABLE "AppSetting" RENAME COLUMN "gf6_broken" TO "valueJson"`);
+    await ddl(`ALTER TABLE "AppSetting" RENAME COLUMN "gf6_broken" TO "valueJson"`);
     assert.equal(await income(), incomeBefore); assert.equal(await stock(), stockBefore503);
     assert.equal((await prisma.drillReport.findUniqueOrThrow({ where: { id: pendingReport } })).approvalStatus, "SUBMITTED");
 
     // ---- Table missing (code before migration) -> defaults, no 500 ----
-    await rawDb.$executeRawUnsafe(`ALTER TABLE "AppSetting" RENAME TO "gf6_hidden_settings"`);
+    await ddl(`ALTER TABLE "AppSetting" RENAME TO "gf6_hidden_settings"`);
     await decideReport(o1, pendingReport, "approve", 200);
     await decideRestock(managerA, pendingRestock, 403);
     await decideRestock(managerB, pendingRestock, 200);
     await decideUse(o1, pendingUse, "approve", 200);
-    await rawDb.$executeRawUnsafe(`ALTER TABLE "gf6_hidden_settings" RENAME TO "AppSetting"`);
+    await ddl(`ALTER TABLE "gf6_hidden_settings" RENAME TO "AppSetting"`);
     console.log("GF-6 switches passed: defaults = GF-5 rules (S4 OFF keeps the second-Manager guard); S1-S5 each take effect on the next request and revert cleanly; S5 OFF lets O2 or a Manager approve Office's own requests; selfApproved audit extras; corrupt = stricter; read error = 503; missing table = defaults.");
   } finally {
     await prisma.$disconnect();

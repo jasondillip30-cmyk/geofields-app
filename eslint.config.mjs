@@ -59,7 +59,7 @@ const config = [
         {
           patterns: [
             {
-              group: ["**/db/unscoped", "**/db/unscoped.ts", "@/lib/db/unscoped"],
+              group: ["**/db/unscoped", "**/db/unscoped.ts", "@/lib/db/unscoped", "**/unscoped", "**/unscoped.ts", "./unscoped", "./unscoped.ts"],
               message: "The unscoped Prisma client skips the company scope. Use `prisma` from src/lib/prisma.ts (allowlist: scripts/unscoped-prisma-allowlist.json)."
             }
           ]
