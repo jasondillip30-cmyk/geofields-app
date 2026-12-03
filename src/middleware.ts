@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getAllowedHomeHref } from "@/lib/auth/landing";
 import { canAccess } from "@/lib/auth/permissions";
 import { getPermissionForPath } from "@/lib/auth/route-permissions";
-import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
+import { PROTECTED_PAGE_HEADER, SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
 import { AuthConfigurationError } from "@/lib/auth/secret";
 import { verifyEdgeSessionToken } from "@/lib/auth/session-edge";
 
@@ -36,6 +36,14 @@ function isPublicAsset(pathname: string) {
   );
 }
 
+/** Pass the request on; marks protected page requests for the layout's DB session check and drops any client copy. */
+function pass(request: NextRequest, protectedPath: string | null) {
+  const headers = new Headers(request.headers);
+  headers.delete(PROTECTED_PAGE_HEADER);
+  if (protectedPath) headers.set(PROTECTED_PAGE_HEADER, protectedPath);
+  return NextResponse.next({ request: { headers } });
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const isApiRoute = pathname.startsWith("/api/");
@@ -48,11 +56,11 @@ export async function middleware(request: NextRequest) {
   }
 
   if (isPublicAsset(pathname) || isPublicPath(pathname)) {
-    return NextResponse.next();
+    return pass(request, null);
   }
 
   if (pathname.startsWith("/api/auth/")) {
-    return NextResponse.next();
+    return pass(request, null);
   }
 
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
@@ -99,7 +107,7 @@ export async function middleware(request: NextRequest) {
   }
 
   if (isApiRoute) {
-    return NextResponse.next();
+    return pass(request, null);
   }
 
   const requiredPermission = getPermissionForPath(pathname);
@@ -110,7 +118,7 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL(destination, request.url));
   }
 
-  return NextResponse.next();
+  return pass(request, `${pathname}${search}`);
 }
 
 export const config = {

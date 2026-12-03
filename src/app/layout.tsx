@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 import { Manrope, Space_Grotesk } from "next/font/google";
 import type { ReactNode } from "react";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
 
 import "@/app/globals.css";
 import { RootFrame } from "@/components/layout/root-frame";
 import { RoleProvider } from "@/components/layout/role-provider";
 import { AuthConfigurationError } from "@/lib/auth/secret";
-import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
+import { layoutSessionRedirect } from "@/lib/auth/page-gate";
+import { PROTECTED_PAGE_HEADER, SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
 import { verifyActiveSessionToken } from "@/lib/auth/active-session";
 import type { UserRole } from "@/lib/types";
 
@@ -62,6 +64,9 @@ async function resolveInitialRoleUser(): Promise<{
   try {
     const session = await verifyActiveSessionToken(token);
     if (!session) {
+      // A cookie the database no longer accepts: send protected pages to /login (Scout P2 F5).
+      const target = layoutSessionRedirect({ hasToken: true, active: false, protectedPath: (await headers()).get(PROTECTED_PAGE_HEADER) });
+      if (target) redirect(target);
       return null;
     }
 
