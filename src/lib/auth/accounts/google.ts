@@ -130,6 +130,9 @@ export async function resolveGoogleAccount(claims: GoogleClaims, ip?: string | n
     const migrated = !existing.emailVerifiedAt && (await tx.user.count({ where: { accountId: existing.id } })) > 0;
     if (migrated) {
       await tx.account.update({ where: { id: existing.id }, data: { emailVerifiedAt: now, ...accountSessionVersionBump("google_link") } });
+      // Block 8 (Sentinel should-fix): the address is now verified, so a code or link still live from before the link must
+      // not outlive it (finish() could still clear the kept password if an old code were used afterwards).
+      await tx.accountToken.updateMany({ where: { accountId: existing.id, kind: "VERIFY_EMAIL", usedAt: null, revokedAt: null }, data: { revokedAt: now } });
     } else if (!existing.emailVerifiedAt) {
       // Possibly a squatter's signup with this address: the earlier password holder is locked out.
       await tx.account.update({ where: { id: existing.id }, data: { passwordHash: null, emailVerifiedAt: now, ...accountSessionVersionBump("google_link") } });

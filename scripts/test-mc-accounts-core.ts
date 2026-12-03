@@ -317,6 +317,11 @@ async function main() {
     const migrated = await mkAccount("migrated.staff@example.invalid", { passwordHash: h });
     await mkMember(A, migrated.id, "ADMIN");
     const migratedLive = await ls.createLoginSession({ accountId: migrated.id, membershipId: null, amr: ["pwd"] });
+    // Block 8 (Sentinel should-fix): a verification code/link live before the Google link dies with it.
+    assert.equal((await ev.issueEmailVerification(migrated.id, { ticket: "migrated-ticket" })).ok, true);
+    const migMail = mail.filter((m): m is Extract<Mail, { kind: "verify_email" }> => m.kind === "verify_email" && m.to === "migrated.staff@example.invalid").at(-1)!;
+    secrets.push(migMail.code, migMail.linkPath);
+    assert.equal(await db.accountToken.count({ where: { accountId: migrated.id, kind: "VERIFY_EMAIL", usedAt: null, revokedAt: null } }), 1, "one live row before the link");
     const mg = await g.resolveGoogleAccount({ ...claims!, sub: "google-sub-6", email: "migrated.staff@example.invalid" });
     assert.equal(mg.ok && mg.outcome, "linked");
     const migratedAfter = await db.account.findUniqueOrThrow({ where: { id: migrated.id } });
@@ -324,6 +329,9 @@ async function main() {
     assert.ok(migratedAfter.emailVerifiedAt, "verified by migration");
     assert.equal(migratedAfter.sessionVersion, migrated.sessionVersion + 1, "Google link still bumps sv");
     assert.equal((await db.loginSession.findUniqueOrThrow({ where: { id: migratedLive.id } })).revokedAt, null, "rows not mass-revoked (sv bump ends them)");
+    assert.equal(await db.accountToken.count({ where: { accountId: migrated.id, kind: "VERIFY_EMAIL", usedAt: null, revokedAt: null } }), 0, "no live VERIFY_EMAIL row after the migrated-staff link");
+    assert.equal((await ev.verifyEmailCode(migrated.id, migMail.code, "migrated-ticket", new Date(), {})).ok, false, "the old code no longer works");
+    assert.equal((await db.account.findUniqueOrThrow({ where: { id: migrated.id } })).passwordHash, h, "and the kept password is intact");
     await db.accountIdentity.deleteMany({ where: { subject: "google-sub-6" } });
     // Step 5: a sub already linked elsewhere wins over the email.
     assert.deepEqual(await g.resolveGoogleAccount({ ...claims!, sub: "google-sub-4", email: "g.user@example.invalid" }), { ok: true, accountId: before4.id, outcome: "signed_in" }, "sub wins; no merge");
