@@ -3,6 +3,7 @@
 import { useState, type Dispatch, type SetStateAction } from "react";
 import type { ReviewState } from "./receipt-intake-panel-types";
 import { convertReceiptAmount, isReceiptDate, readReceiptFx } from "@/lib/receipt-currency";
+import { PRODUCT_NAME } from "@/lib/brand";
 import { formatCurrency } from "@/lib/utils";
 import { localDateInputValue } from "@/lib/local-date";
 
@@ -91,7 +92,7 @@ export function ReceiptCurrencyReview({ review, setReview, canManage }: {
               setReview((current) => current ? { ...current, receiptDate, fx: null } : current);
             }} />
           </label>
-          <p className="text-slate-700">Enter amounts and line prices as printed in TZS. GeoFields posts costs in USD.</p>
+          <p className="text-slate-700">Enter amounts and line prices as printed in TZS. {PRODUCT_NAME} posts costs in USD.</p>
           {quote && <p className="font-medium text-slate-900">
             {amount > 0 && <>{new Intl.NumberFormat("en-US").format(amount)} TZS → {formatCurrency(convertReceiptAmount(amount, quote))} USD. </>}
             {quote.tzsPerUsd.toLocaleString("en-US", { maximumFractionDigits: 8 })} TZS per USD · {quote.rateDate} · {quote.source === "BOT" ? "Bank of Tanzania mean" : "Manual rate"}

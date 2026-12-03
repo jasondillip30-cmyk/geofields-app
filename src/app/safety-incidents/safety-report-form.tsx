@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
+import { PRODUCT_NAME } from "@/lib/brand";
 import { incidentKinds } from "@/lib/safety-incident-policy";
 
 export const fields = "mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base";
@@ -42,7 +43,7 @@ export function SafetyReportForm({ onSaved }: { onSaved: () => void }) {
       key.current = null;
       form.reset();
       setAttachScope(true);
-      setNotice("Incident recorded in GeoFields. This does not send an emergency alert.");
+      setNotice(`Incident recorded in ${PRODUCT_NAME}. This does not send an emergency alert.`);
       onSaved();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "The report was not confirmed. Retry before closing this form.");

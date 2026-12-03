@@ -3,6 +3,8 @@
 // (Account.totpLastStep): a code that was already accepted, or an older one, is refused.
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 
+import { PRODUCT_NAME } from "@/lib/brand";
+
 const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 export const TOTP_STEP_SECONDS = 30;
 export const TOTP_DIGITS = 6;
@@ -75,7 +77,7 @@ export function verifyTotp(secretBase32: string, code: string, lastStep: number 
   return matched;
 }
 
-export function otpauthUri(secretBase32: string, accountEmail: string, issuer = "GeoFields") {
+export function otpauthUri(secretBase32: string, accountEmail: string, issuer = PRODUCT_NAME) {
   const label = encodeURIComponent(`${issuer}:${accountEmail}`);
   return `otpauth://totp/${label}?secret=${secretBase32}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
 }
