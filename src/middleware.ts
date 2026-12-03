@@ -11,7 +11,7 @@ import { verifyEdgeAnyToken } from "@/lib/auth/session-edge";
 
 // Spec 3.2: public or limited pages. They load their own state through /api/auth/* and /api/account/*, whose route
 // guards check the session against the database (the middleware is a signature/typ/expiry gate, not a control).
-const publicPaths = ["/login", "/signup", "/verify-email", "/forgot-password", "/reset-password", "/invite", "/join", "/choose-company", "/unauthorized", "/api/health/db-host"];
+const publicPaths = ["/login", "/signup", "/verify-email", "/forgot-password", "/reset-password", "/invite", "/join", "/choose-company", "/unauthorized"];
 
 function isPublicPath(pathname: string) {
   return publicPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
