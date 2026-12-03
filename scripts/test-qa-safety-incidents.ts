@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
 import { isSafetyTaskOverdue } from "@/lib/safety-incident-policy";
+import { INVITE_SENT_MESSAGE } from "@/lib/invites";
 import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
@@ -61,7 +62,7 @@ async function main() {
     await expect(employees.POST(employeeRequest(officeToken, "POST", reviewerInput)), 403, false);
     await expect(employees.POST(employeeRequest(adminToken, "POST", { ...testEmployee("OFFICE"), isSafetyReviewer: true })), 400, false);
     await expect(employees.POST(employeeRequest(adminToken, "POST", { ...testEmployee("MANAGER"), isActive: false, isSafetyReviewer: true })), 400, false);
-    assert.equal((await expect(employees.POST(employeeRequest(adminToken, "POST", reviewerInput)), 202, false)).message, "Invite sent.");
+    assert.equal((await expect(employees.POST(employeeRequest(adminToken, "POST", reviewerInput)), 202, false)).message, INVITE_SENT_MESSAGE);
     const reviewer = await seedMember(reviewerInput);
     assert.equal(reviewer.isSafetyReviewer, false);
     let reviewerToken = await token(reviewer);
