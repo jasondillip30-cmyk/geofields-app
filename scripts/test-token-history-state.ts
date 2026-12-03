@@ -8,12 +8,12 @@ import assert from "node:assert/strict";
 import { scrubbedHistoryState, takeTokenFromLocation } from "../src/lib/auth/token-links";
 
 const tok = "R".repeat(20) + "e".repeat(23);
-function fakeWindow(url: string, state: unknown) {
+function fakeWindow(url: string, state: unknown, stored: string | null = null) {
   const calls: Array<{ state: unknown; url: string }> = [];
   const win = {
     location: new URL(url),
     history: { state, replaceState: (s: unknown, _t: string, next: string) => { calls.push({ state: s, url: next }); win.history.state = s; win.location = new URL(next, win.location.origin); } },
-    sessionStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined }
+    sessionStorage: { getItem: () => stored, setItem: () => undefined, removeItem: () => undefined }
   };
   (globalThis as unknown as { window: typeof win }).window = win;
   return { win, calls };
@@ -46,5 +46,28 @@ w = fakeWindow("https://app.example/reset-password", routerTree("__PAGE__", "/re
 takeTokenFromLocation("reset");
 assert.equal(w.calls.length, 0);
 assert.deepEqual(scrubbedHistoryState(null), routerTree("__PAGE__", "/reset-password"));
+// Block 7 (Scout F11): signup, verify, then a client navigation back to the bare /invite or /join. The address is clean and the
+// token waits in this tab's storage, but the router's copy of the entry still holds the fragment it first saw.
+for (const [kind, path] of [["invite", "/invite"], ["join", "/join"]] as const) {
+  w = fakeWindow(`https://app.example${path}`, { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: ["", { children: [kind, { children: ["__PAGE__", {}, `${path}#token=${tok}`, "refresh"] }] }, null, null, true] }, tok);
+  assert.equal(takeTokenFromLocation(kind), tok, `${kind}: the page still finds its stored token`);
+  assert.equal(w.calls.length, 1, `${kind}: history entry replaced once`);
+  assert.equal(w.calls[0].url, path, `${kind}: same bare path`);
+  assert.ok(!JSON.stringify(w.win.history.state).includes(tok), `${kind}: no token in history.state after the return`);
+  assert.equal((w.win.history.state as { __NA?: boolean }).__NA, true, `${kind}: kept as router state`);
+  // Already clean: nothing more to do, no second replace.
+  assert.equal(takeTokenFromLocation(kind), tok);
+  assert.equal(w.calls.length, 1, `${kind}: clean state is left alone`);
+}
+// A state the router does not own that holds the token is dropped; unrelated state without it is left alone.
+w = fakeWindow("https://app.example/join", { other: tok }, tok);
+takeTokenFromLocation("join");
+assert.equal(w.calls[0].state, null);
+w = fakeWindow("https://app.example/join", { other: "x" }, tok);
+takeTokenFromLocation("join");
+assert.equal(w.calls.length, 0);
+w = fakeWindow("https://app.example/invite", null, tok);
+takeTokenFromLocation("invite");
+assert.equal(w.calls.length, 0, "no state, nothing to scrub");
 delete (globalThis as Record<string, unknown>).window;
-console.log("token history state passed: reset (fragment and legacy query), invite and join leave no token in history.state");
+console.log("token history state passed: reset (fragment and legacy query), invite and join leave no token in history.state, also when the page is reached again by client navigation after signup and verify (F11)");

@@ -35,12 +35,28 @@ export function takeTokenFromLocation(kind: TokenLinkKind, legacy?: string | nul
     // storage blocked: the token still works for this page view
   }
   const page = TOKEN_LINK_PAGES[kind];
-  if (window.location.pathname !== page || window.location.search || window.location.hash) window.history.replaceState(scrubbedHistoryState(token), "", page);
-  if (token) return token;
+  // The token this page will use: the one in the link, else the one kept for this tab (the person came back from a
+  // sign-in or signup detour).
+  let effective = token;
+  if (!effective) {
+    try {
+      effective = window.sessionStorage.getItem(storageKey(kind));
+    } catch {
+      effective = null;
+    }
+  }
+  if (window.location.pathname !== page || window.location.search || window.location.hash) window.history.replaceState(scrubbedHistoryState(effective), "", page);
+  // Block 7 (Scout F11): coming back to the bare page by client navigation (signup, verify, then /invite or /join) the
+  // address is already clean, but the router's copy of the entry can still carry the token it first saw. Same scrub.
+  else if (effective && historyHolds(effective)) window.history.replaceState(scrubbedHistoryState(effective), "", page);
+  return effective ?? "";
+}
+
+function historyHolds(token: string) {
   try {
-    return window.sessionStorage.getItem(storageKey(kind)) ?? "";
+    return JSON.stringify(window.history.state ?? null).includes(token);
   } catch {
-    return "";
+    return false;
   }
 }
 
