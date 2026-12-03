@@ -153,6 +153,26 @@ assert.equal(hostFingerprint(`  ${PROD_HOST.toUpperCase()} `), createHash("sha25
   for (const host of [PROD_HOST, PROD_POOLER, PREVIEW_HOST, OTHER_HOST]) assert.equal(output.includes(host), false, "script output has no full host");
   assert.doesNotMatch(output, /postgres(ql)?:\/\/|u:p@/);
   assert.match(output, /production database host/);
+  // The legacy usage backfill (rewrites rows) refuses production before connecting, without printing hosts.
+  const backfill = (env: Record<string, string>) =>
+    spawnSync("node", ["--import", "tsx", "scripts/backfill-legacy-usage-linkage.ts"], {
+      env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...env } as unknown as NodeJS.ProcessEnv,
+      encoding: "utf8", timeout: 60_000
+    });
+  for (const [env, pattern] of [
+    [{ DATABASE_URL: url(PROD_HOST), ...LIST }, /production database host/],
+    [{ DATABASE_URL: url(OTHER_HOST), PGHOST: PROD_POOLER, ...LIST }, /production database host/],
+    [{ DATABASE_URL: url(OTHER_HOST) }, /GEOFIELDS_PROD_DB_HOSTS is not set/],
+    [{ DATABASE_URL: "postgresql://u:p@127.0.0.1:1/geofields_qa", VERCEL_ENV: "production" }, /production environment/]
+  ] as const) {
+    const refused = backfill(env);
+    const output = refused.stdout + refused.stderr;
+    assert.equal(refused.status, 1, output);
+    assert.match(output, pattern);
+    assert.doesNotMatch(output, /"ok": true|scanned/, "refused before touching the database");
+    for (const host of [PROD_HOST, PROD_POOLER, OTHER_HOST]) assert.equal(output.includes(host), false, "backfill output has no full host");
+    assert.doesNotMatch(output, /postgres(ql)?:\/\/|u:p@/);
+  }
   const notSet = run({ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_HOST), ...LIST });
   assert.equal(notSet.status, 1);
   assert.match(notSet.stderr, /GEOFIELDS_PREVIEW_DB_HOST is not set/);

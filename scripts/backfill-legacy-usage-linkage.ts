@@ -1,11 +1,24 @@
 import { PrismaClient } from "@prisma/client";
 import { parseLegacyInventoryUsageReason } from "../src/lib/legacy-inventory-usage-context";
 import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
+import { assertCliNotOnProdDatabase, scrubHosts } from "../src/lib/prod-db-guard";
 
-const prisma = new PrismaClient();
+// Rewrites usage-request rows, so it never runs against production: a host on GEOFIELDS_PROD_DB_HOSTS is
+// refused, a remote host is refused when that list is missing (fail closed), and so is VERCEL_ENV=production.
+// The check runs before any connection. Running it on production needs its own reviewed change.
+function assertNotProductionTarget() {
+  if (process.env.VERCEL_ENV === "production" || process.env.NODE_ENV === "production") {
+    throw new Error("Backfill refused: production environment.");
+  }
+  assertCliNotOnProdDatabase();
+}
+
+let prisma: PrismaClient | null = null;
 
 async function main() {
-  const legacyRows = await prisma.inventoryUsageRequest.findMany({
+  assertNotProductionTarget();
+  const db = (prisma = new PrismaClient());
+  const legacyRows = await db.inventoryUsageRequest.findMany({
     where: {
       OR: [
         { reason: { contains: "[usageReasonType:" } },
@@ -28,7 +41,7 @@ async function main() {
       row.maintenanceRequestId
         ? null
         : row.breakdownReportId || parsed.breakdownReportId || null;
-    await prisma.inventoryUsageRequest.update({
+    await db.inventoryUsageRequest.update({
       where: { id: row.id },
       data: {
         reason: cleanedReason,
@@ -53,9 +66,9 @@ async function main() {
 
 runAsCompany(SINGLE_COMPANY_ID, main)
   .catch((error) => {
-    console.error(error);
+    console.error(scrubHosts(error instanceof Error ? error.message : String(error)));
     process.exitCode = 1;
   })
   .finally(async () => {
-    await prisma.$disconnect();
+    await prisma?.$disconnect();
   });
