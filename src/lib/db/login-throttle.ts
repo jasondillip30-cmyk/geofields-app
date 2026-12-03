@@ -234,8 +234,11 @@ export async function clearVerifyThrottle(keys: VerifyThrottleKeys) {
 }
 
 /**
- * Invite and join-link accepts (spec 3.1 `n:` keys; DROPPABLE-THROTTLE): at most 100 attempts per client IP and 10
- * per token (by its SHA-256) per 15 minutes, counted on every attempt. Over the cap: the same 429 whatever the token.
+ * Invite and join-link accepts (spec 3.1 `n:` keys; DROPPABLE-THROTTLE): at most 100 failed attempts per client IP and
+ * 10 per token (by its SHA-256) per 15 minutes. Every attempt is reserved before the token is read; a successful
+ * accept gives its reservation back (releaseInviteAttempt, Sentinel S2 / Scout F3: the 11th crew member on one join
+ * link was refused), so only failures stay counted. Over the cap: the same 429 whatever the token. (More than 10
+ * accepts in flight on one link at the same instant can still meet the cap; each is released once it succeeds.)
  * The IP cap is 100, not 20 (Sentinel B2-06): a crew joining from one site or office NAT with one join link must not
  * lock itself out; guessing a 256-bit token is not what this key protects against, the per-token key stays at 10.
  */
@@ -258,6 +261,16 @@ export async function reserveInviteAttempt(keys: InviteThrottleKeys, random: () 
   if (keys.ip) caps.set(keys.ip, INVITE_THROTTLE.maxPerIp);
   if (caps.size === 0) return true;
   return reserveThrottleKeys(caps, INVITE_THROTTLE.windowMs, INVITE_THROTTLE.lockMs, random);
+}
+
+/** A successful accept: gives back the attempt reserveInviteAttempt counted (never below 0; a live lock stays). */
+export async function releaseInviteAttempt(keys: InviteThrottleKeys): Promise<void> {
+  const held = [keys.token, keys.ip].filter((key): key is string => Boolean(key));
+  if (held.length === 0) return;
+  await unscopedPrisma.$executeRaw`
+    UPDATE "LoginThrottle" SET "failures" = GREATEST("failures" - 1, 0), "updatedAt" = (now() AT TIME ZONE 'UTC')
+    WHERE "keyHash" = ANY(${held}::text[]) AND "failures" > 0
+      AND NOT COALESCE("lockedUntil" > (now() AT TIME ZONE 'UTC'), false)`;
 }
 
 // Invite sends (Sentinel B2-04; DROPPABLE-THROTTLE): per inviting member 20 per hour and per company 100 per day,
