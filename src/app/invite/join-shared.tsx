@@ -8,6 +8,7 @@ import { useRole } from "@/components/layout/role-provider";
 import { BUTTON, Card } from "@/app/verify-email/verify-shared";
 import { roleLabels } from "@/lib/auth/roles";
 import type { UserRole } from "@/lib/types";
+import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { forgetStoredToken, takeTokenFromLocation, TOKEN_LINK_PAGES } from "@/lib/auth/token-links";
 
 type Kind = "invite" | "join";
@@ -81,7 +82,7 @@ export function JoinCard({ kind, legacyToken }: { kind: Kind; legacyToken?: stri
       });
       const next = ((await switched.json().catch(() => ({}))) as { next?: string }).next;
       await refreshSession();
-      router.push(switched.ok && typeof next === "string" && next.startsWith("/") && !next.startsWith("//") ? next : "/");
+      router.push(switched.ok ? safeNextPath(next) ?? "/" : "/");
       router.refresh();
     } finally {
       setLoading(false);
