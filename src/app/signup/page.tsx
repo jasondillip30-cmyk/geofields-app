@@ -19,6 +19,7 @@ export default function SignupPage() {
   const [form, setForm] = useState({ firstName: "", surname: "", email: "", password: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [existingNext, setExistingNext] = useState<string | null>(null);
   // Wave 1 (R2): sign-up needs the invite or join token the invite/join page kept in this tab (never in the URL).
   const [link, setLink] = useState<{ kind: "invite" | "join"; token: string } | null | undefined>(undefined);
   useEffect(() => {
@@ -43,8 +44,14 @@ export default function SignupPage() {
         forgetStoredToken(link.kind);
         setLink(null);
       }
-      if (response.status !== 202) return setError(payload.message || "Could not create the account. Please retry.");
-      router.push(safeNextPath(payload.next) ?? "/verify-email");
+      // Wave 1: an invite for this address confirms it, so the account is ready (201) and the person signs in to accept; 409 means
+      // an account for the address already exists (sign in instead). Join links still go through email verification (202).
+      if (response.status === 409 && payload.code === "ACCOUNT_EXISTS") {
+        setExistingNext(safeNextPath(payload.next) ?? "/login");
+        return setError(payload.message);
+      }
+      if (response.status !== 202 && response.status !== 201) return setError(payload.message || "Could not create the account. Please retry.");
+      router.push(safeNextPath(payload.next) ?? (response.status === 201 ? "/login" : "/verify-email"));
     } catch {
       setError("Could not reach the server. Please retry.");
     } finally {
@@ -86,6 +93,11 @@ export default function SignupPage() {
             <span className="mt-1 block text-xs text-ink-500">At least 10 characters.</span>
           </label>
           {link && error && <p className="text-sm text-red-700">{error}</p>}
+          {link && existingNext && (
+            <p className="text-sm text-ink-700">
+              <Link href={existingNext} className="text-brand-700 underline" data-testid="signup-existing-signin">Sign in to accept your invitation</Link>
+            </p>
+          )}
           <button
             type="submit"
             disabled={loading}

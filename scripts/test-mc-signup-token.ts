@@ -9,8 +9,7 @@ import { PrismaClient } from "@prisma/client";
 import { POST as signup } from "../src/app/api/auth/signup/route";
 import { acceptJoinLink } from "../src/lib/auth/accounts/joining";
 import { setAccountMailerForTests, type AccountMail } from "../src/lib/auth/accounts/mailer";
-import { SIGNUP_TOKEN_EMAIL_MESSAGE, SIGNUP_TOKEN_INVALID_MESSAGE, SIGNUP_TOKEN_REQUIRED_MESSAGE } from "../src/lib/auth/signup-messages";
-import { CHECK_EMAIL_MESSAGE } from "../src/lib/auth/signup-ticket";
+import { SIGNUP_INVITE_READY_MESSAGE, SIGNUP_TOKEN_EMAIL_MESSAGE, SIGNUP_TOKEN_INVALID_MESSAGE, SIGNUP_TOKEN_REQUIRED_MESSAGE } from "../src/lib/auth/signup-messages";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
 
@@ -101,9 +100,10 @@ async function main() {
     assert.ok(!JSON.stringify(wrong.body).includes("invited@"), "the invited address is not revealed");
     await noAccountYet();
     const okInvite = await call({ ...person(" Invited@Example.invalid "), kind: "invite", token: invite.token });
-    assert.equal(okInvite.status, 202);
-    assert.equal(okInvite.body.message, CHECK_EMAIL_MESSAGE);
-    assert.equal(mail.filter((m) => m.kind === "verify_email" && m.to === "invited@example.invalid").length, 1);
+    // Wave 1 (section 9): the invite proves the address, so the account is created verified and nothing is mailed.
+    assert.equal(okInvite.status, 201);
+    assert.equal(okInvite.body.message, SIGNUP_INVITE_READY_MESSAGE);
+    assert.equal(mail.length, 0, "an invite signup sends no mail");
 
     // 4. A valid join token signs up and is NOT used up: useCount stays 0, still live for the next person, and still accepts.
     const j2 = await mkJoin({ maxUses: 1 });

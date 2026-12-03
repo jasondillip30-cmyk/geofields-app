@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 
-import { normaliseAccountEmail, normaliseName, registerAccount } from "@/lib/auth/accounts/accounts";
+import { normaliseAccountEmail, normaliseName, registerAccount, registerInviteAccount } from "@/lib/auth/accounts/accounts";
 import { checkSignupToken } from "@/lib/auth/accounts/joining";
 import { hashAccountPassword, passwordProblem, passwordProblemMessage } from "@/lib/auth/accounts/passwords";
 import { requestClientIp } from "@/lib/auth/sign-in";
-import { SIGNUP_TOKEN_EMAIL_MESSAGE, SIGNUP_TOKEN_INVALID_MESSAGE, SIGNUP_TOKEN_REQUIRED_MESSAGE } from "@/lib/auth/signup-messages";
+import { SIGNUP_ACCOUNT_EXISTS_MESSAGE, SIGNUP_INVITE_READY_MESSAGE, SIGNUP_TOKEN_EMAIL_MESSAGE, SIGNUP_TOKEN_INVALID_MESSAGE, SIGNUP_TOKEN_REQUIRED_MESSAGE } from "@/lib/auth/signup-messages";
 import { CHECK_EMAIL_MESSAGE, newSignupTicket, setSignupTicketCookie } from "@/lib/auth/signup-ticket";
 import { enterRequestCompanyContext, withCompanyRequest } from "@/lib/db/company-context";
 import { loginClientIp, reserveSendAttempt, sendThrottleKeys } from "@/lib/db/login-throttle";
@@ -30,6 +30,14 @@ async function handlePOST(request: Request) {
   if (!email) return NextResponse.json({ message: "Enter a valid email address." }, { status: 400 });
   const problem = passwordProblem(password);
   if (problem) return NextResponse.json({ message: passwordProblemMessage(problem) }, { status: 400 });
+
+  // Wave 1 (section 9): a live invite bound to this address proves the address (the Admin copied the link to the right person), so the
+  // account is created verified and no verification mail is sent. Join links never take this branch (they cannot prove an address).
+  if (body?.kind === "invite") {
+    const outcome = await registerInviteAccount({ email, firstName, surname, password, ip: requestClientIp(request) });
+    if (outcome === "exists") return NextResponse.json({ message: SIGNUP_ACCOUNT_EXISTS_MESSAGE, code: "ACCOUNT_EXISTS", next: "/login?next=/invite" }, { status: 409 });
+    return NextResponse.json({ message: SIGNUP_INVITE_READY_MESSAGE, verified: true, next: "/login?next=/invite" }, { status: 201 });
+  }
 
   const ticket = newSignupTicket();
   // Send throttle (s:, DROPPABLE-THROTTLE): over the cap nothing is created or sent, but the answer and the bcrypt
