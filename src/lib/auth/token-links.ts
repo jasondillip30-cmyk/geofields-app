@@ -35,13 +35,33 @@ export function takeTokenFromLocation(kind: TokenLinkKind, legacy?: string | nul
     // storage blocked: the token still works for this page view
   }
   const page = TOKEN_LINK_PAGES[kind];
-  if (window.location.pathname !== page || window.location.search || window.location.hash) window.history.replaceState(null, "", page);
+  if (window.location.pathname !== page || window.location.search || window.location.hash) window.history.replaceState(scrubbedHistoryState(token), "", page);
   if (token) return token;
   try {
     return window.sessionStorage.getItem(storageKey(kind)) ?? "";
   } catch {
     return "";
   }
+}
+
+/**
+ * Scout block-4 F7: the Next router keeps the address it was loaded with (token included) in its own copy of the
+ * history entry (`history.state.__PRIVATE_NEXTJS_INTERNALS_TREE`). Replacing the entry with `null` only clears it
+ * when the router has not started watching history yet (the invite and join pages); on /reset-password (behind a
+ * Suspense boundary) the router copies its tree back. So when the router owns the entry, keep its state (marked
+ * `__NA`, which the router passes straight through) with every token-bearing string cleaned; otherwise `null`.
+ */
+export function scrubbedHistoryState(token: string | null): unknown {
+  const state: unknown = window.history.state;
+  if (!state || typeof state !== "object" || !(state as { __NA?: unknown }).__NA) return null;
+  if (!token) return state;
+  const clean = (value: unknown): unknown => {
+    if (typeof value === "string") return value.includes(token) ? value.split(token).join("") : value;
+    if (Array.isArray(value)) return value.map(clean);
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clean(v)]));
+    return value;
+  };
+  return clean(state);
 }
 
 /** Forget the stored token once it has been used (or definitely failed). */
