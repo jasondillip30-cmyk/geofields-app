@@ -7,7 +7,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
 
-import { API_BODY_MAX_BYTES, API_REQUEST_TOO_LARGE_MESSAGE, RECEIPT_UPLOAD_PATHS, apiRequestTooLarge } from "../src/lib/api-body-limit";
+import { API_BODY_MAX_BYTES, API_REQUEST_TOO_LARGE_MESSAGE, RECEIPT_UPLOAD_PATHS, apiRequestTooLarge, bodyStreamTooLarge, needsBodyCount } from "../src/lib/api-body-limit";
 import { RECEIPT_MAX_BYTES } from "../src/lib/receipt-upload-constants";
 import { middleware } from "../src/middleware";
 
@@ -49,6 +49,32 @@ async function main() {
   }
   assert.notEqual((await call("GET", "/projects", { "content-length": String(20 * MB) })).status, 413, "pages are untouched");
 
+  // Block 8 (Scout N2): a chunked body (no Content-Length) is counted on a copy of the stream.
+  const streamOf = (chunks: number, size: number, onPull?: () => void) => {
+    let sent = 0;
+    return new ReadableStream<Uint8Array>({ pull(controller) { if (sent >= chunks) return controller.close(); sent += 1; onPull?.(); controller.enqueue(new Uint8Array(size)); } });
+  };
+  const chunked = async (method: string, path: string, chunks: number, size: number, extra: Record<string, string> = {}) => {
+    const res = await middleware(new NextRequest(`http://localhost${path}`, { method, headers: { "sec-fetch-site": "same-origin", "content-type": "application/json", ...extra }, body: streamOf(chunks, size), duplex: "half" } as unknown as ConstructorParameters<typeof NextRequest>[1]));
+    return { status: res.status, body: res.status === 413 ? await res.json() : null };
+  };
+  assert.equal(needsBodyCount("/api/clients", "POST", null), true);
+  assert.equal(needsBodyCount("/api/clients", "POST", "10"), false, "a declared length is the header rule's job");
+  assert.equal(needsBodyCount("/api/clients", "GET", null), false);
+  assert.equal(needsBodyCount("/api/expenses", "POST", null), false, "receipt routes keep their own limit");
+  assert.equal(needsBodyCount("/projects", "POST", null), false);
+  assert.deepEqual(await chunked("POST", "/api/requisitions", 20, 64 * 1024), { status: 413, body: { message: API_REQUEST_TOO_LARGE_MESSAGE } }, "1.25 MB chunked is refused");
+  assert.deepEqual(await chunked("POST", "/api/requisitions", 17, 64 * 1024), { status: 413, body: { message: API_REQUEST_TOO_LARGE_MESSAGE } }, "1 MB + 64 KB chunked is refused");
+  assert.equal((await chunked("POST", "/api/requisitions", 16, 64 * 1024)).status, 401, "exactly 1 MB chunked passes the size rule (401: no session)");
+  assert.equal((await chunked("POST", "/api/requisitions", 2, 50 * 1024)).status, 401, "100 KB chunked passes");
+  assert.equal((await chunked("PATCH", "/api/auth/login", 40, 64 * 1024)).status, 413, "also on auth routes");
+  assert.equal((await chunked("POST", "/api/expenses", 60, 64 * 1024)).status, 401, "3.75 MB chunked to a receipt route is not cut here");
+  // It stops reading soon after the limit (does not drain a huge stream).
+  let pulls = 0;
+  assert.equal(await bodyStreamTooLarge(streamOf(10_000, 64 * 1024, () => { pulls += 1; })), true);
+  assert.ok(pulls < 40, `stopped after ${pulls} chunks of 64 KB`);
+  assert.equal(await bodyStreamTooLarge(null), false);
+
   // The allow-list is exactly the routes that read multipart data.
   const apiRoot = join(process.cwd(), "src/app/api");
   const found: string[] = [];
@@ -63,7 +89,7 @@ async function main() {
   };
   walk(apiRoot);
   assert.deepEqual(found.sort(), [...RECEIPT_UPLOAD_PATHS].sort(), "the upload allow-list is exactly the routes that read multipart or raw bodies");
-  console.log("api body limit passed: 413 over 1 MB on every API route except the four receipt uploads (which keep their 4 MB rule), pages untouched, allow-list equals the multipart routes");
+  console.log("api body limit passed: 413 over 1 MB (declared or counted when chunked) on every API route except the four receipt uploads (which keep their 4 MB rule), pages untouched, allow-list equals the multipart routes");
 }
 
 main().catch((error) => {

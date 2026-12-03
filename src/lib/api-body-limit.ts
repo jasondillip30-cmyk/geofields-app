@@ -24,3 +24,36 @@ export function apiRequestTooLarge(pathname: string, contentLength: string | nul
   const path = pathname.replace(/\/+$/, "");
   return !RECEIPT_UPLOAD_PATHS.includes(path);
 }
+
+/** The part of the rule that does not depend on the headers: is this an API route that may not carry a big body? */
+export function apiBodyLimited(pathname: string): boolean {
+  return pathname.startsWith("/api/") && !RECEIPT_UPLOAD_PATHS.includes(pathname.replace(/\/+$/, ""));
+}
+
+/** True when the body has to be counted: a limited API route, a method with a body, and no declared length. */
+export function needsBodyCount(pathname: string, method: string, contentLength: string | null): boolean {
+  return apiBodyLimited(pathname) && method !== "GET" && method !== "HEAD" && contentLength === null;
+}
+
+/**
+ * Block 8 (Scout N2): a body sent without Content-Length (chunked) is not covered by the header rule. Count the bytes of a COPY of
+ * the stream (the caller passes `request.clone().body`; the route still gets the original) and stop as soon as the limit is
+ * passed; at most limit + one chunk is read. Browsers always send a length, so this is for scripts and proxies.
+ */
+export async function bodyStreamTooLarge(body: ReadableStream<Uint8Array> | null): Promise<boolean> {
+  if (!body) return false;
+  const reader = body.getReader();
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return false;
+      total += value?.byteLength ?? 0;
+      if (total > API_BODY_MAX_BYTES) return true;
+    }
+  } catch {
+    return false; // unreadable: the route reports it
+  } finally {
+    void reader.cancel().catch(() => undefined);
+  }
+}

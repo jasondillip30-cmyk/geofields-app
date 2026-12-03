@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { API_REQUEST_TOO_LARGE_MESSAGE, apiRequestTooLarge } from "@/lib/api-body-limit";
+import { API_REQUEST_TOO_LARGE_MESSAGE, apiRequestTooLarge, bodyStreamTooLarge, needsBodyCount } from "@/lib/api-body-limit";
 import { getAllowedHomeHref } from "@/lib/auth/landing";
 import { CROSS_SITE_MESSAGE, sameSiteRequest } from "@/lib/auth/origin-check";
 import { canAccess } from "@/lib/auth/permissions";
@@ -73,7 +73,12 @@ export async function middleware(request: NextRequest) {
   }
 
   // Block 7 (Sentinel optional): small JSON everywhere except the four receipt upload routes (src/lib/api-body-limit.ts).
-  if (isApiRoute && apiRequestTooLarge(pathname, request.headers.get("content-length"))) {
+  if (
+    isApiRoute &&
+    (apiRequestTooLarge(pathname, request.headers.get("content-length")) ||
+      // Block 8 (Scout N2): a body with no Content-Length (chunked) is counted on a copy of the stream.
+      (needsBodyCount(pathname, request.method, request.headers.get("content-length")) && request.body !== null && (await bodyStreamTooLarge(request.clone().body))))
+  ) {
     return NextResponse.json({ message: API_REQUEST_TOO_LARGE_MESSAGE }, { status: 413 });
   }
 
