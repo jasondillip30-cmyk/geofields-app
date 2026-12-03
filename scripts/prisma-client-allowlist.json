@@ -6,6 +6,7 @@
     "scripts/vercel-preview-db-setup.ts": "Preview-only build step, guarded by the preview host check",
     "scripts/backfill-accounts.ts": "one-off accounts backfill (spec 5 step 6a): refuses production targets before connecting; Account and User.accountId are not tenant-scoped writes",
     "scripts/preflight-accounts.ts": "read-only accounts pre-flight (spec 5 step 6a): refuses production targets before connecting; prints counts and user ids only",
+    "scripts/test-mc-accounts-core.ts": "multi-company test: base client seeds synthetic accounts and memberships and reads back what the accounts library wrote",
     "scripts/test-mc-account-backfill.ts": "multi-company test: base client seeds users in two companies and checks the accounts backfill and expand constraints",
     "scripts/backfill-legacy-usage-linkage.ts": "one-off maintenance script: refuses production hosts before connecting; lists companies with the base client, then works per company through createScopedPrisma",
     "scripts/smoke-critical-workflows.ts": "local smoke test on a disposable DB",

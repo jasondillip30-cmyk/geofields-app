@@ -1,0 +1,63 @@
+// Memberships of an account across companies (spec 3.1 step 3, 3.2, 3.3). A membership is a `User` row. This
+// file reads across companies on purpose (an account's own memberships only), so it uses the unscoped client.
+import type { CompanyStatus, UserRole } from "@prisma/client";
+
+import type { Amr } from "@/lib/auth/accounts/login-sessions";
+import { unscopedPrisma } from "@/lib/db/unscoped";
+
+/** Company states in which a membership can be chosen (full or the limited locked surface; spec 3.6). */
+const ENTERABLE: ReadonlySet<CompanyStatus> = new Set(["ACTIVE", "PENDING_PAYMENT", "LOCKED_UNPAID"]);
+
+export type AccountMembership = {
+  id: string;
+  companyId: string;
+  companyName: string;
+  companyStatus: CompanyStatus;
+  role: UserRole;
+  displayName: string;
+  status: "PENDING" | "ACTIVE" | "REMOVED";
+  isActive: boolean;
+};
+
+export async function listAccountMemberships(accountId: string): Promise<AccountMembership[]> {
+  const rows = await unscopedPrisma.user.findMany({
+    where: { accountId, status: { not: "REMOVED" } },
+    select: { id: true, companyId: true, role: true, fullName: true, status: true, isActive: true, company: { select: { name: true, status: true } } },
+    orderBy: { createdAt: "asc" }
+  });
+  return rows.map((r) => ({ id: r.id, companyId: r.companyId, companyName: r.company.name, companyStatus: r.company.status, role: r.role, displayName: r.fullName, status: r.status, isActive: r.isActive }));
+}
+
+export const isUsableMembership = (m: Pick<AccountMembership, "status" | "isActive" | "companyStatus">) =>
+  m.status === "ACTIVE" && m.isActive && ENTERABLE.has(m.companyStatus);
+
+/**
+ * Spec 3.1 step 3: exactly one usable membership -> it; else the last one used if still usable; else the picker.
+ * No default company, no fallback to company #1. `none` = "ask your Admin for an invite".
+ */
+export function chooseMembership(memberships: AccountMembership[], lastMembershipId: string | null | undefined):
+  { kind: "membership"; membershipId: string } | { kind: "picker" } | { kind: "none" } {
+  const usable = memberships.filter(isUsableMembership);
+  if (usable.length === 0) return { kind: "none" };
+  if (usable.length === 1) return { kind: "membership", membershipId: usable[0].id };
+  const last = usable.find((m) => m.id === lastMembershipId);
+  return last ? { kind: "membership", membershipId: last.id } : { kind: "picker" };
+}
+
+export const roleRequiresTotp = (role: UserRole) => role === "ADMIN" || role === "MANAGER";
+
+/**
+ * Spec 3.1/3.2: an ADMIN or MANAGER membership needs an enrolled authenticator, except for a Google session (unless
+ * REQUIRE_TOTP_FOR_GOOGLE_ADMINS is on). Checked on every request against the active company's membership role.
+ */
+export function needsTwoFactorEnrollment(input: { role: UserRole; amr: readonly string[]; totpEnrolledAt: Date | null }) {
+  if (!roleRequiresTotp(input.role)) return false;
+  const google = input.amr.includes("google" satisfies Amr);
+  if (google && process.env.REQUIRE_TOTP_FOR_GOOGLE_ADMINS !== "true") return false;
+  return !input.totpEnrolledAt;
+}
+
+/** Disabling 2FA is refused while any live membership of the account needs it. */
+export async function accountHasTotpRequiredMembership(accountId: string) {
+  return (await unscopedPrisma.user.count({ where: { accountId, status: "ACTIVE", isActive: true, role: { in: ["ADMIN", "MANAGER"] } } })) > 0;
+}

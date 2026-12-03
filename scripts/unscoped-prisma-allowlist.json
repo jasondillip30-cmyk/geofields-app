@@ -1,6 +1,14 @@
 {
   "_comment": "Files allowed to import the unscoped Prisma client (src/lib/db/unscoped.ts). Everything else uses the company-scoped `prisma` from src/lib/prisma.ts (spec multi-company.md 2.2). Enforced by ESLint no-restricted-imports (eslint.config.mjs) and arch:guard (scripts/lib/prisma-client-guard.ts). Adding a file needs a reason and a Sentinel review.",
   "files": {
+    "src/lib/auth/accounts/accounts.ts": "accounts (spec 3.1): global Account rows, read and written only from src/lib/auth/accounts/",
+    "src/lib/auth/accounts/email-verification.ts": "accounts (spec 3.1): email verification tokens on the global AccountToken table",
+    "src/lib/auth/accounts/events.ts": "accounts: global AccountEvent log",
+    "src/lib/auth/accounts/google.ts": "accounts (spec 3.1): Google identities and account linking (global tables)",
+    "src/lib/auth/accounts/login-sessions.ts": "accounts (spec 3.2): global LoginSession rows",
+    "src/lib/auth/accounts/memberships.ts": "accounts (spec 3.1 step 3): an account's own memberships across companies (no company context yet)",
+    "src/lib/auth/accounts/recovery-codes.ts": "accounts (spec 3.1): global AccountRecoveryCode rows",
+    "src/lib/auth/accounts/two-factor.ts": "accounts (spec 3.1): TOTP enrolment and second factor on the global Account row",
     "src/lib/prisma.ts": "wraps the unscoped client in the company scope; the only app-wide export",
     "src/lib/auth/active-session.ts": "session re-check: reads the user by id before the request has a company context",
     "src/app/api/auth/login/route.ts": "login: looks up the Company by its code before any company context exists",
