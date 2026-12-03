@@ -1,6 +1,4 @@
-import { randomBytes } from "node:crypto";
-
-import { compare, hash } from "bcryptjs";
+import { compare } from "bcryptjs";
 import { NextResponse } from "next/server";
 
 import { AuthConfigurationError } from "@/lib/auth/secret";
@@ -11,8 +9,10 @@ import { unscopedPrisma } from "@/lib/db/unscoped";
 import { prisma } from "@/lib/prisma";
 
 // Compared against when the company or user is unknown, so timing does not reveal which part was wrong.
-let dummyHash: Promise<string> | null = null;
-const getDummyHash = () => (dummyHash ??= hash(randomBytes(24).toString("hex"), 10));
+// A fixed bcrypt hash (cost 10, same as stored passwords) of a random string that was thrown away: it
+// never matches, and there is nothing to compute on the first miss (Sentinel P2 F2: a lazily built
+// dummy hash made the first miss after a cold start take one extra hash).
+const DUMMY_PASSWORD_HASH = "$2b$10$97QZOjoAZx3DTZqVAcoV7uqNymJG4waA1orgqJt3fh/G5yF3jj7AK";
 const INVALID = "Invalid company code, email or password."; // spec 3.1: one message for every failure
 
 async function handlePOST(request: Request) {
@@ -38,7 +38,7 @@ async function handlePOST(request: Request) {
     : null;
 
   if (!user || !user.isActive) {
-    await compare(password, await getDummyHash());
+    await compare(password, DUMMY_PASSWORD_HASH);
     return NextResponse.json({ message: INVALID }, { status: 401 });
   }
 
