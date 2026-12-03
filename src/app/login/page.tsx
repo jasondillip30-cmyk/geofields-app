@@ -75,6 +75,13 @@ function LoginContent() {
       } catch { /* Storage can be disabled. */ }
       await refreshSession();
 
+      // An invite or join link the person came from wins over the picker / verification page (accepting it is the
+      // way in); authenticator setup still comes first.
+      if (nextPath && /^\/(invite|join)\/[^/]+$/.test(nextPath) && payload?.next !== "/account/security") {
+        router.push(nextPath);
+        router.refresh();
+        return;
+      }
       if (typeof payload?.next === "string" && payload.next.startsWith("/") && !payload.next.startsWith("//")) {
         // Spec 3.1: authenticator setup (Admin / Manager without one), the company picker, or email verification.
         router.push(payload.next);

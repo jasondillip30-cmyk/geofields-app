@@ -1,0 +1,118 @@
+// Invites and join links, admin side (spec 3.3, section 10 item 6). Runs in the actor's company: the scoped client
+// forces companyId on every row (rule 1); a client value is never read. Tokens: 32 random bytes, only the SHA-256 is
+// stored and nothing logs them. The accept side (by the joining person, before any company) lives in
+// src/lib/auth/accounts/joining.ts.
+import type { UserRole } from "@prisma/client";
+
+import { recordAuditLog } from "@/lib/audit";
+import { randomToken, sha256Hex } from "@/lib/auth/accounts/crypto-util";
+import { getAccountMailer } from "@/lib/auth/accounts/mailer";
+import { canGrantRole, joinLinkRoleAllowed } from "@/lib/auth/member-rules";
+import { requireCompanyId } from "@/lib/db/company-context";
+import { prisma } from "@/lib/prisma";
+
+export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const INVITE_SENT_MESSAGE = "Invite sent.";
+export const JOIN_LINK_DEFAULT_DAYS = 7;
+export const JOIN_LINK_MAX_DAYS = 30;
+export const INVITE_PAGE = "/invite";
+export const JOIN_PAGE = "/join";
+
+export type InviteActor = { membershipId: string; role: UserRole; name: string };
+
+export class InviteRuleError extends Error {
+  constructor(message: string, public status: 400 | 403 | 404) { super(message); }
+}
+
+/**
+ * Email invite (rule 2 checked here). Resend = a new invite that revokes the open one for the same address. The
+ * caller answers INVITE_SENT_MESSAGE whatever the address is (an account anywhere, a member already, or neither).
+ */
+export async function createInvite(actor: InviteActor, email: string, role: UserRole, now = new Date()) {
+  const companyId = requireCompanyId("createInvite");
+  if (!canGrantRole(actor.role, role, companyId)) throw new InviteRuleError("You cannot invite someone with this role.", 403);
+  const token = randomToken(32);
+  const expiresAt = new Date(now.getTime() + INVITE_TTL_MS);
+  const company = await prisma.$transaction(async (tx) => {
+    const revoked = await tx.userInvite.updateMany({ where: { email, acceptedAt: null, revokedAt: null }, data: { revokedAt: now } });
+    const invite = await tx.userInvite.create({ data: { email, role, tokenHash: sha256Hex(token), expiresAt, createdById: actor.membershipId }, select: { id: true } });
+    await recordAuditLog({
+      db: tx, module: "employees", entityType: "invite", entityId: invite.id, action: revoked.count > 0 ? "invite_resent" : "invite_created",
+      description: `Invited a ${role.toLowerCase()} by email.`, after: { role, expiresAt: expiresAt.toISOString() },
+      actor: { id: actor.membershipId, name: actor.name, role: actor.role }
+    });
+    return tx.company.findUniqueOrThrow({ where: { id: companyId }, select: { name: true } });
+  });
+  // The mail names only this company, the inviter and the link (spec 3.3); stub until Resend is configured.
+  await getAccountMailer().send({ kind: "invite", to: email, companyName: company.name, inviterName: actor.name, linkPath: `${INVITE_PAGE}/${token}`, expiresAt });
+}
+
+export async function listOpenInvites(now = new Date()) {
+  return prisma.userInvite.findMany({
+    where: { acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
+    select: { id: true, email: true, role: true, expiresAt: true, createdAt: true },
+    orderBy: { createdAt: "desc" }
+  });
+}
+
+/** Revokes an open invite of this company; 404 for an unknown, used or other company's id. */
+export async function revokeInvite(actor: InviteActor, inviteId: string, now = new Date()) {
+  await prisma.$transaction(async (tx) => {
+    const invite = await tx.userInvite.findFirst({ where: { id: inviteId, acceptedAt: null, revokedAt: null }, select: { id: true, role: true } });
+    if (!invite) throw new InviteRuleError("Invite not found.", 404);
+    if (!canGrantRole(actor.role, invite.role, requireCompanyId("revokeInvite"))) throw new InviteRuleError("You cannot revoke this invite.", 403);
+    await tx.userInvite.update({ where: { id: invite.id }, data: { revokedAt: now } });
+    await recordAuditLog({ db: tx, module: "employees", entityType: "invite", entityId: invite.id, action: "invite_revoked", description: "Revoked an invite.", actor: { id: actor.membershipId, name: actor.name, role: actor.role } });
+  });
+}
+
+export type JoinLinkInput = { role: UserRole; requiresApproval: boolean; expiresInDays: number; maxUses: number | null };
+
+/** Parses the create body; throws InviteRuleError(400) on a bad value. */
+export function parseJoinLinkInput(body: Record<string, unknown> | null, role: UserRole): JoinLinkInput {
+  const days = body?.expiresInDays === undefined ? JOIN_LINK_DEFAULT_DAYS : Number(body.expiresInDays);
+  if (!Number.isInteger(days) || days < 1 || days > JOIN_LINK_MAX_DAYS) throw new InviteRuleError(`Expiry must be 1 to ${JOIN_LINK_MAX_DAYS} days.`, 400);
+  const maxUses = body?.maxUses === undefined || body.maxUses === null ? null : Number(body.maxUses);
+  if (maxUses !== null && (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 10_000)) throw new InviteRuleError("Maximum uses must be a whole number from 1.", 400);
+  if (body?.requiresApproval !== undefined && typeof body.requiresApproval !== "boolean") throw new InviteRuleError("Approval must be on or off.", 400);
+  return { role, requiresApproval: body?.requiresApproval !== false, expiresInDays: days, maxUses };
+}
+
+/** Admin only (the route checks the role). Returns the token once, for the Admin to share. */
+export async function createJoinLink(actor: InviteActor, input: JoinLinkInput, now = new Date()) {
+  const companyId = requireCompanyId("createJoinLink");
+  if (!joinLinkRoleAllowed(input.role, companyId)) throw new InviteRuleError("Join links cannot give this role.", 400);
+  const token = randomToken(32);
+  const expiresAt = new Date(now.getTime() + input.expiresInDays * 24 * 60 * 60 * 1000);
+  const link = await prisma.$transaction(async (tx) => {
+    const created = await tx.joinLink.create({
+      data: { tokenHash: sha256Hex(token), role: input.role, requiresApproval: input.requiresApproval, expiresAt, maxUses: input.maxUses, createdById: actor.membershipId },
+      select: { id: true, role: true, requiresApproval: true, expiresAt: true, maxUses: true, useCount: true }
+    });
+    await recordAuditLog({
+      db: tx, module: "employees", entityType: "join_link", entityId: created.id, action: "join_link_created", description: `Created a join link for ${input.role.toLowerCase()}.`,
+      after: { role: input.role, requiresApproval: input.requiresApproval, maxUses: input.maxUses, expiresAt: expiresAt.toISOString() },
+      actor: { id: actor.membershipId, name: actor.name, role: actor.role }
+    });
+    return created;
+  });
+  return { ...link, path: `${JOIN_PAGE}/${token}` };
+}
+
+export async function listJoinLinks() {
+  return prisma.joinLink.findMany({
+    select: { id: true, role: true, requiresApproval: true, expiresAt: true, maxUses: true, useCount: true, revokedAt: true, createdAt: true },
+    orderBy: { createdAt: "desc" }
+  });
+}
+
+/** Revocation takes effect on the next use. 404 for an unknown or other company's id. */
+export async function revokeJoinLink(actor: InviteActor, linkId: string, now = new Date()) {
+  await prisma.$transaction(async (tx) => {
+    const link = await tx.joinLink.findFirst({ where: { id: linkId }, select: { id: true, revokedAt: true } });
+    if (!link) throw new InviteRuleError("Join link not found.", 404);
+    if (link.revokedAt) return;
+    await tx.joinLink.update({ where: { id: link.id }, data: { revokedAt: now } });
+    await recordAuditLog({ db: tx, module: "employees", entityType: "join_link", entityId: link.id, action: "join_link_revoked", description: "Revoked a join link.", actor: { id: actor.membershipId, name: actor.name, role: actor.role } });
+  });
+}

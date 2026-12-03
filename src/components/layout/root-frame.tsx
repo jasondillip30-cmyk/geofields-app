@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 
 import { AppShell } from "@/components/layout/app-shell";
 
-const plainRoutes = ["/login", "/signup", "/verify-email", "/forgot-password", "/reset-password", "/choose-company", "/unauthorized", "/workspace-launch", "/account/security"];
+const plainRoutes = ["/login", "/signup", "/verify-email", "/forgot-password", "/reset-password", "/invite", "/join", "/choose-company", "/unauthorized", "/workspace-launch", "/account/security"];
 
 export function RootFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();

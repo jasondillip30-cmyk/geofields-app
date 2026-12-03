@@ -1,0 +1,45 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+import { normaliseAccountEmail } from "@/lib/auth/accounts/accounts";
+import { requireApiPermission } from "@/lib/auth/api-guard";
+import { parseMemberRole } from "@/lib/auth/member-rules";
+import { withCompanyRequest } from "@/lib/db/company-context";
+import { createInvite, INVITE_SENT_MESSAGE, listOpenInvites, revokeInvite } from "@/lib/invites";
+import { inviteActor, inviteRuleFailure } from "@/lib/invite-routes";
+
+// Spec 3.3 item 1: email invites into the caller's company (Admins and Managers; rule 2 on the role). The answer
+// is the same "Invite sent." whether or not the address has an account anywhere or is already a member.
+async function handleGET(request: NextRequest) {
+  const auth = await requireApiPermission(request, "employees:manage");
+  if (!auth.ok) return auth.response;
+  return NextResponse.json({ data: await listOpenInvites() });
+}
+
+async function handlePOST(request: NextRequest) {
+  const auth = await requireApiPermission(request, "employees:manage");
+  if (!auth.ok) return auth.response;
+  const body = await request.json().catch(() => null);
+  const email = normaliseAccountEmail(body?.email);
+  const role = parseMemberRole(body?.role);
+  if (!email) return NextResponse.json({ message: "Enter a valid email address." }, { status: 400 });
+  if (!role) return NextResponse.json({ message: "Choose a role." }, { status: 400 });
+  try {
+    await createInvite(inviteActor(auth.session), email, role);
+    return NextResponse.json({ message: INVITE_SENT_MESSAGE }, { status: 202 });
+  } catch (error) { return inviteRuleFailure(error); }
+}
+
+async function handleDELETE(request: NextRequest) {
+  const auth = await requireApiPermission(request, "employees:manage");
+  if (!auth.ok) return auth.response;
+  const body = await request.json().catch(() => null);
+  if (typeof body?.inviteId !== "string") return NextResponse.json({ message: "inviteId is required." }, { status: 400 });
+  try {
+    await revokeInvite(inviteActor(auth.session), body.inviteId);
+    return NextResponse.json({ ok: true });
+  } catch (error) { return inviteRuleFailure(error); }
+}
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);
+export const DELETE = withCompanyRequest(handleDELETE);

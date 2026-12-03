@@ -5,6 +5,7 @@ export type AccountMail =
   | { kind: "verify_email"; to: string; code: string; linkPath: string; expiresAt: Date }
   | { kind: "password_reset"; to: string; linkPath: string; expiresAt: Date }
   | { kind: "signup_existing"; to: string }
+  | { kind: "invite"; to: string; companyName: string; inviterName: string; linkPath: string; expiresAt: Date }
   | { kind: "security_notice"; to: string; event: "google_linked" | "2fa_enabled" | "2fa_disabled" | "recovery_code_used" | "recovery_codes_regenerated" | "password_changed" };
 
 export interface AccountMailer {

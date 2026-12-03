@@ -1,0 +1,88 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+
+import { useRole } from "@/components/layout/role-provider";
+import { BUTTON, Card } from "@/app/verify-email/verify-shared";
+
+type Kind = "invite" | "join";
+
+const COPY: Record<Kind, { title: string; intro: string; action: string; api: string; failure: string }> = {
+  invite: {
+    title: "Accept your invite", intro: "Sign in with the email address the invite was sent to, then accept it.",
+    action: "Accept invite", api: "/api/invites/accept", failure: "This invite is not valid."
+  },
+  join: {
+    title: "Join a company", intro: "Sign in (or create an account and verify your email), then ask to join.",
+    action: "Join", api: "/api/join/accept", failure: "This join link is not valid."
+  }
+};
+
+/** Spec 3.3: /invite/<token> and /join/<token>. Opening the page uses nothing; the button POSTs the token. */
+export function JoinCard({ kind, token }: { kind: Kind; token: string }) {
+  const copy = COPY[kind];
+  const router = useRouter();
+  const { refreshSession } = useRole();
+  const [error, setError] = useState("");
+  const [signIn, setSignIn] = useState(false);
+  const [verify, setVerify] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const here = `/${kind}/${token}`;
+
+  async function accept() {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch(copy.api, {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token })
+      });
+      const payload = (await response.json().catch(() => ({}))) as { message?: string; code?: string; membershipId?: string; state?: string };
+      if (response.status === 401) return setSignIn(true);
+      if (response.status === 403 && payload.code === "EMAIL_VERIFICATION_REQUIRED") return setVerify(true);
+      if (!response.ok || !payload.membershipId) return setError(payload.message || copy.failure);
+      if (payload.state !== "active") return setPending(true);
+      const switched = await fetch("/api/account/switch", {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ membershipId: payload.membershipId })
+      });
+      const next = ((await switched.json().catch(() => ({}))) as { next?: string }).next;
+      await refreshSession();
+      router.push(switched.ok && typeof next === "string" && next.startsWith("/") && !next.startsWith("//") ? next : "/");
+      router.refresh();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (pending) {
+    return (
+      <Card title="Request sent">
+        <p className="mt-1 text-sm text-ink-600">An Admin of the company has to approve your request. You can sign in again once they have.</p>
+      </Card>
+    );
+  }
+  return (
+    <Card title={copy.title}>
+      <p className="mt-1 text-sm text-ink-600">{copy.intro}</p>
+      <div className="mt-5 space-y-4">
+        {error && <p className="text-sm text-red-700">{error}</p>}
+        {signIn && (
+          <p className="text-sm text-ink-700">
+            <Link className="text-brand-700 underline" href={`/login?next=${encodeURIComponent(here)}`}>Sign in</Link> or{" "}
+            <Link className="text-brand-700 underline" href="/signup">create an account</Link> first, then open this link again.
+          </p>
+        )}
+        {verify && (
+          <p className="text-sm text-ink-700">
+            Verify your email address first: <Link className="text-brand-700 underline" href="/verify-email">enter your code</Link>, then open this link again.
+          </p>
+        )}
+        <button type="button" disabled={loading || !token} onClick={() => void accept()} className={BUTTON}>
+          {loading ? "Working..." : copy.action}
+        </button>
+      </div>
+    </Card>
+  );
+}

@@ -1,0 +1,20 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+import { JOIN_FAILURE_MESSAGE, acceptJoinLink } from "@/lib/auth/accounts/joining";
+import { requireSignedInAccount } from "@/lib/auth/api-guard";
+import { requestClientIp } from "@/lib/auth/sign-in";
+import { withCompanyRequest } from "@/lib/db/company-context";
+
+// Spec 3.3 item 3: the signed-in person uses a join link (/join/<token> POSTs here). A verified email is required
+// (spec 3.1: joining any company); otherwise 403 EMAIL_VERIFICATION_REQUIRED. The membership is PENDING until an
+// Admin approves when the link asks for approval. One failure message for everything.
+async function handlePOST(request: NextRequest) {
+  const auth = await requireSignedInAccount(request, { verifiedEmail: true });
+  if (!auth.ok) return auth.response;
+  const body = await request.json().catch(() => null);
+  const result = await acceptJoinLink(auth.accountId, body?.token, { ip: requestClientIp(request) });
+  if (!result.ok) return NextResponse.json({ message: JOIN_FAILURE_MESSAGE }, { status: 400 });
+  return NextResponse.json({ membershipId: result.membershipId, state: result.state });
+}
+
+export const POST = withCompanyRequest(handlePOST);
