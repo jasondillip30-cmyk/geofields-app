@@ -222,6 +222,9 @@ function LoginShell({
         <p className="mt-4 text-sm text-ink-600">
           New here? <Link href="/signup" className="text-brand-700 underline">Create an account</Link>
         </p>
+        <p className="mt-2 text-sm text-ink-600">
+          <Link href="/forgot-password" className="text-brand-700 underline">Forgot your password?</Link>
+        </p>
       </section>
     </main>
   );

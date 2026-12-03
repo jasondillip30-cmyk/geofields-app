@@ -18,6 +18,7 @@
     "scripts/test-qa-safety-incidents.ts": "test on a disposable DB: checks the database identity with raw SQL before running",
     "scripts/test-workshop-updates.ts": "test on a disposable DB: checks the database identity with raw SQL before running",
     "scripts/test-offline-drilling.ts": "test on a disposable DB: checks the database identity with raw SQL before running",
-    "scripts/test-project-operating-costs.ts": "test on a disposable DB: checks the database identity with raw SQL before running"
+    "scripts/test-project-operating-costs.ts": "test on a disposable DB: checks the database identity with raw SQL before running",
+    "src/lib/auth/accounts/password-reset.ts": "accounts (spec 3.1): password reset tokens on the global AccountToken table and the new password on the global Account"
   }
 }

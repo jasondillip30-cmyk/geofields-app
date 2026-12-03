@@ -9,6 +9,8 @@
     "src/app/api/auth/verify-email/password/route.ts": "public set-password step after a verification that cleared the password (spec 3.1): 10-minute signed `verify` cookie, global Account only; no tenant data",
     "src/app/api/auth/verify-email/resend/route.ts": "public re-send of the verification code (spec 3.1): same 202 for every request; global Account/AccountToken only; no tenant data",
     "src/app/api/auth/verify-email/route.ts": "public email verification by code (spec 3.1): signed-in account or typed address, global Account/AccountToken only; no tenant data",
-    "src/app/api/health/db-host/route.ts": "public Preview-isolation check: returns the database host name from env (404 in production); no database query"
+    "src/app/api/health/db-host/route.ts": "public Preview-isolation check: returns the database host name from env (404 in production); no database query",
+    "src/app/api/auth/password-reset/confirm/route.ts": "public password reset step 2 (spec 3.1): emailed token (global AccountToken) + new password on the global Account (src/lib/auth/accounts/); same 400 for every token failure; no tenant data",
+    "src/app/api/auth/password-reset/request/route.ts": "public password reset request (spec 3.1): same 202 for every address; global Account/AccountToken only (src/lib/auth/accounts/); no tenant data"
   }
 }
