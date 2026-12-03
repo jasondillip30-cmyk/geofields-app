@@ -22,7 +22,8 @@ async function handlePOST(request: NextRequest) {
   if (!result.ok) return NextResponse.json({ message: JOIN_FAILURE_MESSAGE }, { status: 400 });
   // Sentinel S2 / Scout F3 (DROPPABLE-THROTTLE): only failures count; a crew can all join with one link.
   await releaseInviteAttempt(throttleKeys);
-  return NextResponse.json({ membershipId: result.membershipId, state: result.state });
+  // Scout F8: an existing ACTIVE member sees "already a member as <role>" (join-shared.tsx), like an invite.
+  return NextResponse.json({ membershipId: result.membershipId, state: result.state, ...(result.alreadyMember ? { alreadyMemberRole: result.alreadyMember.role } : {}) });
 }
 
 export const POST = withCompanyRequest(handlePOST);

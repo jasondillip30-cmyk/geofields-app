@@ -57,7 +57,8 @@ async function creatorStillAllowed(tx: Tx, creatorId: string, allowed: (role: Us
 
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 
-/** `alreadyMember`: Bore (block 4) - an ACTIVE member accepted an invite; the invite is used, their role is kept. */
+/** `alreadyMember`: Bore (block 4) - an ACTIVE member accepted an invite; the invite is used, their role is kept.
+ *  Scout F8: also for a join link used by an ACTIVE member (nothing changes, no use counted). */
 export type JoinResult = { ok: true; membershipId: string; companyId: string; state: "active" | "pending"; alreadyMember?: { role: UserRole } } | { ok: false };
 
 type JoiningAccount = { id: string; email: string; firstName: string; surname: string; emailVerifiedAt: Date | null; disabledAt: Date | null };
@@ -200,5 +201,7 @@ export async function acceptJoinLink(accountId: string, token: unknown, options:
   }
   if (!result) return { ok: false };
   if (result.created) await recordAccountEvent(account.id, "membership_joined", { ip: options.ip, details: { via: "join_link", companyId: found.companyId } });
-  return { ok: true, membershipId: result.id, companyId: found.companyId, state: result.status === "ACTIVE" ? "active" : "pending" };
+  // Scout block-4 F8: an ACTIVE member who opens a join link gets "already a member as <role>" (no use counted).
+  const alreadyMember = !result.created && result.status === "ACTIVE" ? { role: result.role } : undefined;
+  return { ok: true, membershipId: result.id, companyId: found.companyId, state: result.status === "ACTIVE" ? "active" : "pending", ...(alreadyMember ? { alreadyMember } : {}) };
 }

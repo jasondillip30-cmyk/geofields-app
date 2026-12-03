@@ -8,9 +8,11 @@
 // 3. Every role change writes a change_role AuditLog row: an invite reactivating a REMOVED member or admitting a
 //    PENDING one with a different role, approval with a different role, and the employee edit.
 // 4. Accepting an invite or join link while signed in to another company works (was a 500).
+// 5. Scout F8: an ACTIVE member using a join link gets alreadyMemberRole (no use counted); a PENDING one does not.
 // Local disposable Postgres only.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { PrismaClient, type UserRole } from "@prisma/client";
 
 import { PUT as putEmployee } from "../src/app/api/employees/[employeeId]/route";
@@ -118,7 +120,25 @@ async function main() {
     const joined = await fx.json(joinRoute(fx.req("/api/join/accept", await fx.token(joiner.id), "POST", { token: linkToken })));
     assert.equal(joined.status, 200, "join link from a company-C session");
     assert.equal(joined.body?.state, "active");
-    console.log("existing members passed: invites to members refused up front with their row; a member accepting keeps their role; every role change audited");
+    assert.equal(joined.body?.alreadyMemberRole, undefined, "a new member is not 'already a member'");
+    // 5. Scout F8: the same link used again by that (now ACTIVE) member: "already a member as <role>", no use counted.
+    const usesBefore = (await base.joinLink.findUniqueOrThrow({ where: { tokenHash: sha(linkToken) } })).useCount;
+    const again = await fx.json(joinRoute(fx.req("/api/join/accept", await fx.token(joiner.id), "POST", { token: linkToken })));
+    assert.equal(again.status, 200);
+    assert.deepEqual(again.body, { membershipId: joined.body?.membershipId, state: "active", alreadyMemberRole: "FIELD" });
+    assert.equal((await base.joinLink.findUniqueOrThrow({ where: { tokenHash: sha(linkToken) } })).useCount, usesBefore, "no use counted");
+    // A PENDING member (approval link) is told they are waiting, not "already a member".
+    const approvalToken = fx.newToken();
+    await base.joinLink.create({ data: { companyId: C, tokenHash: sha(approvalToken), role: "FIELD", requiresApproval: true, expiresAt: new Date(Date.now() + 86_400_000), createdById: (await base.user.create({ data: { companyId: C, email: "cadmin@example.invalid", fullName: "Fx cadmin", passwordHash: "account-login-only", role: "ADMIN", accountId: (await fx.account("cadmin@example.invalid")).id } })).id } });
+    const asker = await fx.member(COMPANY_A, "asker", "FIELD");
+    const ask1 = await fx.json(joinRoute(fx.req("/api/join/accept", await fx.token(asker.id), "POST", { token: approvalToken })));
+    assert.equal(ask1.status, 200);
+    assert.equal(ask1.body?.state, "pending");
+    const ask2 = await fx.json(joinRoute(fx.req("/api/join/accept", await fx.token(asker.id), "POST", { token: approvalToken })));
+    assert.deepEqual(ask2.body, { membershipId: ask1.body?.membershipId, state: "pending" }, "PENDING: no alreadyMemberRole");
+    // The join page shows the existing message for it (shared with invites).
+    assert.match(readFileSync("src/app/invite/join-shared.tsx", "utf8"), /payload\.alreadyMemberRole/);
+    console.log("existing members passed: invites to members refused up front with their row; a member accepting keeps their role; every role change audited; a member using a join link is told their role");
   } finally {
     setAccountMailerForTests(null);
     await base.$disconnect();
