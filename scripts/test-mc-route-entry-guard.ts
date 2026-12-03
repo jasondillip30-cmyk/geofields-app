@@ -13,11 +13,13 @@ const one = (files: Record<string, string>, pattern: RegExp, allow: Record<strin
   assert.match(v[0], pattern);
 };
 
-// Repo: clean, and the allowlist is exactly the three public routes.
+// Repo: clean, and the allowlist is exactly the public routes.
+const PUBLIC_ROUTES = [
+  "src/app/api/auth/2fa/route.ts", "src/app/api/auth/login/route.ts", "src/app/api/auth/logout/route.ts",
+  "src/app/api/auth/signup/route.ts", "src/app/api/health/db-host/route.ts"
+];
 assert.deepEqual(checkRepoRouteEntries(), [], "every route and DB page is wrapped and guarded");
-assert.deepEqual(Object.keys(readRouteGuardAllowlist()).sort(), [
-  "src/app/api/auth/2fa/route.ts", "src/app/api/auth/login/route.ts", "src/app/api/auth/logout/route.ts", "src/app/api/health/db-host/route.ts"
-]);
+assert.deepEqual(Object.keys(readRouteGuardAllowlist()).sort(), PUBLIC_ROUTES);
 
 // Good shapes.
 assert.deepEqual(check({ "src/app/api/a/route.ts": GUARDED }), []);
@@ -51,4 +53,4 @@ one({ "src/app/x/[id]/page.tsx": PAGE.replace('requirePagePermission("clients:vi
 one({ "src/app/x/widget.tsx": 'import { prisma } from "@/lib/prisma";\nexport function W() {}' }, /outside a route or a wrapped page/);
 assert.deepEqual(check({ "src/app/x/plain/page.tsx": "export default function P() { return null; }" }), [], "pages without DB access are not touched");
 
-console.log("route entry guard passed: repo clean (3 public routes allowlisted); unwrapped, unguarded, stale-allowlist and page violations are caught");
+console.log(`route entry guard passed: repo clean (${PUBLIC_ROUTES.length} public routes allowlisted); unwrapped, unguarded, stale-allowlist and page violations are caught`);

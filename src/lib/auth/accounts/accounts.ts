@@ -52,26 +52,37 @@ export async function getAccountSummary(accountId: string) {
 export type RegisterOutcome = "created" | "resent_unverified" | "notified_existing";
 
 /**
- * Signup core (spec 3.1). The caller answers the same "Check your email" for every outcome. New email: create an
- * unverified account and send the code + link. Unverified existing: re-send a fresh code (password unchanged;
- * the verification step forces a new password when the signup ticket does not match). Verified existing:
- * nothing changes; the owner gets a "someone tried to sign up" note.
+ * Signup core (spec 3.1). The caller answers the same "Check your email" for every outcome, and every outcome pays
+ * the same bcrypt work (the hash is computed first, used or not). New email: create an unverified account and send
+ * the code + link, bound to this browser's signup ticket. Unverified existing: re-send a fresh code WITHOUT a ticket
+ * (password unchanged; whoever verifies then has to set a new password, so a person who signed up an address they do
+ * not own first cannot keep a password on it). Verified existing: nothing changes; the owner gets a "someone tried
+ * to sign up" note.
  */
 export async function registerAccount(input: { email: string; firstName: string; surname: string; password: string; ticket: string; ip?: string | null }): Promise<RegisterOutcome> {
+  const passwordHash = await hashAccountPassword(input.password);
   const existing = await unscopedPrisma.account.findUnique({ where: { email: input.email }, select: { id: true, emailVerifiedAt: true } });
   if (existing?.emailVerifiedAt) {
     await getAccountMailer().send({ kind: "signup_existing", to: input.email });
     return "notified_existing";
   }
   if (existing) {
-    await issueEmailVerification(existing.id, { ticket: input.ticket });
+    await issueEmailVerification(existing.id, { ticket: null });
     return "resent_unverified";
   }
-  const passwordHash = await hashAccountPassword(input.password);
   const account = await unscopedPrisma.account.create({
     data: { email: input.email, firstName: input.firstName, surname: input.surname, passwordHash },
     select: { id: true }
+  }).catch(async (error: unknown) => {
+    // A parallel signup for the same address won the insert: treat it as the existing-unverified case.
+    if ((error as { code?: string })?.code !== "P2002") throw error;
+    return null;
   });
+  if (!account) {
+    const raced = await unscopedPrisma.account.findUnique({ where: { email: input.email }, select: { id: true } });
+    if (raced) await issueEmailVerification(raced.id, { ticket: null });
+    return "resent_unverified";
+  }
   await recordAccountEvent(account.id, "signup", { ip: input.ip });
   await issueEmailVerification(account.id, { ticket: input.ticket });
   return "created";

@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { getDefaultRouteForRole } from "@/lib/auth/landing";
@@ -215,7 +216,9 @@ function LoginShell({
             {loading ? "Signing in..." : "Sign In"}
           </button>
         </form>
-
+        <p className="mt-4 text-sm text-ink-600">
+          New here? <Link href="/signup" className="text-brand-700 underline">Create an account</Link>
+        </p>
       </section>
     </main>
   );
