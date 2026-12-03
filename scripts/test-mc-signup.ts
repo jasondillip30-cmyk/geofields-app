@@ -98,9 +98,15 @@ async function main() {
     assert.equal(await base.accountToken.count({ where: { accountId: owner.id } }), 0);
     assert.equal((await base.account.findUniqueOrThrow({ where: { id: owner.id } })).passwordHash, owner.passwordHash);
 
-    // 5. Parallel signups for one address: one account, every answer 202.
+    // 5. Parallel signups for one address: one account. Five answers are the usual 202; the 6th is the uniform
+    //    join-signup 429 (email cap), which still does not say whether the address exists.
     const burst = await Promise.all(Array.from({ length: 6 }, () => call(person("burst@example.invalid"))));
-    assert.deepEqual(burst.map((r) => r.status), Array(6).fill(202));
+    assert.deepEqual(burst.map((r) => r.status).sort((a, b) => a - b), [202, 202, 202, 202, 202, 429]);
+    const blocked = burst.filter((r) => r.status === 429);
+    assert.equal(blocked.length, 1);
+    assert.equal(blocked[0].body.code, "THROTTLED");
+    assert.match(String(blocked[0].body.message), /Too many sign-ups from this network/);
+    assert.ok(!String(blocked[0].body.message).toLowerCase().includes("email exists"), "the 429 does not reveal whether the address exists");
     assert.equal(await base.account.count({ where: { email: "burst@example.invalid" } }), 1);
 
     // 6. Timing: new, unverified and verified addresses cost about the same (bcrypt hash on every path).
@@ -119,7 +125,7 @@ async function main() {
     const verifyMail = mail.find((m): m is Extract<AccountMail, { kind: "verify_email" }> => m.kind === "verify_email")!;
     assert.ok(!JSON.stringify(await base.accountToken.findMany()).includes(verifyMail.code + '"'), "code stored only as an HMAC");
 
-    console.log(`signup passed: 400 on bad input (nothing created); same 202 "Check your email" for new, unverified and verified addresses (similar timing: ${tNew.toFixed(0)}/${tUnverified.toFixed(0)}/${tVerified.toFixed(0)} ms); httpOnly ticket cookie, hash only stored; re-signup re-sends without a ticket and keeps the password; verified owner gets a note; parallel signups -> one account`);
+    console.log(`signup passed: 400 on bad input (nothing created); same 202 for new, unverified and verified addresses (similar timing: ${tNew.toFixed(0)}/${tUnverified.toFixed(0)}/${tVerified.toFixed(0)} ms); httpOnly ticket cookie, hash only stored; re-signup re-sends without a ticket and keeps the password; verified owner gets a note; parallel signups -> one account`);
   } finally {
     setAccountMailerForTests(null);
     await base.$disconnect();
