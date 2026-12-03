@@ -6,7 +6,7 @@ import type { InventoryCategory } from "@prisma/client";
 import { requireAnyApiPermission } from "@/lib/auth/api-guard";
 import { receiptTraceLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
-import { ReceiptUploadRejected, readCheckedReceiptUpload, savePrivateReceipt, usesPrivateBlobReceipts } from "@/lib/private-receipt-storage";
+import { deletePrivateReceipt, ReceiptUploadRejected, readCheckedReceiptUpload, savePrivateReceipt, usesPrivateBlobReceipts } from "@/lib/private-receipt-storage";
 import { readReceiptFormData } from "@/lib/receipt-upload-request";
 import {
   isReceiptExtractorDecodeOnlyPayload,
@@ -324,6 +324,13 @@ function finalizeDecodeOnlyResponse({
       stages: qrOnly.stages
     }
   });
+}
+
+// Sentinel S7: the queue filled up after the upload was stored (the early check passed): nothing will refer to the stored file, so it is
+// deleted (best effort, never turns the 429 into a 500) before the 429 is answered.
+async function queueFullResponse(saved: { receiptUrl: string } | null) {
+  if (saved) await deletePrivateReceipt(saved.receiptUrl);
+  return apiError(429, RECEIPT_QUEUE_FULL_MESSAGE);
 }
 
 async function handlePOST(request: NextRequest) {
@@ -733,7 +740,7 @@ async function handlePOST(request: NextRequest) {
         logExtractError(routeLabel, "extract_qr_only", error);
         return null;
       });
-      if (queueFull) return apiError(429, RECEIPT_QUEUE_FULL_MESSAGE);
+      if (queueFull) return queueFullResponse(savedFile);
 
       if (!isQrExtractionResult(qrOnly)) {
         return NextResponse.json(
@@ -787,7 +794,7 @@ async function handlePOST(request: NextRequest) {
       logExtractError(routeLabel, "extract_receipt_data", error);
       return null;
     });
-    if (queueFull) return apiError(429, RECEIPT_QUEUE_FULL_MESSAGE);
+    if (queueFull) return queueFullResponse(savedFile);
     if (!isExtractionResult(extraction)) {
       return NextResponse.json(
         buildSafeFailureResponse({

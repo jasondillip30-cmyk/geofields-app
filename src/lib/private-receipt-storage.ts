@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { get, put } from "@vercel/blob";
+import { del, get, put } from "@vercel/blob";
 
 import { RECEIPT_MAX_BYTES, RECEIPT_TOO_LARGE_MESSAGE } from "@/lib/receipt-upload-constants";
 
@@ -104,6 +104,25 @@ export async function savePrivateReceiptUpload(owner: string, file: File) {
   if (file.size <= 0) return null;
   const { buffer, mimeType } = await readCheckedReceiptUpload(file);
   return savePrivateReceipt({ owner, fileName: file.name, mimeType, buffer });
+}
+
+/**
+ * Sentinel S7: removes a receipt that savePrivateReceipt stored but that will not be used (the scan queue filled up after the upload
+ * was stored, so the request is answered 429 and nothing refers to the file). Takes the `receiptUrl` savePrivateReceipt returned;
+ * a URL that is not one of ours is ignored. Best effort: it never throws (a failed delete must not turn the 429 into a 500), and
+ * returns whether the file is gone.
+ */
+export async function deletePrivateReceipt(receiptUrl: string): Promise<boolean> {
+  if (!receiptUrl.startsWith(privateReceiptUrlPrefix)) return false;
+  const [owner, file, ...rest] = receiptUrl.slice(privateReceiptUrlPrefix.length).split("/");
+  if (rest.length > 0 || !owner || !file || !isReceiptFileKey(owner, file)) return false;
+  try {
+    if (usesPrivateBlobReceipts()) await del(`receipts/${owner}/${file}`, { token: blobToken() });
+    else await unlink(path.join(localReceiptRoot(), owner, file));
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
 }
 
 export async function readPrivateReceipt(owner: string, file: string) {
