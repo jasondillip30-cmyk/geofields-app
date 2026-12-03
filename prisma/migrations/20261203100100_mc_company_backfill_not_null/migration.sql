@@ -4,6 +4,11 @@
 -- The column DEFAULT 'cmp_geofields' is TRANSITIONAL: it keeps today's single-company code (which does not stamp
 -- companyId yet) working until the scoped client is wired in phase 2. Phase 2 must drop it before any company #2.
 
+-- Fail fast instead of queueing behind a long-running query (Sentinel F6). Transaction-local:
+-- Prisma sends this file as one multi-statement query, so it runs as one implicit transaction.
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '120s';
+
 INSERT INTO "Company" ("id", "name", "code", "status", "blobPrefix", "settingsJson", "createdAt", "updatedAt")
 VALUES ('cmp_geofields', 'GeoFields', 'geofields', 'ACTIVE', 'c/cmp_geofields/', '{}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 ON CONFLICT ("id") DO NOTHING;

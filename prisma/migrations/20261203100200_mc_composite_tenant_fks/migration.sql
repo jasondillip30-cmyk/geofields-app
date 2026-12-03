@@ -11,8 +11,16 @@
 --
 -- The existing single-column FKs stay and keep their ON DELETE behaviour (Cascade / SetNull / Restrict).
 -- The composite FKs are NO ACTION, checked at the end of the statement, so cascades and SET NULL still work
--- (MATCH SIMPLE skips the check when the parent id is NULL). Added NOT VALID, then VALIDATEd (short locks).
+-- (MATCH SIMPLE skips the check when the parent id is NULL).
+-- Added NOT VALID here (no table scan, so the SHARE ROW EXCLUSIVE locks are held only briefly). The scan runs in
+-- the NEXT migration (..._mc_validate_composite_tenant_fks), in its own transaction, where validation takes
+-- only SHARE UPDATE EXCLUSIVE and does not block reads or writes. New rows are checked from now on.
 -- Idempotent: constraints that already exist are skipped. Child (companyId, id) targets come from migration A.
+
+-- Fail fast instead of queueing behind a long-running query (Sentinel F6). Transaction-local:
+-- Prisma sends this file as one multi-statement query, so it runs as one implicit transaction.
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '120s';
 
 DO $$
 DECLARE r RECORD; cname TEXT;
@@ -126,7 +134,6 @@ BEGIN
       EXECUTE format(
         'ALTER TABLE %I ADD CONSTRAINT %I FOREIGN KEY ("companyId", %I) REFERENCES %I ("companyId", "id") MATCH SIMPLE ON DELETE NO ACTION ON UPDATE NO ACTION NOT VALID',
         r.child, cname, r.col, r.parent);
-      EXECUTE format('ALTER TABLE %I VALIDATE CONSTRAINT %I', r.child, cname);
     END IF;
   END LOOP;
 END $$;

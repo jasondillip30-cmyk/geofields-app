@@ -4,6 +4,11 @@
 -- "@@unique([companyId, id])" is created now: it is the leading-companyId index and the target for the
 -- composite foreign keys added in a later migration. Nothing here rewrites or deletes existing rows.
 
+-- Fail fast instead of queueing behind a long-running query (Sentinel F6). Transaction-local:
+-- Prisma sends this file as one multi-statement query, so it runs as one implicit transaction.
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '120s';
+
 -- CreateEnum
 CREATE TYPE "CompanyStatus" AS ENUM ('PENDING_PAYMENT', 'ACTIVE', 'LOCKED_UNPAID', 'SUSPENDED', 'OFFBOARDING', 'DELETED');
 

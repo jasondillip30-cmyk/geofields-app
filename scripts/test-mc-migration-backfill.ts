@@ -2,10 +2,12 @@
 // Proves every existing row is backfilled to company #1, nothing is lost, the backfill is idempotent,
 // and the schema has no drift. Local disposable Postgres only (see scripts/lib/mc-test-db.ts).
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import {
-  MC_MIGRATION_PREFIX, assertMcTestDatabaseUrl, createScratchDb, executeSqlFile, listAppTables, migrateDeploy, schemaDrift, seedSyntheticRows
+  MC_MIGRATION_PREFIX, assertMcTestDatabaseUrl, createScratchDb, executeSqlFile, listAppTables, migrateDeploy, migrateResolveRolledBack,
+  schemaDrift, seedSyntheticRows
 } from "./lib/mc-test-db";
 
 const C1 = "cmp_geofields";
@@ -13,6 +15,8 @@ const MIG_DIR = path.join(process.cwd(), "prisma/migrations");
 const A = "20261203100000_mc_company_expand";
 const B1 = "20261203100100_mc_company_backfill_not_null";
 const B2 = "20261203100200_mc_composite_tenant_fks";
+const B3 = "20261203100300_mc_validate_composite_tenant_fks";
+const ROLLBACK_DIR = path.join(process.cwd(), "prisma/rollback");
 
 async function counts(db: PrismaClient, tables: string[]) {
   const out: Record<string, number> = {};
@@ -66,8 +70,13 @@ async function main() {
     executeSqlFile(scratch.url, path.join(MIG_DIR, B1, "migration.sql"));
     executeSqlFile(scratch.url, path.join(MIG_DIR, B1, "migration.sql"));
     executeSqlFile(scratch.url, path.join(MIG_DIR, B2, "migration.sql"));
+    executeSqlFile(scratch.url, path.join(MIG_DIR, B3, "migration.sql"));
     assert.equal(await xmins(), x0, "re-running the backfill rewrote no rows");
     assert.deepEqual(await counts(db, [...preTables, "Company"]), { ...after, Company: 1 });
+
+    const unvalidated = await db.$queryRawUnsafe<unknown[]>(`SELECT conname FROM pg_constraint WHERE conname LIKE 'cfk\\_%' AND NOT convalidated`);
+    assert.deepEqual(unvalidated, [], "B3 validated every composite FK");
+    assert.equal(Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM pg_constraint WHERE conname LIKE 'cfk\\_%'`))[0].n), 102);
 
     // 6. Constraints: NOT NULL, FK to Company, code format CHECK, blob prefix CHECK, transitional default.
     await assert.rejects(db.$executeRawUnsafe(`UPDATE "Rig" SET "companyId" = NULL`), /23502/);
@@ -89,11 +98,62 @@ async function main() {
     const unexpected = drift.script.split("\n").filter((l) => l.trim() && !l.startsWith("--") && !/DROP CONSTRAINT "cfk_/.test(l));
     assert.deepEqual(unexpected, [], "schema.prisma matches the migrations:\n" + drift.script);
 
-    console.log(`migration/backfill passed: ${tenantTables.length} tenant tables x 3 synthetic rows backfilled to ${C1}; idempotent re-run touched 0 rows; no drift`);
+    // 8. Rollback SQL (prisma/rollback/*.down.sql, newest first) returns the DB to the pre-multi-company shape
+    //    with the data intact, and the migrations can then be applied again.
+    const mcMigrations = fs.readdirSync(MIG_DIR).filter((n) => n >= MC_MIGRATION_PREFIX && /^\d{14}_/.test(n)).sort();
+    const downs = fs.readdirSync(ROLLBACK_DIR).filter((f) => f.endsWith(".down.sql")).sort().reverse();
+    assert.deepEqual(downs.map((f) => f.replace(/\.down\.sql$/, "")).sort(), mcMigrations, "every multi-company migration has a down file");
+    const withData = await counts(db, preTables);
+    for (const down of downs) executeSqlFile(scratch.url, path.join(ROLLBACK_DIR, down));
+    for (const down of downs) executeSqlFile(scratch.url, path.join(ROLLBACK_DIR, down)); // safe to re-run
+    assert.deepEqual(await listAppTables(db), preTables, "Company table gone");
+    assert.equal((await db.$queryRawUnsafe<unknown[]>(`SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'companyId'`)).length, 0);
+    assert.equal((await db.$queryRawUnsafe<unknown[]>(`SELECT 1 FROM pg_constraint WHERE conname LIKE 'cfk\\_%'`)).length, 0);
+    assert.equal((await db.$queryRawUnsafe<unknown[]>(`SELECT 1 FROM pg_type WHERE typname IN ('CompanyStatus', 'CompanyLockReason')`)).length, 0);
+    assert.equal((await db.$queryRawUnsafe<unknown[]>(`SELECT 1 FROM "_prisma_migrations" WHERE migration_name >= '${MC_MIGRATION_PREFIX}'`)).length, 0);
+    assert.deepEqual(await counts(db, preTables), withData, "rollback keeps every row");
+    migrateDeploy(scratch.url);
+    assert.deepEqual(await counts(db, preTables), withData, "re-applied after rollback");
+    assert.equal(Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM "User" WHERE "companyId" = '${C1}'`))[0].n), withData.User);
+
+    console.log(`migration/backfill passed: ${tenantTables.length} tenant tables x 3 synthetic rows backfilled to ${C1}; idempotent re-run touched 0 rows; no drift; rollback SQL restores the old shape and the migrations re-apply`);
   } finally {
     await db.$disconnect();
     await scratch.drop();
   }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+/** Sentinel F6: a migration blocked by a held lock fails fast (lock_timeout) and can be resolved and re-run. */
+async function lockTimeoutCheck() {
+  const scratch = await createScratchDb("lock");
+  const holder = new PrismaClient({ datasourceUrl: scratch.url });
+  try {
+    migrateDeploy(scratch.url, (name) => name < MC_MIGRATION_PREFIX);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => { locked = resolve; });
+    const tx = holder.$transaction(async (t) => {
+      await t.$executeRawUnsafe(`LOCK TABLE "User" IN ACCESS EXCLUSIVE MODE`);
+      locked();
+      await held;
+    }, { timeout: 120_000, maxWait: 10_000 });
+    await isLocked;
+    const started = Date.now();
+    assert.throws(() => migrateDeploy(scratch.url), /lock timeout|55P03/i, "migration A fails on the lock timeout");
+    const waited = Date.now() - started;
+    assert.ok(waited < 30_000, `failed fast (${waited} ms)`);
+    release();
+    await tx;
+    migrateResolveRolledBack(scratch.url, A);
+    migrateDeploy(scratch.url);
+    const rows = await holder.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM "_prisma_migrations" WHERE migration_name >= '${MC_MIGRATION_PREFIX}' AND finished_at IS NOT NULL`);
+    assert.ok(Number(rows[0].n) >= 4, "all multi-company migrations applied after resolve");
+    console.log(`lock timeout passed: blocked migration failed after ${waited} ms, resolved and re-applied cleanly`);
+  } finally {
+    await holder.$disconnect();
+    await scratch.drop();
+  }
+}
+
+main().then(() => (process.exitCode ? undefined : lockTimeoutCheck())).catch((error) => { console.error(error); process.exitCode = 1; });

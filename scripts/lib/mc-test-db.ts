@@ -72,6 +72,18 @@ export function migrateDeploy(url: string, filter: (name: string) => boolean = (
   }
 }
 
+/** Mark a failed migration as rolled back (runbook step after a lock timeout). */
+export function migrateResolveRolledBack(url: string, name: string) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mc-resolve-"));
+  try {
+    fs.cpSync(path.join(process.cwd(), "prisma/migrations"), path.join(dir, "migrations"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "schema.prisma"), 'datasource db {\n  provider = "postgresql"\n  url      = env("DATABASE_URL")\n}\n');
+    return prismaCli(["migrate", "resolve", "--rolled-back", name, "--schema", path.join(dir, "schema.prisma")], url);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** Run a multi-statement SQL file (e.g. a migration a second time). */
 export function executeSqlFile(url: string, file: string) {
   return prismaCli(["db", "execute", "--file", file, "--url", url], url);
