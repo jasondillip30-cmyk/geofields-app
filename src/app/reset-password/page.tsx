@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { BUTTON, Card, INPUT } from "@/app/verify-email/verify-shared";
+import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { forgetStoredToken, takeTokenFromLocation } from "@/lib/auth/token-links";
 
 export default function ResetPasswordPage() {
@@ -39,7 +40,7 @@ function ResetPasswordContent() {
       const payload = (await response.json().catch(() => ({}))) as { message?: string; next?: string };
       if (!response.ok) return setError(payload.message || "This reset link is not valid or has expired.");
       forgetStoredToken("reset");
-      router.push(payload.next || "/login");
+      router.push(safeNextPath(payload.next) ?? "/login");
     } finally {
       setLoading(false);
     }

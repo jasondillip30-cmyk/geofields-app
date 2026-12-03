@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { AuthBrandHeader } from "@/components/brand/brand";
+import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { PRODUCT_NAME } from "@/lib/brand";
 
 const INPUT = "mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 outline-none ring-brand-300 focus:ring";
@@ -31,7 +32,7 @@ export default function SignupPage() {
       });
       const payload = await response.json().catch(() => ({}));
       if (response.status !== 202) return setError(payload.message || "Could not create the account. Please retry.");
-      router.push(typeof payload.next === "string" ? payload.next : "/verify-email");
+      router.push(safeNextPath(payload.next) ?? "/verify-email");
     } catch {
       setError("Could not reach the server. Please retry.");
     } finally {

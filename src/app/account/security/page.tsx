@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { PRODUCT_NAME } from "@/lib/brand";
 
 type Status = { enrolled: boolean; required: boolean; recoveryCodesRemaining: number; enrollmentRequired: boolean };
@@ -56,7 +57,7 @@ export default function AccountSecurityPage() {
     if (r.payload.code === "EMAIL_VERIFICATION_REQUIRED") {
       // Proof of the mailbox comes first (Sentinel must-fix 3): send a code, then the verification page.
       await post("/api/auth/verify-email/resend");
-      router.push(typeof r.payload.next === "string" ? r.payload.next : "/verify-email");
+      router.push(safeNextPath(r.payload.next) ?? "/verify-email");
       return;
     }
     if (!r.ok) { setError(r.payload.message || "Could not start setup."); await load(); return; }

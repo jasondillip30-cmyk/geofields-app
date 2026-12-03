@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { AuthBrandHeader } from "@/components/brand/brand";
+import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { postLoginTarget } from "@/lib/auth/post-login";
 import { pendingTokenPage } from "@/lib/auth/token-links";
 import type { UserRole } from "@/lib/types";
@@ -55,7 +56,8 @@ export function SetPasswordForm({ onDone }: { onDone: (next: string) => void }) 
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) return setError(payload.message || "Could not set the password.");
-      onDone(typeof payload.next === "string" ? payload.next : "/login");
+      // Sentinel should-fix: the server-chosen next goes through safeNextPath ("/login" itself is never a ?next=).
+      onDone(safeNextPath(payload.next) ?? "/login");
     } finally {
       setLoading(false);
     }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { useRole } from "@/components/layout/role-provider";
+import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { getDefaultRouteForRole } from "@/lib/auth/landing";
 import { AuthBrandHeader } from "@/components/brand/brand";
 import { PRODUCT_NAME } from "@/lib/brand";
@@ -44,7 +45,7 @@ export default function ChooseCompanyPage() {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) return setError(payload.message || "That company is not available.");
       await refreshSession();
-      router.push(typeof payload.next === "string" ? payload.next : getDefaultRouteForRole(payload.user.role as UserRole));
+      router.push(safeNextPath(payload.next) ?? getDefaultRouteForRole(payload.user.role as UserRole));
       router.refresh();
     } finally {
       setBusy(null);

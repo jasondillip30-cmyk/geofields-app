@@ -40,4 +40,15 @@ const postLogin = readFileSync("src/lib/auth/post-login.ts", "utf8");
 assert.match(login, /postLoginTarget\(\{ requested: nextPath, serverNext: payload\?\.next/);
 assert.match(postLogin, /safeNextPath\(input\.serverNext\)|safeNextPath\(serverNext\)/);
 assert.match(postLogin, /\/\^\\\/\(invite\|join\)\$\//);
+// Sentinel should-fix (defence in depth): every other page that follows a server-chosen `next` uses the helper too.
+for (const file of ["src/app/verify-email/page.tsx", "src/app/verify-email/link/page.tsx", "src/app/verify-email/verify-shared.tsx", "src/app/signup/page.tsx", "src/app/reset-password/page.tsx", "src/app/choose-company/page.tsx", "src/app/account/security/page.tsx"]) {
+  const src = readFileSync(file, "utf8");
+  assert.doesNotMatch(src, /router\.(push|replace)\((next|payload\.next|r\.payload\.next)\)/, `${file}: raw next pushed`);
+  assert.doesNotMatch(src, /router\.(push|replace)\(typeof (r\.)?payload\.next/, `${file}: raw next pushed`);
+  assert.doesNotMatch(src, /onDone\(typeof payload\.next/, `${file}: raw next handed on`);
+  assert.doesNotMatch(src, /onDone=\{\(next\) => router\.push\(next\)\}/, `${file}: SetPasswordForm next pushed raw`);
+  assert.match(src, /safeNextPath\(|postLoginTarget\(/, `${file} uses the helper`);
+}
+assert.match(readFileSync("src/app/verify-email/page.tsx", "utf8"), /router\.push\(safeNextPath\(next\) \?\? "\/"\)/);
+assert.match(readFileSync("src/app/verify-email/verify-shared.tsx", "utf8"), /onDone\(safeNextPath\(payload\.next\) \?\? "\/login"\)/);
 console.log(`safe next path passed: ${refused.length} attack values refused, ${allowed.length} same-origin paths kept`);

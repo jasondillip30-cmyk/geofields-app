@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
+import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { useRole } from "@/components/layout/role-provider";
 
 import { BUTTON, Card, landingFor, SetPasswordForm, type VerifyPayload } from "../verify-shared";
@@ -43,7 +44,7 @@ function VerifyEmailLinkContent() {
     }
   }
 
-  if (setPassword) return <Card title="Choose a new password"><SetPasswordForm onDone={(next) => router.push(next)} /></Card>;
+  if (setPassword) return <Card title="Choose a new password"><SetPasswordForm onDone={(next) => router.push(safeNextPath(next) ?? "/login")} /></Card>;
   return (
     <Card title="Verify your email">
       <p className="mt-1 text-sm text-ink-600">Confirm that this is your email address.</p>

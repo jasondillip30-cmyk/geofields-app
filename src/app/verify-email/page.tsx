@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { useRole } from "@/components/layout/role-provider";
+import { safeNextPath } from "@/lib/auth/safe-next-path";
 import { PRODUCT_NAME } from "@/lib/brand";
 
 import { BUTTON, Card, INPUT, landingFor, SetPasswordForm, type VerifyPayload } from "./verify-shared";
@@ -43,7 +44,8 @@ function VerifyEmailContent() {
 
   async function go(next: string) {
     await refreshSession();
-    router.push(next);
+    // Sentinel should-fix: server-chosen paths go through safeNextPath too (defence in depth).
+    router.push(safeNextPath(next) ?? "/");
     router.refresh();
   }
 
@@ -75,7 +77,7 @@ function VerifyEmailContent() {
     setNotice(payload.message || "If this address still needs verifying, we sent a new code.");
   }
 
-  if (setPassword) return <Card title="Choose a new password"><SetPasswordForm onDone={(next) => router.push(next)} /></Card>;
+  if (setPassword) return <Card title="Choose a new password"><SetPasswordForm onDone={(next) => router.push(safeNextPath(next) ?? "/login")} /></Card>;
 
   return (
     <Card title="Verify your email">
