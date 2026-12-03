@@ -33,6 +33,29 @@ type RelationInfo = { model: string; isList: boolean };
 
 const COMPANY_MODEL = "Company";
 const READ_ONLY_GLOBAL_MODELS = new Set(["Role", COMPANY_MODEL]);
+// Account tables (spec 1, 10 item 4): never reachable from the scoped client, except a membership's (or an
+// invite's) `account` read as `select: { id, email }`, or filtered on those two columns. Only
+// src/lib/auth/accounts/* touches them (unscoped client, arch:guard 'accounts').
+const ACCOUNT_MODELS = new Set(["Account", "AccountIdentity", "AccountRecoveryCode", "AccountToken", "LoginSession", "AccountEvent"]);
+const ACCOUNT_VISIBLE_FIELDS = new Set(["id", "email"]);
+
+function checkAccountRelation(rel: { model: string }, key: string, value: unknown, path: string, kind: "select" | "where" | "orderBy") {
+  if (!ACCOUNT_MODELS.has(rel.model)) return false;
+  const deny2 = (): never => deny(`${path}.${key}: ${rel.model} is account data; only account { select: { id, email } } is readable here`);
+  if (rel.model !== "Account") deny2();
+  if (kind === "select") {
+    if (!isObject(value) || Object.keys(value).some((k) => k !== "select") || !isObject((value as Dict).select)) deny2();
+    for (const [field, on] of Object.entries((value as Dict).select as Dict)) if (on !== false && on !== undefined && !ACCOUNT_VISIBLE_FIELDS.has(field)) deny2();
+    return true;
+  }
+  if (value === null || value === undefined) return true;
+  if (!isObject(value)) deny2();
+  const inner = kind === "where" && Object.keys(value).some((k) => RELATION_FILTER_OPS.has(k))
+    ? Object.entries(value).flatMap(([op, v]) => (RELATION_FILTER_OPS.has(op) && isObject(v) ? Object.keys(v) : [op]))
+    : Object.keys(value);
+  if (inner.some((field) => !ACCOUNT_VISIBLE_FIELDS.has(field))) deny2();
+  return true;
+}
 
 const READ_OPERATIONS = new Set(["findMany", "findFirst", "findFirstOrThrow", "count", "aggregate", "groupBy"]);
 const UNIQUE_READ_OPERATIONS = new Set(["findUnique", "findUniqueOrThrow"]);
@@ -117,6 +140,10 @@ function liftCompanyUnique(model: string, where: unknown, companyId: string): un
 function checkCompanyValue(model: string, data: Dict, companyId: string) {
   if (data.companyId !== undefined && data.companyId !== companyId) deny(`${model}: data.companyId must be the current company`);
   if (data.company !== undefined) deny(`${model}: writing the company relation is not allowed; it is set from the context`);
+  // Linking a membership or an invite to an account is account work (src/lib/auth/accounts/*), never a tenant write.
+  for (const key of ["accountId", "acceptedAccountId"]) {
+    if (data[key] !== undefined) deny(`${model}: ${key} is set by the accounts code, not through the scoped client`);
+  }
 }
 
 /** Stamp companyId on one row of create data (top level or nested) and walk its nested writes. */
@@ -256,6 +283,7 @@ function checkWhereShape(model: string, where: unknown, path: string): void {
     const rel = relationOf(model, key);
     if (!rel) continue;
     if (READ_ONLY_GLOBAL_MODELS.has(model)) denyGlobalTraversal(model, key, path);
+    if (checkAccountRelation(rel, key, value, path, "where")) continue;
     if (!isObject(value)) continue; // null / undefined checks on a to-one relation
     const ops = Object.keys(value).filter((k) => RELATION_FILTER_OPS.has(k));
     if (ops.length) for (const op of ops) checkWhereShape(rel.model, value[op], `${path}.${key}.${op}`);
@@ -270,6 +298,7 @@ function checkOrderByShape(model: string, orderBy: unknown, path: string): void 
     const rel = relationOf(model, key);
     if (!rel) continue;
     if (READ_ONLY_GLOBAL_MODELS.has(model)) denyGlobalTraversal(model, key, path);
+    if (checkAccountRelation(rel, key, value, path, "orderBy")) continue;
     if (isObject(value)) checkOrderByShape(rel.model, value, `${path}.${key}`);
   }
 }
@@ -283,6 +312,7 @@ function checkSelectionShape(model: string, selection: unknown, path: string): v
       const counted = isObject(value) && isObject(value.select) ? value.select : {};
       for (const [field, spec] of Object.entries(counted)) {
         const rel = relationOf(model, field);
+        if (rel && ACCOUNT_MODELS.has(rel.model)) deny(`${path}._count.${field}: ${rel.model} is account data`);
         if (rel && isObject(spec)) checkWhereShape(rel.model, spec.where, `${path}._count.${field}`);
       }
       continue;
@@ -290,6 +320,7 @@ function checkSelectionShape(model: string, selection: unknown, path: string): v
     const rel = relationOf(model, key);
     if (!rel) continue;
     if (READ_ONLY_GLOBAL_MODELS.has(model)) denyGlobalTraversal(model, key, path);
+    if (checkAccountRelation(rel, key, value, path, "select")) continue;
     if (isObject(value)) checkReadShape(rel.model, value, `${path}.${key}`);
   }
 }

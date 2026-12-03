@@ -182,7 +182,32 @@ async function main() {
     assert.equal(currentCompanyId(), undefined, "context ends with runAsCompany");
     assert.equal((await base.client.findUnique({ where: { id: bClient } }))?.companyId, B, "B client untouched");
 
-    console.log(`scoped client passed: ${TENANT_MODELS.size} tenant models x read/count/aggregate/groupBy/findUnique/update/delete/updateMany/deleteMany isolated; writes stamped; nested writes, upsert, raw SQL, transactions and missing context fail closed`);
+    // --- Account tables (spec 10 item 4): unreachable except account { select: { id, email } } on a membership.
+    const acct = await base.account.create({ data: { email: "scoped.acct@example.invalid", firstName: "Sc", surname: "Oped", passwordHash: "secret-hash" } });
+    const member = await base.user.create({ data: { companyId: A, email: "scoped.acct@example.invalid", fullName: "Sc Oped", passwordHash: "x", role: "FIELD", accountId: acct.id } });
+    const dbx = db as unknown as Record<string, AnyDelegate>;
+    for (const model of ["account", "accountIdentity", "accountRecoveryCode", "accountToken", "loginSession", "accountEvent"]) {
+      await assert.rejects(asA(() => dbx[model].findMany({})), isScopeError, `${model} is not reachable from the scoped client`);
+    }
+    const visible = await asA(() => db.user.findUnique({ where: { id: member.id }, select: { id: true, account: { select: { id: true, email: true } } } }));
+    assert.deepEqual(visible?.account, { id: acct.id, email: acct.email }, "membership -> account { id, email } is fine");
+    assert.equal((await asA(() => db.user.findMany({ where: { account: { email: acct.email } }, select: { id: true } }))).length, 1, "filter on account email is fine");
+    for (const [label, args] of [
+      ["include account", { where: { id: member.id }, include: { account: true } }],
+      ["select passwordHash", { where: { id: member.id }, select: { account: { select: { passwordHash: true } } } }],
+      ["account -> memberships", { where: { id: member.id }, select: { account: { select: { id: true, memberships: true } } } }],
+      ["include loginSessions", { where: { id: member.id }, include: { loginSessions: true } }],
+      ["where on account.passwordHash", { where: { account: { passwordHash: "secret-hash" } } }],
+      ["where through account.memberships", { where: { account: { is: { memberships: { some: { companyId: B } } } } } }],
+      ["count loginSessions", { where: { id: member.id }, select: { _count: { select: { loginSessions: true } } } }]
+    ] as const) {
+      await assert.rejects(asA(() => (db.user.findMany as (a: unknown) => Promise<unknown>)(args)), isScopeError, label);
+    }
+    await assert.rejects(asA(() => db.user.update({ where: { id: member.id }, data: { accountId: "someone-else" } })), isScopeError, "accountId is not written through the scoped client");
+    await assert.rejects(asA(() => db.user.update({ where: { id: member.id }, data: { account: { update: { passwordHash: "x" } } } })), isScopeError, "no nested account writes");
+    await assert.rejects(asA(() => db.user.create({ data: { email: "x@example.invalid", fullName: "X Y", passwordHash: "x", role: "FIELD", accountId: acct.id } })), isScopeError);
+
+    console.log(`scoped client passed: ${TENANT_MODELS.size} tenant models x read/count/aggregate/groupBy/findUnique/update/delete/updateMany/deleteMany isolated; writes stamped; nested writes, upsert, raw SQL, transactions and missing context fail closed; account tables unreachable except account { id, email }`);
   } finally {
     await base.$disconnect();
   }
