@@ -235,3 +235,22 @@ export async function reserveInviteAttempt(keys: InviteThrottleKeys, random: () 
   if (caps.size === 0) return true;
   return reserveThrottleKeys(caps, INVITE_THROTTLE.windowMs, INVITE_THROTTLE.lockMs, random);
 }
+
+// Invite sends (Sentinel B2-04; DROPPABLE-THROTTLE): per inviting member 20 per hour and per company 100 per day,
+// so one account cannot mail-bomb addresses or burn the shared mail quota that reset and verification mail need.
+export const INVITE_SEND_THROTTLE = { actorWindowMs: 60 * 60 * 1000, maxPerActor: 20, companyWindowMs: 24 * 60 * 60 * 1000, maxPerCompany: 100 } as const;
+export const INVITE_SEND_THROTTLED_MESSAGE = "Too many invites sent. Try again later.";
+
+export function inviteSendThrottleKeys(input: { companyId: string; actorId: string }) {
+  return {
+    actor: "ia:" + sha256(`v2|invite-send|actor|${input.companyId}|${input.actorId}`),
+    company: "ic:" + sha256(`v2|invite-send|company|${input.companyId}`)
+  };
+}
+
+/** true = this invite may be sent (and is counted); false = over a cap, send nothing. */
+export async function reserveInviteSend(keys: { actor: string; company: string }, random: () => number = Math.random): Promise<boolean> {
+  const { actorWindowMs, maxPerActor, companyWindowMs, maxPerCompany } = INVITE_SEND_THROTTLE;
+  if (!(await reserveThrottleKeys(new Map([[keys.actor, maxPerActor]]), actorWindowMs, actorWindowMs, random))) return false;
+  return reserveThrottleKeys(new Map([[keys.company, maxPerCompany]]), companyWindowMs, companyWindowMs, random);
+}

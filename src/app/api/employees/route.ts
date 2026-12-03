@@ -4,7 +4,8 @@ import { normaliseAccountEmail } from "@/lib/auth/accounts/accounts";
 import { accountEmails } from "@/lib/auth/accounts/memberships";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { parseMemberRole } from "@/lib/auth/member-rules";
-import { withCompanyRequest } from "@/lib/db/company-context";
+import { requireCompanyId, withCompanyRequest } from "@/lib/db/company-context";
+import { INVITE_SEND_THROTTLED_MESSAGE, inviteSendThrottleKeys, reserveInviteSend } from "@/lib/db/login-throttle";
 import { createInvite, INVITE_SENT_MESSAGE } from "@/lib/invites";
 import { inviteActor, inviteRuleFailure } from "@/lib/invite-routes";
 import { prisma } from "@/lib/prisma";
@@ -59,6 +60,10 @@ async function handlePOST(request: NextRequest) {
   const role = body?.role === undefined ? "FIELD" : parseMemberRole(body.role);
   if (!email) return NextResponse.json({ message: "Enter a valid email address." }, { status: 400 });
   if (!role) return NextResponse.json({ message: "Choose a role." }, { status: 400 });
+  // Invite send caps (Sentinel B2-04; DROPPABLE-THROTTLE): 20 per member per hour, 100 per company per day.
+  if (!(await reserveInviteSend(inviteSendThrottleKeys({ companyId: requireCompanyId("invite send"), actorId: auth.session.userId })))) {
+    return NextResponse.json({ message: INVITE_SEND_THROTTLED_MESSAGE }, { status: 429 });
+  }
   try {
     await createInvite(inviteActor(auth.session), email, role);
     return NextResponse.json({ message: INVITE_SENT_MESSAGE }, { status: 202 });
