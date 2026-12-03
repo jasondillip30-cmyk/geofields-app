@@ -26,6 +26,7 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 
 import { TenantScopeError, requireCompanyId } from "./company-context";
+import type { ScopedPrismaClient } from "./scoped-types";
 
 type Dict = Record<string, unknown>;
 type RelationInfo = { model: string; isList: boolean };
@@ -407,15 +408,15 @@ function hideParent<T extends object>(client: T, wrapTransaction: boolean): T {
 }
 
 /**
- * The scoped client. Its static type is the plain PrismaClient shape (the extension only adds a query
- * hook, so the runtime surface is the same minus `$parent` / `$extends`, which throw); this keeps every
- * existing `PrismaClient` / `Prisma.TransactionClient` parameter working with it and with its `tx`.
+ * The scoped client. Its static type (./scoped-types.ts) is the PrismaClient shape with `companyId` /
+ * `company` removed from tenant-model write inputs, because this client stamps them; `$parent` /
+ * `$extends` throw at runtime and are not in the type.
  */
 export function createScopedPrisma(base: PrismaClient): ScopedPrismaClient {
   return hideParent(extendScoped(base), true) as unknown as ScopedPrismaClient;
 }
 
-export type ScopedPrismaClient = PrismaClient;
+export type { ScopedDb, ScopedInput, ScopedPrismaClient, ScopedTransactionClient } from "./scoped-types";
 
 /** Delegate name on the client for a model (e.g. "InventoryItem" -> "inventoryItem"); used by tests. */
 export const delegateName = lowerFirst;

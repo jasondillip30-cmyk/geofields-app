@@ -24,6 +24,9 @@ assert.match(checkTenantSchema(noIndex).failures.join("\n"), /B: needs an @@uniq
 // Nullable companyId is caught once NOT NULL is required.
 const nullable = scoped.replace("companyId String", "companyId String?").replace("Company @relation", "Company? @relation");
 assert.match(checkTenantSchema(nullable, { requireNotNull: true }).failures.join("\n"), /must be required/);
+// Phase 2: a companyId default (the old transitional one, or any other) is caught.
+const withDefault = scoped.replace("companyId String", 'companyId String @default("cmp_geofields")');
+assert.match(checkTenantSchema(withDefault).failures.join("\n"), /must not have a @default/);
 // Global models are skipped.
 for (const name of GLOBAL_MODELS) assert.deepEqual(checkTenantSchema(`model ${name} {\n  id String @id\n}\n`).failures, []);
 

@@ -12,7 +12,7 @@ import {
 } from "@/lib/inventory-server";
 import { prisma } from "@/lib/prisma";
 import { buildProjectConsumablesPool } from "@/lib/project-consumables-pool";
-import { transitionalCompanyId } from "@/lib/db/company-context";
+import { requireCompanyId } from "@/lib/db/company-context";
 
 const itemInclude = {
   supplier: { select: { id: true, name: true } },
@@ -251,7 +251,7 @@ export async function POST(request: NextRequest) {
   }
 
   const existingSku = await prisma.inventoryItem.findUnique({
-    where: { companyId_sku: { companyId: transitionalCompanyId("sku check"), sku } },
+    where: { companyId_sku: { companyId: requireCompanyId("sku check"), sku } },
     select: { id: true }
   });
   if (existingSku) {

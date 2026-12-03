@@ -143,6 +143,7 @@ async function main() {
 
     const expense = await prisma.expense.create({
       data: {
+        companyId: "cmp_geofields",
         date: new Date(),
         amount: 987,
         category: "MISC",
@@ -234,6 +235,7 @@ async function main() {
 
     const createdRequisition = await prisma.summaryReport.create({
       data: {
+        companyId: "cmp_geofields",
         reportType: PURCHASE_REQUISITION_REPORT_TYPE,
         reportDate: new Date(),
         payloadJson: JSON.stringify(payload),

@@ -3,8 +3,9 @@
 import type { Prisma } from "@prisma/client";
 
 import { derivePostReceiptUsageStatus } from "@/lib/inventory-shortage-workflow";
+import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
 
-type Db = Prisma.TransactionClient;
+type Db = ScopedTransactionClient;
 
 export async function promoteWaitingUsageRequests(db: Db, itemIds: string[]) {
   const ids = Array.from(new Set(itemIds.filter(Boolean)));

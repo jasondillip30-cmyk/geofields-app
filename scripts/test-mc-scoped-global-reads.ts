@@ -81,7 +81,7 @@ async function main() {
         assert.ok((await tx.user.findMany()).every((u) => u.companyId === A));
       });
       assert.throws(() => (db as unknown as { $parent: unknown }).$parent, isScopeError);
-      assert.throws(() => db.$extends({}), isScopeError, "no re-extension that would drop the wrapper");
+      assert.throws(() => (db as unknown as { $extends: (x: object) => unknown }).$extends({}), isScopeError, "no re-extension that would drop the wrapper");
 
       // Linking a Role still works.
       await db.user.update({ where: { id: ua.id }, data: { roleRef: { connect: { id: role.id } } } });

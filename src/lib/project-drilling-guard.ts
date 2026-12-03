@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { resolveProjectOperationalStatus, type ProjectOperationalStatus } from "@/lib/project-status-policy";
-import { transitionalCompanyId } from "@/lib/db/company-context";
+import { requireCompanyId } from "@/lib/db/company-context";
+import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
 
 export class ProjectClosedForDrillingError extends Error {
   constructor() {
@@ -8,9 +9,9 @@ export class ProjectClosedForDrillingError extends Error {
   }
 }
 
-export async function assertActiveProjectForDrilling(tx: Prisma.TransactionClient, projectId: string) {
+export async function assertActiveProjectForDrilling(tx: ScopedTransactionClient, projectId: string) {
   // Share the project row lock with other submissions, while blocking concurrent closeout.
-  const companyId = transitionalCompanyId("project drilling guard");
+  const companyId = requireCompanyId("project drilling guard");
   const [project] = await tx.$queryRaw<Array<{
     status: ProjectOperationalStatus;
     endDate: Date | null;

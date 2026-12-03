@@ -977,6 +977,7 @@ async function createFixtures(baseUrl: string, sessionCookie: string, runToken: 
   const fixtureSku = `IT-${runToken.replace(/[^a-z0-9]/gi, "").slice(-12).toUpperCase() || Date.now().toString(36).toUpperCase()}`;
   const fixtureInventoryItem = await prisma.inventoryItem.create({
     data: {
+      companyId: "cmp_geofields",
       name: `Interaction Manual Item ${runToken}`,
       sku: fixtureSku,
       category: "CONSUMABLES",
@@ -991,6 +992,7 @@ async function createFixtures(baseUrl: string, sessionCookie: string, runToken: 
 
   const backupRig = await prisma.rig.create({
     data: {
+      companyId: "cmp_geofields",
       rigCode: `IT-BACKUP-${runToken.slice(-8).toUpperCase()}`,
       model: "Interaction Backup Model",
       serialNumber: `IT-SN-${runToken.slice(-8).toUpperCase()}`,
@@ -1014,6 +1016,7 @@ async function createFixtures(baseUrl: string, sessionCookie: string, runToken: 
   const [rigsOneProject, rigsTwoProject, rigsNoRigProject] = await prisma.$transaction([
     prisma.project.create({
       data: {
+        companyId: "cmp_geofields",
         ...rigTestProjectBase,
         name: `Interaction Rigs One ${runToken}`,
         assignedRigId: rig.id
@@ -1022,6 +1025,7 @@ async function createFixtures(baseUrl: string, sessionCookie: string, runToken: 
     }),
     prisma.project.create({
       data: {
+        companyId: "cmp_geofields",
         ...rigTestProjectBase,
         name: `Interaction Rigs Two ${runToken}`,
         assignedRigId: rig.id,
@@ -1031,6 +1035,7 @@ async function createFixtures(baseUrl: string, sessionCookie: string, runToken: 
     }),
     prisma.project.create({
       data: {
+        companyId: "cmp_geofields",
         ...rigTestProjectBase,
         name: `Interaction Rigs None ${runToken}`
       },
@@ -1041,6 +1046,7 @@ async function createFixtures(baseUrl: string, sessionCookie: string, runToken: 
   const maintenanceRequestCode = `MR-IT-${Date.now().toString(36).toUpperCase()}`;
   const maintenanceRequest = await prisma.maintenanceRequest.create({
     data: {
+      companyId: "cmp_geofields",
       requestCode: maintenanceRequestCode,
       requestDate: new Date(),
       rigId: rig.id,
@@ -1062,6 +1068,7 @@ async function createFixtures(baseUrl: string, sessionCookie: string, runToken: 
   const expenseSubcategory = `interaction-expense-${runToken}`;
   const expense = await prisma.expense.create({
     data: {
+      companyId: "cmp_geofields",
       date: new Date(),
       amount: 9876.54,
       category: "MISC",

@@ -15,6 +15,7 @@ const MIG_DIR = path.join(process.cwd(), "prisma/migrations");
 const A = "20261203100000_mc_company_expand";
 const B1 = "20261203100100_mc_company_backfill_not_null";
 const B2 = "20261203100200_mc_composite_tenant_fks";
+const DROP_DEFAULT = "20261203100500_mc_drop_company_default";
 const B3 = "20261203100300_mc_validate_composite_tenant_fks";
 const ROLLBACK_DIR = path.join(process.cwd(), "prisma/rollback");
 
@@ -58,6 +59,7 @@ async function main() {
       const col = await db.$queryRawUnsafe<Array<{ is_nullable: string; column_default: string }>>(
         `SELECT is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 AND column_name = 'companyId'`, t);
       assert.equal(col[0].is_nullable, "NO", `${t}.companyId is NOT NULL`);
+      assert.equal(col[0].column_default, null, `${t}.companyId has no default after the phase-2 migration`);
     }
     const roleCols = await db.$queryRawUnsafe<unknown[]>(`SELECT 1 FROM information_schema.columns WHERE table_name = 'Role' AND column_name = 'companyId'`);
     assert.equal(roleCols.length, 0, "Role stays global");
@@ -71,6 +73,9 @@ async function main() {
     executeSqlFile(scratch.url, path.join(MIG_DIR, B1, "migration.sql"));
     executeSqlFile(scratch.url, path.join(MIG_DIR, B2, "migration.sql"));
     executeSqlFile(scratch.url, path.join(MIG_DIR, B3, "migration.sql"));
+    // B1 sets the transitional default again; the phase-2 drop-default migration (re-runnable) removes it.
+    executeSqlFile(scratch.url, path.join(MIG_DIR, DROP_DEFAULT, "migration.sql"));
+    executeSqlFile(scratch.url, path.join(MIG_DIR, DROP_DEFAULT, "migration.sql"));
     assert.equal(await xmins(), x0, "re-running the backfill rewrote no rows");
     assert.deepEqual(await counts(db, [...preTables, "Company"]), { ...after, Company: 1 });
 
@@ -80,6 +85,7 @@ async function main() {
 
     // 6. Constraints: NOT NULL, FK to Company, code format CHECK, blob prefix CHECK, transitional default.
     await assert.rejects(db.$executeRawUnsafe(`UPDATE "Rig" SET "companyId" = NULL`), /23502/);
+    await assert.rejects(db.$executeRawUnsafe(`INSERT INTO "Client" (id, name, "updatedAt") VALUES ('cli_nodefault', 'No Company', now())`), /23502/, "an insert without companyId is refused");
     await assert.rejects(db.$executeRawUnsafe(`UPDATE "Rig" SET "companyId" = 'cmp_missing'`), /23001|23503/); // 23503 (FK, incl. a composite FK from a child row) or 23001 (RESTRICT), whichever Postgres checks first
     for (const code of ["GeoFields", "ab", "12345", "-acme", "acme-", "acme--drilling", "acme_drilling", "a".repeat(33)]) {
       await assert.rejects(

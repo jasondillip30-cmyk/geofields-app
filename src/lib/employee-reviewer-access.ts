@@ -2,7 +2,8 @@ import type { Prisma, UserRole } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { recordAuditLog } from "@/lib/audit";
 import { isSafetyReviewerEligible } from "@/lib/safety-incident-policy";
-import { transitionalCompanyId } from "@/lib/db/company-context";
+import { requireCompanyId } from "@/lib/db/company-context";
+import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
 
 type EmployeeAccess = { id: string; role: UserRole; isActive: boolean; isSafetyReviewer: boolean; fullName: string };
 
@@ -15,8 +16,8 @@ export function employeeAccessFailure(error: unknown) {
   throw error;
 }
 
-export async function lockEmployeeAccess(tx: Prisma.TransactionClient, actorId: string, targetId = actorId) {
-  const companyId = transitionalCompanyId("employee access lock");
+export async function lockEmployeeAccess(tx: ScopedTransactionClient, actorId: string, targetId = actorId) {
+  const companyId = requireCompanyId("employee access lock");
   const rows = await tx.$queryRaw<EmployeeAccess[]>`
     SELECT "id", "role", "isActive", "isSafetyReviewer", "fullName"
     FROM "User" WHERE "id" IN (${actorId}, ${targetId}) AND "companyId" = ${companyId}
@@ -71,7 +72,7 @@ export function resolveSafetyReviewerFlag(value: unknown, role: UserRole, isActi
   return eligible && (value ?? existing);
 }
 
-export async function auditSafetyReviewerChange(tx: Prisma.TransactionClient, actor: EmployeeAccess, targetId: string, before: boolean, after: boolean) {
+export async function auditSafetyReviewerChange(tx: ScopedTransactionClient, actor: EmployeeAccess, targetId: string, before: boolean, after: boolean) {
   if (before === after) return;
   await recordAuditLog({
     db: tx, module: "employees", entityType: "employee", entityId: targetId,

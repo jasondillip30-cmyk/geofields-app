@@ -10,8 +10,13 @@ import { EmployeeAccessError, lockEmployeeAccess } from "../src/lib/employee-rev
 import { lockInventoryStock } from "../src/lib/inventory-stock-lock";
 import { ProjectClosedForDrillingError, assertActiveProjectForDrilling } from "../src/lib/project-drilling-guard";
 import { OperatingCostError, changeProjectOperatingCosts } from "../src/lib/project-operating-costs";
+import type { ScopedTransactionClient } from "../src/lib/db/scoped-prisma";
 import { assertMcTestDatabaseUrl, seedSyntheticRows } from "./lib/mc-test-db";
 import { checkRepoRawSql, findRawSqlViolations } from "./lib/raw-sql-guard";
+
+// The lock helpers take the scoped tx type; this test drives them on the base client's tx inside
+// runAsCompany (their own SQL carries the company filter, which is what is being tested).
+const asScopedTx = (tx: unknown) => tx as ScopedTransactionClient;
 
 const A = "cmp_geofields";
 const B = "cmp_mc_b";
@@ -48,22 +53,22 @@ async function main() {
       catch (error) { if (/55P03|could not obtain lock/.test(String(error))) return true; throw error; }
     };
     const lockAs = (companyId: string) => runAsCompany(companyId, () => base.$transaction(async (tx) => {
-      await lockInventoryStock(tx, [aItem]);
+      await lockInventoryStock(asScopedTx(tx), [aItem]);
       return itemLocked();
     }));
     assert.equal(await lockAs(A), true, "as A, A's item is locked");
     assert.equal(await lockAs(B), false, "as B, A's item is NOT locked");
 
     await runAsCompany(B, async () => {
-      await assert.rejects(base.$transaction((tx) => assertActiveProjectForDrilling(tx, aProject)), ProjectClosedForDrillingError, "B cannot see A's project");
-      await assert.rejects(base.$transaction((tx) => lockEmployeeAccess(tx, admin.id)), (e) => e instanceof EmployeeAccessError && e.status === 403, "B cannot load A's user");
+      await assert.rejects(base.$transaction((tx) => assertActiveProjectForDrilling(asScopedTx(tx), aProject)), ProjectClosedForDrillingError, "B cannot see A's project");
+      await assert.rejects(base.$transaction((tx) => lockEmployeeAccess(asScopedTx(tx), admin.id)), (e) => e instanceof EmployeeAccessError && e.status === 403, "B cannot load A's user");
       await assert.rejects(
         changeProjectOperatingCosts(aProject, { userId: admin.id, email: admin.email, name: admin.fullName, role: "ADMIN" } as never, {}),
         (e) => e instanceof OperatingCostError && e.status === 404, "B cannot lock A's project for operating costs");
     });
     await runAsCompany(A, async () => {
-      await base.$transaction((tx) => assertActiveProjectForDrilling(tx, aProject));
-      const { actor } = await base.$transaction((tx) => lockEmployeeAccess(tx, admin.id));
+      await base.$transaction((tx) => assertActiveProjectForDrilling(asScopedTx(tx), aProject));
+      const { actor } = await base.$transaction((tx) => lockEmployeeAccess(asScopedTx(tx), admin.id));
       assert.equal(actor.id, admin.id);
     });
     console.log("raw SQL scope passed: static rule clean on src/ and catches violations; locks and lookups stay inside the current company");

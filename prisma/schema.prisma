@@ -258,7 +258,7 @@ model Company {
 
 model User {
   id                                    String                       @id @default(cuid())
-  companyId                             String                       @default("cmp_geofields")
+  companyId                             String
   company                               Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   fullName                              String
   email                                 String
@@ -309,7 +309,7 @@ model Role {
 
 model Client {
   id                 String               @id @default(cuid())
-  companyId          String               @default("cmp_geofields")
+  companyId          String
   company            Company              @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   name               String
   contactPerson      String?
@@ -337,7 +337,7 @@ model Client {
 
 model Project {
   id                           String                       @id @default(cuid())
-  companyId                    String                       @default("cmp_geofields")
+  companyId                    String
   company                      Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   clientId                     String
   name                         String
@@ -388,7 +388,7 @@ model Project {
 
 model ProjectBillingRateItem {
   id                 String   @id @default(cuid())
-  companyId          String   @default("cmp_geofields")
+  companyId          String
   company            Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   projectId          String
   itemCode           String
@@ -411,7 +411,7 @@ model ProjectBillingRateItem {
 
 model ProjectChangeOrder {
   id          String   @id @default(cuid())
-  companyId   String   @default("cmp_geofields")
+  companyId   String
   company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   projectId   String
   description String
@@ -428,7 +428,7 @@ model ProjectChangeOrder {
 
 model ProjectInvoice {
   id            String                  @id @default(cuid())
-  companyId     String                  @default("cmp_geofields")
+  companyId     String
   company       Company                 @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   projectId     String
   invoiceNumber String
@@ -450,7 +450,7 @@ model ProjectInvoice {
 
 model ProjectInvoicePayment {
   id               String         @id @default(cuid())
-  companyId        String         @default("cmp_geofields")
+  companyId        String
   company          Company        @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   invoiceId        String
   paymentDate      DateTime
@@ -468,7 +468,7 @@ model ProjectInvoicePayment {
 
 model Rig {
   id                           String                       @id @default(cuid())
-  companyId                    String                       @default("cmp_geofields")
+  companyId                    String
   company                      Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   rigCode                      String
   model                        String
@@ -513,7 +513,7 @@ model Rig {
 
 model ProjectLaborEntry {
   id              String   @id @default(cuid())
-  companyId       String   @default("cmp_geofields")
+  companyId       String
   company         Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   projectId       String
   rigId           String?
@@ -538,7 +538,7 @@ model ProjectLaborEntry {
 
 model RigUsage {
   id         String    @id @default(cuid())
-  companyId  String    @default("cmp_geofields")
+  companyId  String
   company    Company   @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   rigId      String
   projectId  String
@@ -564,7 +564,7 @@ enum DrillingShift {
 
 model DrillReport {
   id                           String                       @id @default(cuid())
-  companyId                    String                       @default("cmp_geofields")
+  companyId                    String
   company                      Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   date                         DateTime
   shift                        DrillingShift?
@@ -621,7 +621,7 @@ model OfflineDrillingSubmission {
   payloadHash String
   reportId    String
   createdAt   DateTime @default(now())
-  companyId   String   @default("cmp_geofields")
+  companyId   String
   company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@id([userId, key])
@@ -630,7 +630,7 @@ model OfflineDrillingSubmission {
 
 model DrillReportBillableLine {
   id            String      @id @default(cuid())
-  companyId     String      @default("cmp_geofields")
+  companyId     String
   company       Company     @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   drillReportId String
   itemCode      String
@@ -644,7 +644,7 @@ model DrillReportBillableLine {
 
 model Revenue {
   id        String   @id @default(cuid())
-  companyId String   @default("cmp_geofields")
+  companyId String
   company   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   date      DateTime
   amount    Float
@@ -664,7 +664,7 @@ model Revenue {
 
 model Expense {
   id                       String                           @id @default(cuid())
-  companyId                String                           @default("cmp_geofields")
+  companyId                String
   company                  Company                          @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   date                     DateTime
   amount                   Float
@@ -727,7 +727,7 @@ enum ProjectOperatingCostDraftStatus {
 
 model ProjectOperatingCostPlan {
   id          String                      @id @default(cuid())
-  companyId   String                      @default("cmp_geofields")
+  companyId   String
   company     Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   projectId   String
   kind        ProjectOperatingCostKind
@@ -749,7 +749,7 @@ model ProjectOperatingCostPlan {
 
 model ProjectOperatingCostDraft {
   id          String                          @id @default(cuid())
-  companyId   String                          @default("cmp_geofields")
+  companyId   String
   company     Company                         @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   planId      String
   projectId   String
@@ -771,7 +771,7 @@ model ProjectOperatingCostDraft {
 
 model ProjectOperatingCostCorrection {
   id        String   @id @default(cuid())
-  companyId String   @default("cmp_geofields")
+  companyId String
   company   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   expenseId String   @unique
   projectId String
@@ -786,7 +786,7 @@ model ProjectOperatingCostCorrection {
 
 model AuditLog {
   id              String    @id @default(cuid())
-  companyId       String    @default("cmp_geofields")
+  companyId       String
   company         Company   @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   module          String
   entityType      String
@@ -809,7 +809,7 @@ model AuditLog {
 
 model Mechanic {
   id                String               @id @default(cuid())
-  companyId         String               @default("cmp_geofields")
+  companyId         String
   company           Company              @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   fullName          String
   specialization    String
@@ -829,7 +829,7 @@ model Mechanic {
 
 model MaintenanceRequest {
   id                           String                       @id @default(cuid())
-  companyId                    String                       @default("cmp_geofields")
+  companyId                    String
   company                      Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   requestCode                  String
   requestDate                  DateTime
@@ -868,7 +868,7 @@ model MaintenanceRequest {
 
 model WorkshopDailyUpdate {
   id                   String              @id @default(cuid())
-  companyId            String              @default("cmp_geofields")
+  companyId            String
   company              Company             @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   workDate             DateTime            @db.Date
   workDone             String
@@ -888,7 +888,7 @@ model WorkshopDailyUpdate {
 
 model InventorySupplier {
   id            String              @id @default(cuid())
-  companyId     String              @default("cmp_geofields")
+  companyId     String
   company       Company             @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   name          String
   contactPerson String?
@@ -908,7 +908,7 @@ model InventorySupplier {
 
 model InventoryLocation {
   id                  String                       @id @default(cuid())
-  companyId           String                       @default("cmp_geofields")
+  companyId           String
   company             Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   name                String
   description         String?
@@ -928,7 +928,7 @@ model InventoryLocation {
 
 model InventoryItem {
   id                     String                           @id @default(cuid())
-  companyId              String                           @default("cmp_geofields")
+  companyId              String
   company                Company                          @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   name                   String
   sku                    String
@@ -962,7 +962,7 @@ model InventoryItem {
 
 model InventoryMovement {
   id                    String                     @id @default(cuid())
-  companyId             String                     @default("cmp_geofields")
+  companyId             String
   company               Company                    @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   reversalOfId          String?                    @unique
   reversalOf            InventoryMovement?         @relation("StockMovementReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
@@ -1016,7 +1016,7 @@ model InventoryMovement {
 
 model InventoryUsageRequest {
   id                         String                      @id @default(cuid())
-  companyId                  String                      @default("cmp_geofields")
+  companyId                  String
   company                    Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   itemId                     String
   contextType                InventoryUsageContextType   @default(OTHER)
@@ -1060,7 +1060,7 @@ model InventoryUsageRequest {
 
 model InventoryUsageRequestBatch {
   id                   String                           @id @default(cuid())
-  companyId            String                           @default("cmp_geofields")
+  companyId            String
   company              Company                          @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   contextType          InventoryUsageContextType        @default(OTHER)
   reason               String?
@@ -1097,7 +1097,7 @@ model InventoryUsageRequestBatch {
 
 model InventoryUsageRequestBatchLine {
   id                 String                               @id @default(cuid())
-  companyId          String                               @default("cmp_geofields")
+  companyId          String
   company            Company                              @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   batchId            String
   itemId             String
@@ -1119,7 +1119,7 @@ model InventoryUsageRequestBatchLine {
 
 model MaintenanceUpdate {
   id                 String             @id @default(cuid())
-  companyId          String             @default("cmp_geofields")
+  companyId          String
   company            Company            @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   maintenanceId      String
   actorUserId        String
@@ -1135,7 +1135,7 @@ model MaintenanceUpdate {
 
 model Inspection {
   id                 String       @id @default(cuid())
-  companyId          String       @default("cmp_geofields")
+  companyId          String
   company            Company      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   rigId              String
   mechanicId         String
@@ -1153,7 +1153,7 @@ model Inspection {
 
 model Approval {
   id                 String             @id @default(cuid())
-  companyId          String             @default("cmp_geofields")
+  companyId          String
   company            Company            @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   maintenanceId      String
   approverId         String
@@ -1168,7 +1168,7 @@ model Approval {
 
 model SummaryReport {
   id            String   @id @default(cuid())
-  companyId     String   @default("cmp_geofields")
+  companyId     String
   company       Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   reportDate    DateTime
   reportType    String
@@ -1186,7 +1186,7 @@ model SummaryReport {
 
 model BreakdownReport {
   id                           String                       @id @default(cuid())
-  companyId                    String                       @default("cmp_geofields")
+  companyId                    String
   company                      Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   reportDate                   DateTime                     @default(now())
   reportedById                 String
@@ -1219,7 +1219,7 @@ model BreakdownReport {
 
 model SafetyIncident {
   id                   String                @id @default(cuid())
-  companyId            String                @default("cmp_geofields")
+  companyId            String
   company              Company               @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   submissionKey        String
   reportedById         String
@@ -1257,7 +1257,7 @@ model SafetyIncident {
 
 model SafetyAction {
   id         String         @id @default(cuid())
-  companyId  String         @default("cmp_geofields")
+  companyId  String
   company    Company        @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   incidentId String
   ownerId    String
@@ -1276,7 +1276,7 @@ model SafetyAction {
 
 model SafetyIncidentEvent {
   id         String         @id @default(cuid())
-  companyId  String         @default("cmp_geofields")
+  companyId  String
   company    Company        @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   incidentId String
   actorId    String
@@ -1293,7 +1293,7 @@ model SafetyIncidentEvent {
 
 model BudgetPlan {
   id          String          @id @default(cuid())
-  companyId   String          @default("cmp_geofields")
+  companyId   String
   company     Company         @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   scopeType   BudgetScopeType
   name        String
@@ -1324,7 +1324,7 @@ model BudgetPlan {
 
 model AlertCenterState {
   id               String                @id @default(cuid())
-  companyId        String                @default("cmp_geofields")
+  companyId        String
   company          Company               @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   alertKey         String
   status           AlertResolutionStatus @default(OPEN)
@@ -1345,7 +1345,7 @@ model AlertCenterState {
 
 model CopilotChatThread {
   id             String               @id @default(cuid())
-  companyId      String               @default("cmp_geofields")
+  companyId      String
   company        Company              @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   userId         String
   title          String
@@ -1363,7 +1363,7 @@ model CopilotChatThread {
 
 model CopilotChatMessage {
   id               String             @id @default(cuid())
-  companyId        String             @default("cmp_geofields")
+  companyId        String
   company          Company            @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   threadId         String
   role             CopilotChatRole
@@ -1385,7 +1385,7 @@ model CopilotChatMessage {
 // (src/lib/app-settings/registry.ts); a missing row means the decided default.
 model AppSetting {
   key         String
-  companyId   String   @default("cmp_geofields")
+  companyId   String
   company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   valueJson   String
   version     Int      @default(1)

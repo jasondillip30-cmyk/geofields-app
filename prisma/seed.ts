@@ -30,6 +30,8 @@ import {
 import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const prisma = new PrismaClient();
+// Multi-company: the synthetic seed fills company #1; every row names it (there is no column default).
+const SEED_COMPANY_ID = SINGLE_COMPANY_ID;
 const SEED_PROFILE_ID = "project_first_operational_v3_clean";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -1695,6 +1697,7 @@ async function seedRolesAndUsers(seedPassword: string) {
     const passwordHash = await hash(seedPassword, 10);
     await prisma.user.create({
       data: {
+        companyId: SEED_COMPANY_ID,
         id: user.id,
         fullName: user.fullName,
         email: user.email,
@@ -1711,10 +1714,11 @@ async function seedRolesAndUsers(seedPassword: string) {
 }
 
 async function seedCoreReferences() {
-  await prisma.client.createMany({ data: CLIENTS.map((entry) => ({ ...entry })), skipDuplicates: true });
+  await prisma.client.createMany({ data: CLIENTS.map((entry) => ({ ...entry, companyId: SEED_COMPANY_ID })), skipDuplicates: true });
 
   await prisma.rig.createMany({
     data: RIGS.map((entry) => ({
+      companyId: SEED_COMPANY_ID,
       id: entry.id,
       rigCode: entry.rigCode,
       model: entry.model,
@@ -1733,6 +1737,7 @@ async function seedCoreReferences() {
   for (const project of PROJECTS) {
     await prisma.project.create({
       data: {
+        companyId: SEED_COMPANY_ID,
         id: project.id,
         clientId: project.clientId,
         name: project.name,
@@ -1750,6 +1755,7 @@ async function seedCoreReferences() {
 
   await prisma.projectBillingRateItem.createMany({
     data: PROJECT_BILLING_RATE_ITEMS.map((item) => ({
+      companyId: SEED_COMPANY_ID,
       projectId: item.projectId,
       itemCode: item.itemCode,
       label: item.label,
@@ -1766,6 +1772,7 @@ async function seedCoreReferences() {
 
   await prisma.rigUsage.createMany({
     data: RIG_USAGE.map((entry) => ({
+      companyId: SEED_COMPANY_ID,
       id: entry.id,
       rigId: entry.rigId,
       projectId: entry.projectId,
@@ -1779,7 +1786,7 @@ async function seedCoreReferences() {
   });
 
   await prisma.mechanic.createMany({
-    data: MECHANICS.map((entry) => ({ ...entry })),
+    data: MECHANICS.map((entry) => ({ ...entry, companyId: SEED_COMPANY_ID })),
     skipDuplicates: true
   });
 }
@@ -1787,6 +1794,7 @@ async function seedCoreReferences() {
 async function seedOperationalCases() {
   await prisma.breakdownReport.createMany({
     data: BREAKDOWNS.map((entry) => ({
+      companyId: SEED_COMPANY_ID,
       id: entry.id,
       reportDate: entry.reportDate,
       reportedById: entry.reportedById,
@@ -1804,6 +1812,7 @@ async function seedOperationalCases() {
 
   await prisma.maintenanceRequest.createMany({
     data: MAINTENANCE_REQUESTS.map((entry) => ({
+      companyId: SEED_COMPANY_ID,
       id: entry.id,
       requestCode: entry.requestCode,
       requestDate: entry.requestDate,
@@ -1825,7 +1834,7 @@ async function seedOperationalCases() {
   });
 
   await prisma.maintenanceUpdate.createMany({
-    data: MAINTENANCE_UPDATES.map((entry) => ({ ...entry })),
+    data: MAINTENANCE_UPDATES.map((entry) => ({ ...entry, companyId: SEED_COMPANY_ID })),
     skipDuplicates: true
   });
 }
@@ -1833,6 +1842,7 @@ async function seedOperationalCases() {
 async function seedFinanceAndInventory() {
   await prisma.inventorySupplier.createMany({
     data: INVENTORY_SUPPLIERS.map((entry) => ({
+      companyId: SEED_COMPANY_ID,
       id: entry.id,
       name: entry.name,
       contactPerson: entry.contactPerson,
@@ -1846,6 +1856,7 @@ async function seedFinanceAndInventory() {
 
   await prisma.inventoryLocation.createMany({
     data: INVENTORY_LOCATIONS.map((entry) => ({
+      companyId: SEED_COMPANY_ID,
       id: entry.id,
       name: entry.name,
       description: entry.description,
@@ -1856,6 +1867,7 @@ async function seedFinanceAndInventory() {
 
   await prisma.inventoryItem.createMany({
     data: INVENTORY_ITEMS.map((entry) => ({
+      companyId: SEED_COMPANY_ID,
       id: entry.id,
       name: entry.name,
       sku: entry.sku,
@@ -1904,7 +1916,7 @@ async function seedFinanceAndInventory() {
   }
 
   for (const report of DRILL_REPORTS) {
-    await prisma.drillReport.create({ data: report });
+    await prisma.drillReport.create({ data: { ...report, companyId: SEED_COMPANY_ID } });
 
     const activeRateItems = activeRateItemsByProjectId.get(report.projectId) || [];
     const shouldSeedBillableLines = report.approvalStatus === EntryApprovalStatus.APPROVED;
@@ -1915,6 +1927,7 @@ async function seedFinanceAndInventory() {
     if (billableLines.length > 0) {
       await prisma.drillReportBillableLine.createMany({
         data: billableLines.map((line) => ({
+          companyId: SEED_COMPANY_ID,
           drillReportId: report.id,
           itemCode: line.itemCode,
           unit: line.unit,
@@ -1956,21 +1969,22 @@ async function seedFinanceAndInventory() {
   }
 
   for (const expense of EXPENSES) {
-    await prisma.expense.create({ data: expense });
+    await prisma.expense.create({ data: { ...expense, companyId: SEED_COMPANY_ID } });
   }
 
   await prisma.inventoryMovement.createMany({
-    data: INVENTORY_MOVEMENTS.map((entry) => ({ ...entry })),
+    data: INVENTORY_MOVEMENTS.map((entry) => ({ ...entry, companyId: SEED_COMPANY_ID })),
     skipDuplicates: true
   });
 
   await prisma.inventoryUsageRequest.createMany({
-    data: INVENTORY_USAGE_REQUESTS.map((entry) => ({ ...entry })),
+    data: INVENTORY_USAGE_REQUESTS.map((entry) => ({ ...entry, companyId: SEED_COMPANY_ID })),
     skipDuplicates: true
   });
 
   await prisma.budgetPlan.createMany({
     data: BUDGET_PLANS.map((entry) => ({
+      companyId: SEED_COMPANY_ID,
       id: entry.id,
       scopeType: entry.scopeType,
       name: entry.name,
@@ -1993,6 +2007,7 @@ async function seedFinanceAndInventory() {
 async function seedSummaryReports() {
   await prisma.summaryReport.create({
     data: {
+      companyId: SEED_COMPANY_ID,
       id: "sum-requisition-setup-001",
       reportDate: daysAgo(90),
       reportType: PURCHASE_REQUISITION_SETUP_REPORT_TYPE,
@@ -2005,6 +2020,7 @@ async function seedSummaryReports() {
   for (const requisition of PURCHASE_REQUISITIONS) {
     await prisma.summaryReport.create({
       data: {
+        companyId: SEED_COMPANY_ID,
         id: requisition.id,
         reportDate: requisition.reportDate,
         reportType: PURCHASE_REQUISITION_REPORT_TYPE,
@@ -2017,7 +2033,7 @@ async function seedSummaryReports() {
   }
 
   await prisma.summaryReport.createMany({
-    data: SUMMARY_REPORTS.map((entry) => ({ ...entry })),
+    data: SUMMARY_REPORTS.map((entry) => ({ ...entry, companyId: SEED_COMPANY_ID })),
     skipDuplicates: true
   });
 }

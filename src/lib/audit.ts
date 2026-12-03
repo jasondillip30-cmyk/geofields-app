@@ -1,9 +1,10 @@
-import type { Prisma, PrismaClient, UserRole } from "@prisma/client";
+import type { Prisma, UserRole } from "@prisma/client";
 
 import type { AuthSession } from "@/lib/auth/session-types";
 import { prisma } from "@/lib/prisma";
+import type { ScopedDb, ScopedTransactionClient } from "@/lib/db/scoped-prisma";
 
-type AuditDbClient = PrismaClient | Prisma.TransactionClient;
+type AuditDbClient = ScopedDb;
 
 interface AuditActor {
   id?: string | null;

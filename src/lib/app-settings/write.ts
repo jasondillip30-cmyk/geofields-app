@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import type { AuthSession } from "@/lib/auth/session-types";
 import { prisma } from "@/lib/prisma";
-import { transitionalCompanyId } from "@/lib/db/company-context";
+import { requireCompanyId } from "@/lib/db/company-context";
 
 import { getWorkflowSettingsState, isMissingSettingsTableError, WorkflowSettingsUnavailableError } from "./read";
 import { getSettingDefinition, type AppSettingKey } from "./registry";
@@ -49,7 +49,7 @@ export async function changeAppSetting(input: {
 }): Promise<ChangeSettingResult> {
   const definition = getSettingDefinition(input.key);
   if (!definition) return { status: 400, message: "Unknown setting." };
-  const settingsCompanyId = transitionalCompanyId("settings write");
+  const settingsCompanyId = requireCompanyId("settings write");
   try {
     return await prisma.$transaction(async (tx) => {
       const state = await getWorkflowSettingsState(tx);
@@ -67,7 +67,7 @@ export async function changeAppSetting(input: {
       const valueJson = JSON.stringify(input.value);
       let version = 1;
       if (current.version === null) {
-        await tx.appSetting.create({ data: { companyId: settingsCompanyId, key: input.key, valueJson, version, updatedById: input.session.userId } });
+        await tx.appSetting.create({ data: { key: input.key, valueJson, version, updatedById: input.session.userId } });
       } else {
         version = current.version + 1;
         const updated = await tx.appSetting.updateMany({

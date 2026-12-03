@@ -41,6 +41,10 @@ export function checkTenantSchema(schema: string, options: { requireNotNull?: bo
       continue;
     }
     if (requireNotNull && field[1] === "?") failures.push(`${model.name}: companyId must be required (String, not String?)`);
+    // Phase 2: no column default. Writes get companyId from the scoped client or name it explicitly.
+    if (/^\s+companyId\s+String\??[^\n]*@default\(/m.test(model.body)) {
+      failures.push(`${model.name}: companyId must not have a @default (the scoped client stamps it; unscoped writes name it)`);
+    }
     if (!/^\s+company\s+Company\??\s+@relation\(fields:\s*\[companyId\]/m.test(model.body)) {
       failures.push(`${model.name}: missing relation company Company @relation(fields: [companyId], ...)`);
     }

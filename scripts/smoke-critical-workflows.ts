@@ -90,6 +90,7 @@ async function main() {
 
     const drillReport = await prisma.drillReport.create({
       data: {
+        companyId: "cmp_geofields",
         date: new Date(),
         clientId: project.clientId || client.id,
         projectId: project.id,
@@ -122,6 +123,7 @@ async function main() {
 
     const expense = await prisma.expense.create({
       data: {
+        companyId: "cmp_geofields",
         date: new Date(),
         amount: 2500,
         category: "MISC",
@@ -148,6 +150,7 @@ async function main() {
 
     const usageReject = await prisma.inventoryUsageRequest.create({
       data: {
+        companyId: "cmp_geofields",
         itemId: inventoryItem.id,
         quantity: 1,
         reason: `smoke reject ${runToken}`,
@@ -177,6 +180,7 @@ async function main() {
 
     const usageApprove = await prisma.inventoryUsageRequest.create({
       data: {
+        companyId: "cmp_geofields",
         itemId: inventoryItem.id,
         quantity: 1,
         reason: `smoke approve ${runToken}`,

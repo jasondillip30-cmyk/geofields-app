@@ -3,10 +3,11 @@ import type { Prisma, ProjectOperatingCostKind, ProjectOperatingCostCadence } fr
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import type { AuthSession } from "@/lib/auth/session-types";
 import { prisma } from "@/lib/prisma";
-import { transitionalCompanyId } from "@/lib/db/company-context";
+import { requireCompanyId } from "@/lib/db/company-context";
 import {
   nextOperatingCostDate, parseOperatingCostCents, parseOperatingCostDate, PROJECT_OPERATING_COST_SOURCE
 } from "@/lib/project-operating-cost-policy";
+import type { ScopedInput, ScopedTransactionClient } from "@/lib/db/scoped-prisma";
 
 const kinds = ["CREW_PAY", "FOOD", "OTHER"] as const;
 const cadences = ["ONCE", "DAILY", "WEEKLY", "MONTHLY"] as const;
@@ -44,7 +45,7 @@ export async function readProjectOperatingCosts(projectId: string, month: string
 export async function changeProjectOperatingCosts(projectId: string, actor: AuthSession, body: Record<string, unknown>) {
   return prisma.$transaction(async (tx) => {
     // Serialize this project's changes so generation, confirmation and correction cannot overlap.
-    const companyId = transitionalCompanyId("project operating cost lock");
+    const companyId = requireCompanyId("project operating cost lock");
     const [project] = await tx.$queryRaw<Array<{ id: string; clientId: string; endDate: Date | null; closedAt: Date | null }>>`
       SELECT "id", "clientId", "endDate", "closedAt" FROM "Project" WHERE "id" = ${projectId} AND "companyId" = ${companyId} FOR UPDATE
     `;
@@ -206,12 +207,12 @@ export async function changeProjectOperatingCosts(projectId: string, actor: Auth
   }, { timeout: 15000 });
 }
 
-async function generateDrafts(tx: Prisma.TransactionClient, plan: {
+async function generateDrafts(tx: ScopedTransactionClient, plan: {
   id: string; projectId: string; employeeId: string | null; amountCents: number; cadence: ProjectOperatingCostCadence;
   startsOn: Date; endsOn: Date | null; nextDue: Date | null;
 }, through: Date, limit: number) {
   let date = plan.nextDue;
-  const rows: Prisma.ProjectOperatingCostDraftCreateManyInput[] = [];
+  const rows: ScopedInput<Prisma.ProjectOperatingCostDraftCreateManyInput>[] = [];
   while (date && date <= through && (!plan.endsOn || date <= plan.endsOn) && rows.length < limit) {
     rows.push({ planId: plan.id, projectId: plan.projectId, employeeId: plan.employeeId, costDate: date, amountCents: plan.amountCents });
     date = nextOperatingCostDate(date, plan.cadence, plan.startsOn.getUTCDate());

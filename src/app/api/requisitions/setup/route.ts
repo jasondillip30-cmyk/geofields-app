@@ -16,6 +16,7 @@ import {
   type RequisitionMasterDataSource,
   type RequisitionSubcategorySetupRecord
 } from "@/lib/requisition-master-data";
+import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
 
 export const runtime = "nodejs";
 
@@ -148,7 +149,7 @@ export async function POST(request: NextRequest) {
 }
 
 async function ensureSetupPayload(
-  tx: Prisma.TransactionClient,
+  tx: ScopedTransactionClient,
   actorUserId: string
 ): Promise<PurchaseRequisitionSetupPayload> {
   const existing = await findLatestSetupRow(tx);
@@ -174,7 +175,7 @@ async function ensureSetupPayload(
   return seeded;
 }
 
-async function findLatestSetupRow(tx: Prisma.TransactionClient): Promise<SetupSummaryRow | null> {
+async function findLatestSetupRow(tx: ScopedTransactionClient): Promise<SetupSummaryRow | null> {
   return tx.summaryReport.findFirst({
     where: {
       reportType: PURCHASE_REQUISITION_SETUP_REPORT_TYPE

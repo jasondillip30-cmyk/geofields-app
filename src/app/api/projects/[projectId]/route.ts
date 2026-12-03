@@ -9,6 +9,7 @@ import {
 } from "@/lib/project-billing-rate-card";
 import { prisma } from "@/lib/prisma";
 import { resolveProjectOperationalStatus, scheduledProjectCloseout } from "@/lib/project-status-policy";
+import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
 
 const PROJECT_SETUP_REPORT_TYPE = "PROJECT_SETUP_PROFILE";
 
@@ -375,7 +376,7 @@ function parseNonNegativeNumber(value: unknown) {
 }
 
 async function upsertProjectSetupArtifacts(
-  tx: Prisma.TransactionClient,
+  tx: ScopedTransactionClient,
   options: {
     projectId: string;
     clientId: string;

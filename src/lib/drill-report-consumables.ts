@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { roundCurrency } from "@/lib/inventory-server";
 import { lockInventoryStock } from "@/lib/inventory-stock-lock";
 import { buildProjectConsumablesPool } from "@/lib/project-consumables-pool";
+import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
 
 export interface DrillReportConsumableInput {
   itemId: string;
@@ -61,7 +62,7 @@ export function parseDrillReportConsumablesUsedInput(value: unknown): {
 }
 
 export async function validateDrillReportConsumables(
-  tx: Prisma.TransactionClient,
+  tx: ScopedTransactionClient,
   projectId: string,
   lines: DrillReportConsumableInput[]
 ) {
@@ -83,7 +84,7 @@ export async function validateDrillReportConsumables(
 }
 
 export async function stageDrillReportConsumables(
-  tx: Prisma.TransactionClient,
+  tx: ScopedTransactionClient,
   projectId: string,
   lines: DrillReportConsumableInput[]
 ) {
@@ -106,7 +107,7 @@ export async function postDrillReportConsumablesUsage({
   approverUserId,
   lines
 }: {
-  tx: Prisma.TransactionClient;
+  tx: ScopedTransactionClient;
   drillReportId: string;
   projectId: string;
   rigId: string;
@@ -196,7 +197,7 @@ export async function postDrillReportConsumablesUsage({
   }
 }
 
-export function hasPostedDrillReportConsumables(tx: Prisma.TransactionClient, drillReportId: string) {
+export function hasPostedDrillReportConsumables(tx: ScopedTransactionClient, drillReportId: string) {
   return tx.inventoryMovement.findFirst({
     where: {
       drillReportId,

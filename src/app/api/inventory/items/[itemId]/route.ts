@@ -13,7 +13,7 @@ import {
   roundCurrency
 } from "@/lib/inventory-server";
 import { prisma } from "@/lib/prisma";
-import { transitionalCompanyId } from "@/lib/db/company-context";
+import { requireCompanyId } from "@/lib/db/company-context";
 
 const itemInclude = {
   supplier: { select: { id: true, name: true } },
@@ -279,7 +279,7 @@ export async function PATCH(
   const nextSku = typeof body?.sku === "string" ? body.sku.trim().toUpperCase() : undefined;
   if (nextSku && nextSku !== existing.sku) {
     const skuConflict = await prisma.inventoryItem.findUnique({
-      where: { companyId_sku: { companyId: transitionalCompanyId("sku check"), sku: nextSku } },
+      where: { companyId_sku: { companyId: requireCompanyId("sku check"), sku: nextSku } },
       select: { id: true }
     });
     if (skuConflict) {

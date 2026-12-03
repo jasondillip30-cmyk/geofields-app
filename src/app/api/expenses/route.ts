@@ -10,6 +10,7 @@ import { andWhere, cursorFromRow, keysetWhere, listPagingMetaForAppliedWindow, p
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
 import { savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
+import type { ScopedInput } from "@/lib/db/scoped-prisma";
 
 export const runtime = "nodejs";
 
@@ -163,7 +164,7 @@ export async function POST(request: NextRequest) {
   const initialApproval = resolveInitialApprovalStatus(auth.session.role, input.value.submissionMode);
 
   const created = await prisma.$transaction(async (tx) => {
-    const createData: Prisma.ExpenseCreateInput = {
+    const createData: ScopedInput<Prisma.ExpenseCreateInput> = {
       date: new Date(input.value.date),
       category: input.value.category,
       subcategory: input.value.subcategory,

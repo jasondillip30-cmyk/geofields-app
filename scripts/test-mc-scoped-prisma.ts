@@ -84,8 +84,11 @@ async function main() {
     await asA(async () => {
       const c = await db.client.create({ data: { name: "mc-scoped-client" } });
       assert.equal(c.companyId, A, "create stamps A");
+      // @ts-expect-error -- the scoped client's types forbid companyId/company in writes; the runtime refusal is tested here
       await assert.rejects(db.client.create({ data: { name: "mc-b-attempt", companyId: B } }), isScopeError);
+      // @ts-expect-error -- the scoped client's types forbid companyId/company in writes; the runtime refusal is tested here
       await assert.rejects(db.client.create({ data: { name: "mc-b-rel", company: { connect: { id: B } } } }), isScopeError);
+      // @ts-expect-error -- the scoped client's types forbid companyId/company in writes; the runtime refusal is tested here
       await assert.rejects(db.client.update({ where: { id: c.id }, data: { companyId: B } }), isScopeError, "cannot move a row to B");
       await assert.rejects(db.client.updateMany({ data: { companyId: B } }), isScopeError);
       // Checked create input (relation objects): stamped through company.connect.
@@ -108,7 +111,9 @@ async function main() {
       });
       assert.equal(nested.projects.length, 2);
       assert.ok(nested.projects.every((row) => row.companyId === A), "nested children stamped A");
+      // @ts-expect-error -- the scoped client's types forbid companyId/company in writes; the runtime refusal is tested here
       await assert.rejects(db.client.create({ data: { name: "mc-nb", projects: { createMany: { data: [{ name: "x", location: "x", startDate: new Date(), companyId: B }] } } } }), isScopeError);
+      // @ts-expect-error -- the scoped client's types forbid companyId/company in writes; the runtime refusal is tested here
       await assert.rejects(db.client.create({ data: { name: "mc-nb2", projects: { create: { name: "x", location: "x", startDate: new Date(), companyId: B } } } }), isScopeError);
       // Nested connect / connectOrCreate to B's rig fails (P2025); to A's rig works.
       await assert.rejects(db.project.update({ where: { id: p.id }, data: { assignedRig: { connect: { id: bRig } } } }), isNotFound);
@@ -124,6 +129,7 @@ async function main() {
       await db.client.update({ where: { id: aClient }, data: { projects: { updateMany: { where: {}, data: { location: "a-only" } } } } });
       // createMany / createManyAndReturn.
       assert.equal((await db.inventorySupplier.createMany({ data: [{ name: "mc-s1" }, { name: "mc-s2" }] })).count, 2);
+      // @ts-expect-error -- the scoped client's types forbid companyId/company in writes; the runtime refusal is tested here
       await assert.rejects(db.inventorySupplier.createMany({ data: [{ name: "mc-s3" }, { name: "mc-s4", companyId: B }] }), isScopeError);
       const returned = await db.inventoryLocation.createManyAndReturn({ data: [{ name: "mc-l1" }] });
       assert.equal(returned[0].companyId, A);
@@ -139,6 +145,7 @@ async function main() {
       await assert.rejects(db.appSetting.upsert({ where: { companyId_key: { companyId: B, key: bKey } }, create: { key: bKey, valueJson: "{}" }, update: {} }), isScopeError);
       const up = await db.appSetting.upsert({ where: { companyId_key: { companyId: A, key: "mc-a-setting" } }, create: { key: "mc-a-setting", valueJson: "{}" }, update: { valueJson: "{}" } });
       assert.equal(up.companyId, A);
+      // @ts-expect-error -- the scoped client's types forbid companyId/company in writes; the runtime refusal is tested here
       await assert.rejects(db.appSetting.upsert({ where: { key: "mc-a-setting" } as never, create: { key: "x", valueJson: "{}" }, update: { companyId: B } }), isScopeError);
       // Global models: Role read-only; Company read-only and only the current company.
       await assert.rejects(db.role.create({ data: { name: "mc-role" } }), isScopeError);
