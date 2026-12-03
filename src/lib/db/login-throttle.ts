@@ -185,6 +185,24 @@ export async function reserveSendAttempt(keys: SendThrottleKeys, random: () => n
 }
 
 /**
+ * Password reset sends get their own bucket (`sr:` / `sri:`, Sentinel B2-07): the same caps and 1 h window as
+ * SEND_THROTTLE, but signup or verification spam against an address (or from a shared IP) can no longer use up
+ * the owner's reset mail. Purged with the other `s%` keys.
+ */
+export function resetSendThrottleKeys(input: { email: string; ip: string }): SendThrottleKeys {
+  const email = input.email.trim().toLowerCase();
+  const ip = input.ip.trim();
+  return {
+    email: "sr:" + sha256(`v2|reset-send|${email}`),
+    ip: ip && ip !== UNKNOWN_IP && ip !== "-" ? "sri:" + sha256(`v2|reset-send-ip|${ip}`) : null
+  };
+}
+
+export async function reserveResetSendAttempt(keys: SendThrottleKeys, random: () => number = Math.random): Promise<boolean> {
+  return reserveSendAttempt(keys, random);
+}
+
+/**
  * Email verification guesses (spec 3.1, `vc:` / `vi:` keys; DROPPABLE-THROTTLE), on top of the 5 tries per code row:
  * at most 5 code attempts per account (or per typed address when it has no account, so the answer is the same)
  * across rows, and 20 per client IP, per 15 minutes. A right code clears the account key; the IP key stays.

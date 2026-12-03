@@ -1,6 +1,7 @@
-// Password reset send throttle (spec 3.1 `s:` keys, shared with signup and re-send; DROPPABLE-THROTTLE): at most
+// Password reset send throttle (`sr:` keys, its own bucket since Sentinel B2-07; DROPPABLE-THROTTLE): at most
 // 10 requests per client IP and 5 per address per hour reach the mailer; over the cap the answer is the same 202 and
-// nothing is issued or mailed. Local disposable Postgres only.
+// nothing is issued or mailed. Signup / verification sends (`s:`) used up for an address or IP do not block reset.
+// Local disposable Postgres only.
 import { settleAfterResponseForTests } from "../src/lib/after-response";
 import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
@@ -8,6 +9,7 @@ import { PrismaClient } from "@prisma/client";
 import { POST as request } from "../src/app/api/auth/password-reset/request/route";
 import { setAccountMailerForTests, type AccountMail } from "../src/lib/auth/accounts/mailer";
 import { RESET_REQUEST_MESSAGE } from "../src/lib/auth/accounts/password-reset";
+import { reserveSendAttempt, sendThrottleKeys } from "../src/lib/db/login-throttle";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 
 async function main() {
@@ -41,7 +43,15 @@ async function main() {
       await ask(one.email, `203.0.113.${i + 1}`);
     }
     assert.equal(mail.length, 5);
-    console.log("reset throttle test passed: s: keys cap reset mail at 10 per IP and 5 per address per hour; same 202");
+
+    // B2-07: the signup / verification bucket used up for an address and an IP; reset mail still goes out.
+    const victim = await mk("victim@example.invalid");
+    for (let i = 0; i < 12; i++) await reserveSendAttempt(sendThrottleKeys({ email: victim.email, ip: "198.51.100.200" }));
+    assert.equal(await reserveSendAttempt(sendThrottleKeys({ email: victim.email, ip: "198.51.100.201" })), false, "s: bucket is full");
+    mail.length = 0;
+    await ask(victim.email, "198.51.100.200");
+    assert.deepEqual(mail.map((m) => [m.kind, m.to]), [["password_reset", victim.email]], "reset has its own bucket");
+    console.log("reset throttle test passed: sr: keys cap reset mail at 10 per IP and 5 per address per hour; same 202; signup spam cannot block reset");
   } finally {
     setAccountMailerForTests(null);
     await base.$disconnect();
