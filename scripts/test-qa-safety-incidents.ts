@@ -51,6 +51,8 @@ async function main() {
       fullName: "Synthetic QA safety reviewer", email: "safety-review-" + randomUUID() + "@example.invalid",
       password: randomBytes(16).toString("hex"), role, isActive: true
     });
+    // The employee edit refuses a password (Sentinel should-fix 1): edits send the profile only.
+    const withoutPassword = <T extends { password?: unknown }>(input: T) => { const { password: _password, ...rest } = input; return rest; };
     const reviewerInput = testEmployee("ADMIN");
     await expect(employees.POST(employeeRequest(officeToken, "POST", { ...reviewerInput, isSafetyReviewer: true })), 403, false);
     await expect(employees.POST(employeeRequest(adminToken, "POST", { ...testEmployee("OFFICE"), isSafetyReviewer: true })), 400, false);
@@ -77,7 +79,7 @@ async function main() {
     const patch = (session: string, command: string, revision: number, changes: object = {}) =>
       detail.PATCH(request(session, "PATCH", { ...changes, command, revision }), ctx);
     await expect(detail.GET(request(reviewerToken), ctx), 404);
-    await expect(updateEmployee(officeToken, reviewer.id, { ...reviewerInput, isSafetyReviewer: true }), 403, false);
+    await expect(updateEmployee(officeToken, reviewer.id, withoutPassword({ ...reviewerInput, isSafetyReviewer: true })), 403, false);
     // M2: a Manager may not edit or deactivate an Admin, including granting the safety-reviewer flag.
     const { password: _reviewerPassword, ...reviewerProfile } = reviewerInput;
     void _reviewerPassword;
@@ -96,12 +98,12 @@ async function main() {
     await expect(detail.GET(request(reporterToken), ctx), 404);
     assert.equal((await expect(detail.GET(request(reviewerToken), ctx), 200)).incident.description, payload.description);
     assert.equal((await expect(detail.GET(request(appointedToken), ctx), 200)).incident.description, payload.description);
-    const demoted = await expect(updateEmployee(adminToken, appointed.id, { ...appointedInput, role: "FIELD" }), 200, false);
+    const demoted = await expect(updateEmployee(adminToken, appointed.id, withoutPassword({ ...appointedInput, role: "FIELD" })), 200, false);
     assert.equal(demoted.data.isSafetyReviewer, false);
     await expect(detail.GET(request(appointedToken), ctx), 401); // the role change ended the old session
     appointedToken = await token(appointed); // signs in again as Field
     await expect(detail.GET(request(appointedToken), ctx), 404);
-    await expect(updateEmployee(appointedToken, reviewer.id, { ...reviewerInput, isSafetyReviewer: false }), 403, false);
+    await expect(updateEmployee(appointedToken, reviewer.id, withoutPassword({ ...reviewerInput, isSafetyReviewer: false })), 403, false);
     const officeList = await expect(list.GET(request(officeToken)), 200);
     assert.equal(officeList.canCoordinate, true);
     assert.equal(officeList.canReview, false);
@@ -152,10 +154,10 @@ async function main() {
     // M2: a Manager can never remove an Admin account; an Admin still gets the history guard (409).
     await expect(employeeEdit.DELETE(employeeRequest(managerToken, "DELETE"), { params: Promise.resolve({ employeeId: reviewer.id }) }), 403, false);
     await expect(employeeEdit.DELETE(employeeRequest(adminToken, "DELETE"), { params: Promise.resolve({ employeeId: reviewer.id }) }), 409, false);
-    const disabled = await expect(updateEmployee(adminToken, reviewer.id, { ...reviewerInput, isActive: false }), 200, false);
+    const disabled = await expect(updateEmployee(adminToken, reviewer.id, withoutPassword({ ...reviewerInput, isActive: false })), 200, false);
     assert.equal(disabled.data.isSafetyReviewer, false);
     await expect(detail.GET(request(reviewerToken), ctx), 403);
-    await expect(updateEmployee(managerToken, reviewer.id, reviewerInput), 403, false);
+    await expect(updateEmployee(managerToken, reviewer.id, withoutPassword(reviewerInput)), 403, false);
     await expect(updateEmployee(managerToken, reviewer.id, { ...reviewerProfile, isActive: true }), 403, false);
     const reactivated = await expect(updateEmployee(adminToken, reviewer.id, reviewerProfile), 200, false);
     assert.equal(reactivated.data.isSafetyReviewer, false);

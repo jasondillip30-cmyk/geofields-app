@@ -181,13 +181,16 @@ function EmployeeSetupPageContent() {
               onChange={(value) => setForm((current) => ({ ...current, email: value }))}
               required
             />
-            <Input
-              label={form.id ? "New Password (optional)" : "Password"}
-              type="password"
-              value={form.password}
-              onChange={(value) => setForm((current) => ({ ...current, password: value }))}
-              required={!form.id}
-            />
+            {/* Editing: no password field (sign-in uses the person's own account password; they reset it themselves). */}
+            {!form.id && (
+              <Input
+                label="Password"
+                type="password"
+                value={form.password}
+                onChange={(value) => setForm((current) => ({ ...current, password: value }))}
+                required
+              />
+            )}
             <Select
               label="Role"
               value={form.role}

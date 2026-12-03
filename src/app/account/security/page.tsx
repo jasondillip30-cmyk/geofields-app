@@ -51,6 +51,12 @@ export default function AccountSecurityPage() {
 
   const start = () => run(async () => {
     const r = await post("/api/account/2fa/enroll");
+    if (r.payload.code === "EMAIL_VERIFICATION_REQUIRED") {
+      // Proof of the mailbox comes first (Sentinel must-fix 3): send a code, then the verification page.
+      await post("/api/auth/verify-email/resend");
+      router.push(typeof r.payload.next === "string" ? r.payload.next : "/verify-email");
+      return;
+    }
     if (!r.ok) { setError(r.payload.message || "Could not start setup."); await load(); return; }
     setPending(r.payload as Pending);
     setCode("");

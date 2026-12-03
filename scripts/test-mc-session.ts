@@ -6,7 +6,7 @@
 // - a revoked, expired or unknown LoginSession row is 401; logout revokes the row;
 // - Account.sessionVersion (sv) and the membership's sessionVersion (msv) are both enforced; a disabled account
 //   and a REMOVED membership are 401;
-// - role change, deactivation and password change through the employees route bump msv: the old token is 401;
+// - role change and deactivation through the employees route bump msv: the old token is 401 (a password field is refused);
 // - a non-ACTIVE company: 403 "This company account is not active.", back to normal when ACTIVE again.
 // Local disposable Postgres only (see scripts/lib/mc-test-db.ts).
 import assert from "node:assert/strict";
@@ -135,10 +135,11 @@ async function main() {
     // No-op edit (same role, still active, no password): no bump.
     assert.equal(await status(put(office, { role: "FIELD" })), 200);
     assert.equal((await fresh(office.id)).sessionVersion, office.sessionVersion);
-    // Password change bumps.
-    assert.equal(await status(put(office, { role: "FIELD", password: "synthetic-pass-123" })), 200);
-    office = await fresh(office.id);
-    assert.equal(await sessionOk(tOffice2), 401, "old token after password change");
+    // A password in the edit is refused (Sentinel should-fix 1: sign-in uses the Account password); nothing changes.
+    assert.equal(await status(put(office, { role: "FIELD", password: "synthetic-pass-123" })), 400);
+    assert.equal((await fresh(office.id)).sessionVersion, office.sessionVersion, "no bump, nothing written");
+    assert.equal((await fresh(office.id)).passwordHash, office.passwordHash);
+    assert.equal(await status(put(office, { role: "FIELD", password: "" })), 200, "an empty password field is ignored");
     // Deactivation bumps (and the user is inactive anyway); reactivation bumps again.
     const tOffice3 = await testSessionToken(office.id);
     assert.equal(await status(put(office, { role: "FIELD", isActive: false })), 200);

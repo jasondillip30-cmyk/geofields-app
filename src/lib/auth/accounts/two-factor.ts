@@ -1,5 +1,7 @@
 // Authenticator-app 2FA (spec 3.1). Enrolment: the pending secret travels in a short-lived signed ticket (the
-// secret inside is AES-GCM encrypted), so nothing is written until the first code is confirmed. Confirm, disable,
+// secret inside is AES-GCM encrypted), so nothing is written until the first code is confirmed. The ticket is bound
+// to the enrolling session (`jti`) and signed with its own key; enrolment needs a verified email (proof of the
+// mailbox, Sentinel must-fix 3), so a password alone cannot claim an Admin's second factor. Confirm, disable,
 // and use of a recovery code bump Account.sessionVersion (all sessions end; the caller issues a fresh one),
 // write AccountEvent and send a security notice. TOTP steps are single use (totpLastStep).
 import { SignJWT, jwtVerify } from "jose";
@@ -9,30 +11,34 @@ import { getAccountMailer } from "@/lib/auth/accounts/mailer";
 import { accountHasTotpRequiredMembership } from "@/lib/auth/accounts/memberships";
 import { consumeRecoveryCode, replaceRecoveryCodes } from "@/lib/auth/accounts/recovery-codes";
 import { decryptTotpSecret, encryptTotpSecret, generateTotpSecret, otpauthUri, verifyTotp } from "@/lib/auth/accounts/totp";
-import { resolveAuthSecretBytes } from "@/lib/auth/secret";
+import { purposeKey } from "@/lib/auth/purpose-keys";
 import { accountSessionVersionBump } from "@/lib/auth/session-version";
 import { unscopedPrisma } from "@/lib/db/unscoped";
 
 const ENROLL_TTL_SECONDS = 10 * 60;
 const ENROLL_TYP = "totp_enroll";
 
-export async function beginTotpEnrollment(accountId: string) {
-  const account = await unscopedPrisma.account.findUnique({ where: { id: accountId }, select: { email: true, totpEnrolledAt: true, disabledAt: true } });
+export class EmailVerificationRequiredError extends Error {}
+
+/** `sessionJti`: the LoginSession of the enrolling browser; only that session can confirm. */
+export async function beginTotpEnrollment(accountId: string, sessionJti: string) {
+  const account = await unscopedPrisma.account.findUnique({ where: { id: accountId }, select: { email: true, totpEnrolledAt: true, disabledAt: true, emailVerifiedAt: true } });
   if (!account || account.disabledAt) throw new Error("Account not available.");
   if (account.totpEnrolledAt) return { alreadyEnrolled: true as const };
+  if (!account.emailVerifiedAt) throw new EmailVerificationRequiredError("Verify your email before setting up an authenticator.");
   const secret = generateTotpSecret();
-  const ticket = await new SignJWT({ typ: ENROLL_TYP, accountId, enc: encryptTotpSecret(secret) })
-    .setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime(`${ENROLL_TTL_SECONDS}s`).sign(resolveAuthSecretBytes());
+  const ticket = await new SignJWT({ typ: ENROLL_TYP, accountId, jti: sessionJti, enc: encryptTotpSecret(secret) })
+    .setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime(`${ENROLL_TTL_SECONDS}s`).sign(purposeKey("totp-enroll"));
   // The secret and URI go to the enrolling browser only (QR code); never log them.
   return { alreadyEnrolled: false as const, ticket, secret, otpauthUri: otpauthUri(secret, account.email) };
 }
 
 /** Returns the 10 new recovery codes (show once) or null for a wrong code / bad ticket. */
-export async function confirmTotpEnrollment(accountId: string, ticket: string, code: string, now = Date.now()): Promise<string[] | null> {
+export async function confirmTotpEnrollment(accountId: string, sessionJti: string, ticket: string, code: string, now = Date.now()): Promise<string[] | null> {
   let enc: string;
   try {
-    const { payload } = await jwtVerify(ticket, resolveAuthSecretBytes());
-    if (payload.typ !== ENROLL_TYP || payload.accountId !== accountId || typeof payload.enc !== "string") return null;
+    const { payload } = await jwtVerify(ticket, purposeKey("totp-enroll"), { algorithms: ["HS256"], requiredClaims: ["exp"] });
+    if (payload.typ !== ENROLL_TYP || payload.accountId !== accountId || payload.jti !== sessionJti || typeof payload.enc !== "string") return null;
     enc = payload.enc;
   } catch {
     return null;
@@ -41,7 +47,7 @@ export async function confirmTotpEnrollment(accountId: string, ticket: string, c
   if (step === null) return null;
   const codes = await unscopedPrisma.$transaction(async (tx) => {
     const updated = await tx.account.updateMany({
-      where: { id: accountId, totpEnrolledAt: null, disabledAt: null },
+      where: { id: accountId, totpEnrolledAt: null, disabledAt: null, emailVerifiedAt: { not: null } },
       data: { totpSecretEnc: enc, totpEnrolledAt: new Date(now), totpLastStep: step, ...accountSessionVersionBump("2fa") }
     });
     if (updated.count !== 1) return null;

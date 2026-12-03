@@ -19,7 +19,7 @@ async function handlePOST(request: NextRequest) {
   // Throttle (permanent, src/lib/db/auth-throttle.ts): t: / ti: of spec 3.1, checked and counted before the code check.
   const throttleKeys = twoFactorThrottleKeys({ accountId: auth.session.accountId, ip: attemptClientIp(request) });
   if (!(await reserveTwoFactorAttempt(throttleKeys))) return accountJson({ message: TOO_MANY_ATTEMPTS_MESSAGE }, 429);
-  const recoveryCodes = await confirmTotpEnrollment(auth.session.accountId, ticket, code);
+  const recoveryCodes = await confirmTotpEnrollment(auth.session.accountId, auth.session.jti, ticket, code);
   if (!recoveryCodes) return accountJson({ message: "That code is not valid or has expired." }, 400);
   await clearTwoFactorThrottle(throttleKeys);
   const amr = auth.session.amr.includes("google") ? auth.session.amr : (["pwd", "totp"] as const);

@@ -1,4 +1,3 @@
-import { hash } from "bcryptjs";
 import { UserRole } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -37,18 +36,21 @@ async function handlePUT(
     return NextResponse.json({ message: "fullName and email are required." }, { status: 400 });
   }
 
+  // Sentinel should-fix 1 (finding 4): sign-in checks the person's Account password, so writing User.passwordHash
+  // here would look like a reset while the old password still worked. Refused until account password reset exists.
+  if (body?.password !== undefined && body?.password !== null && body?.password !== "") {
+    return NextResponse.json({ message: "Passwords cannot be changed here. The person resets their own password from the sign-in page." }, { status: 400 });
+  }
+
   const role = parseRole(body?.role);
   try {
-    const [roleRef, passwordHash] = await Promise.all([
-      prisma.role.findUnique({ where: { name: role } }),
-      typeof body?.password === "string" && body.password.length >= 8 ? hash(body.password, 10) : undefined
-    ]);
+    const roleRef = await prisma.role.findUnique({ where: { name: role } });
     const updated = await prisma.$transaction(async (tx) => {
       const { actor, target } = await lockEmployeeAccess(tx, auth.session.userId, employeeId);
       if (!target) throw new EmployeeAccessError("Employee not found.", 404);
       const isActive = body?.isActive !== false;
       const isSafetyReviewer = resolveSafetyReviewerFlag(body?.isSafetyReviewer, role, isActive, target.isSafetyReviewer);
-      assertEmployeeChangeAllowed(actor, target, { role, isSafetyReviewer, passwordChanged: Boolean(passwordHash) });
+      assertEmployeeChangeAllowed(actor, target, { role, isSafetyReviewer, passwordChanged: false });
       const employee = await tx.user.update({
         where: { id: employeeId },
         data: {
@@ -62,9 +64,8 @@ async function handlePUT(
           currentAssignment: typeof body?.currentAssignment === "string" ? body.currentAssignment.trim() : null,
           isActive,
           isSafetyReviewer,
-          ...(passwordHash ? { passwordHash } : {}),
-          // Spec 3.2/3.3: role change, (de)activation and password change end that user's sessions.
-          ...sessionVersionBump({ roleChanged: role !== target.role, activeChanged: isActive !== target.isActive, passwordChanged: Boolean(passwordHash) })
+          // Spec 3.2/3.3: role change and (de)activation end that user's sessions.
+          ...sessionVersionBump({ roleChanged: role !== target.role, activeChanged: isActive !== target.isActive })
         },
         select: {
           id: true,

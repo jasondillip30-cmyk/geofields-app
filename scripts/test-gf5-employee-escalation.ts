@@ -30,7 +30,7 @@ async function main() {
     await put(manager, manager, profile(manager, { role: "ADMIN" }), 403, "manager promotes self");
     await put(manager, field, profile(field, { role: "ADMIN" }), 403, "manager promotes field to admin");
     await put(manager, admin2, profile(admin2, { role: "FIELD" }), 403, "manager demotes admin");
-    await put(manager, admin2, profile(admin2, { password: "synthetic-reset-" + randomUUID() }), 403, "manager resets admin password");
+    await put(manager, admin2, profile(admin2, { password: "synthetic-reset-" + randomUUID() }), 400, "manager resets admin password (refused for everyone: Sentinel should-fix 1)");
     await call(employeeEdit.DELETE(await request(`/api/employees/${admin2.id}`, manager, undefined, "DELETE"), params({ employeeId: admin2.id })), 403, "manager deletes admin");
     // M2 residual: a Manager may not edit, rename, or deactivate an Admin either.
     await put(manager, admin2, profile(admin2, { title: "Ops" }), 403, "manager edits admin title");

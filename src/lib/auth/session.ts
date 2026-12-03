@@ -12,6 +12,7 @@ import {
   VERIFY_STEP_TTL_SECONDS,
   VERIFY_STEP_TYP
 } from "@/lib/auth/session-config";
+import { purposeKey } from "@/lib/auth/purpose-keys";
 import { resolveAuthSecretBytes } from "@/lib/auth/secret";
 import { parseAccountClaims, parseSessionClaims } from "@/lib/auth/session-claims";
 import type { AccountOnlySession, AuthSession, SessionAmr } from "@/lib/auth/session-types";
@@ -97,13 +98,13 @@ export async function signTwoFactorChallenge(input: { accountId: string; challen
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${TWO_FACTOR_CHALLENGE_TTL_SECONDS}s`)
-    .sign(resolveAuthSecretBytes());
+    .sign(purposeKey("2fa-challenge"));
 }
 
 export async function verifyTwoFactorChallenge(token: unknown): Promise<{ accountId: string; challengeId: string } | null> {
   if (typeof token !== "string" || !token) return null;
   try {
-    const { payload } = await jwtVerify(token, resolveAuthSecretBytes(), { algorithms: ["HS256"] });
+    const { payload } = await jwtVerify(token, purposeKey("2fa-challenge"), { algorithms: ["HS256"], requiredClaims: ["exp"] });
     if (payload.typ !== TWO_FACTOR_CHALLENGE_TYP) return null;
     const { accountId, cid } = payload as Record<string, unknown>;
     if (typeof accountId !== "string" || !accountId || typeof cid !== "string" || !cid) return null;
@@ -119,13 +120,13 @@ export async function signVerifyStepToken(input: { accountId: string; sv: number
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${VERIFY_STEP_TTL_SECONDS}s`)
-    .sign(resolveAuthSecretBytes());
+    .sign(purposeKey("verify-step"));
 }
 
 export async function verifyVerifyStepToken(token: unknown): Promise<{ accountId: string; sv: number } | null> {
   if (typeof token !== "string" || !token) return null;
   try {
-    const { payload } = await jwtVerify(token, resolveAuthSecretBytes(), { algorithms: ["HS256"], requiredClaims: ["exp"] });
+    const { payload } = await jwtVerify(token, purposeKey("verify-step"), { algorithms: ["HS256"], requiredClaims: ["exp"] });
     if (payload.typ !== VERIFY_STEP_TYP) return null;
     const { accountId, sv } = payload as Record<string, unknown>;
     if (typeof accountId !== "string" || !accountId || typeof sv !== "number" || !Number.isInteger(sv)) return null;

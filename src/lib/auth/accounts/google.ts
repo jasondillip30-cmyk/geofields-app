@@ -124,7 +124,13 @@ export async function resolveGoogleAccount(claims: GoogleClaims, ip?: string | n
       return { ok: true, accountId: created.id, outcome: "created" };
     }
     if (existing.disabledAt) return { ok: false };
-    if (!existing.emailVerifiedAt) {
+    // Sentinel should-fix 2 (finding 5): an unverified account that already has memberships is a migrated staff
+    // account (the backfill leaves emailVerifiedAt null), not a squatter's signup: it is treated as verified by
+    // migration (its password and sessions stay; the per-request 2FA rule still applies to Admins and Managers).
+    const migrated = !existing.emailVerifiedAt && (await tx.user.count({ where: { accountId: existing.id } })) > 0;
+    if (migrated) {
+      await tx.account.update({ where: { id: existing.id }, data: { emailVerifiedAt: now, ...accountSessionVersionBump("google_link") } });
+    } else if (!existing.emailVerifiedAt) {
       // Possibly a squatter's signup with this address: the earlier password holder is locked out.
       await tx.account.update({ where: { id: existing.id }, data: { passwordHash: null, emailVerifiedAt: now, ...accountSessionVersionBump("google_link") } });
       await tx.loginSession.updateMany({ where: { accountId: existing.id, revokedAt: null }, data: { revokedAt: now } });

@@ -158,15 +158,19 @@ async function main() {
     const adminMember = await mkMember(A, admin.id, "ADMIN");
     const fieldMember = await mkMember(B, admin.id, "FIELD");
     const live = await ls.createLoginSession({ accountId: admin.id, membershipId: adminMember.id, amr: ["pwd"] });
-    const begun = await tf.beginTotpEnrollment(admin.id);
+    const unverifiedAdmin = await mkAccount("unverified.admin@example.invalid", { passwordHash: h });
+    await assert.rejects(tf.beginTotpEnrollment(unverifiedAdmin.id, "jti-x"), tf.EmailVerificationRequiredError, "mailbox proof before enrolment (Sentinel must-fix 3)");
+    const begun = await tf.beginTotpEnrollment(admin.id, live.id);
     assert.equal(begun.alreadyEnrolled, false);
     if (begun.alreadyEnrolled) throw new Error("unreachable");
     secrets.push(begun.secret, begun.otpauthUri, begun.ticket);
     assert.equal((await db.account.findUniqueOrThrow({ where: { id: admin.id } })).totpSecretEnc, null, "nothing stored before confirmation");
     const now0 = Date.now();
-    assert.equal(await tf.confirmTotpEnrollment(admin.id, begun.ticket, "000000" === totp.totpCode(begun.secret, now0) ? "111111" : "000000", now0), null);
-    assert.equal(await tf.confirmTotpEnrollment(fieldMember.id, begun.ticket, totp.totpCode(begun.secret, now0), now0), null, "ticket bound to its account");
-    const adminCodes = await tf.confirmTotpEnrollment(admin.id, begun.ticket, totp.totpCode(begun.secret, now0), now0);
+    assert.equal(await tf.confirmTotpEnrollment(admin.id, live.id, begun.ticket, "000000" === totp.totpCode(begun.secret, now0) ? "111111" : "000000", now0), null);
+    assert.equal(await tf.confirmTotpEnrollment(fieldMember.id, live.id, begun.ticket, totp.totpCode(begun.secret, now0), now0), null, "ticket bound to its account");
+    const otherSession = await ls.createLoginSession({ accountId: admin.id, membershipId: adminMember.id, amr: ["pwd"] });
+    assert.equal(await tf.confirmTotpEnrollment(admin.id, otherSession.id, begun.ticket, totp.totpCode(begun.secret, now0), now0), null, "ticket bound to the enrolling session (jti)");
+    const adminCodes = await tf.confirmTotpEnrollment(admin.id, live.id, begun.ticket, totp.totpCode(begun.secret, now0), now0);
     assert.ok(adminCodes && adminCodes.length === 10);
     secrets.push(...adminCodes!);
     const enrolled = await db.account.findUniqueOrThrow({ where: { id: admin.id } });
@@ -303,6 +307,19 @@ async function main() {
     const tookOver = await db.account.findUniqueOrThrow({ where: { id: squatted.id } });
     assert.ok(tookOver.passwordHash === null && tookOver.emailVerifiedAt, "earlier password holder locked out");
     assert.ok((await db.loginSession.findUniqueOrThrow({ where: { id: squatLive.id } })).revokedAt);
+    // Sentinel should-fix 2: an unverified account WITH memberships (migrated staff) is verified by migration: linked,
+    // password and sessions kept, nothing wiped.
+    const migrated = await mkAccount("migrated.staff@example.invalid", { passwordHash: h });
+    await mkMember(A, migrated.id, "ADMIN");
+    const migratedLive = await ls.createLoginSession({ accountId: migrated.id, membershipId: null, amr: ["pwd"] });
+    const mg = await g.resolveGoogleAccount({ ...claims!, sub: "google-sub-6", email: "migrated.staff@example.invalid" });
+    assert.equal(mg.ok && mg.outcome, "linked");
+    const migratedAfter = await db.account.findUniqueOrThrow({ where: { id: migrated.id } });
+    assert.equal(migratedAfter.passwordHash, h, "migrated staff keep their password");
+    assert.ok(migratedAfter.emailVerifiedAt, "verified by migration");
+    assert.equal(migratedAfter.sessionVersion, migrated.sessionVersion + 1, "Google link still bumps sv");
+    assert.equal((await db.loginSession.findUniqueOrThrow({ where: { id: migratedLive.id } })).revokedAt, null, "rows not mass-revoked (sv bump ends them)");
+    await db.accountIdentity.deleteMany({ where: { subject: "google-sub-6" } });
     // Step 5: a sub already linked elsewhere wins over the email.
     assert.deepEqual(await g.resolveGoogleAccount({ ...claims!, sub: "google-sub-4", email: "g.user@example.invalid" }), { ok: true, accountId: before4.id, outcome: "signed_in" }, "sub wins; no merge");
     assert.equal(await db.accountIdentity.count(), 3);

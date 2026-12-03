@@ -10,13 +10,39 @@ import { unscopedPrisma } from "@/lib/db/unscoped";
 export type Amr = SessionAmr;
 type Db = Pick<Prisma.TransactionClient, "loginSession">;
 
-export async function createLoginSession(input: { accountId: string; membershipId: string | null; amr: Amr[]; now?: Date; db?: Db }) {
+export async function createLoginSession(input: { accountId: string; membershipId: string | null; amr: Amr[]; now?: Date; db?: Db; random?: () => number }) {
   const now = input.now ?? new Date();
   const db = input.db ?? unscopedPrisma;
-  return db.loginSession.create({
+  const row = await db.loginSession.create({
     data: { accountId: input.accountId, membershipId: input.membershipId, amr: [...new Set(input.amr)], expiresAt: new Date(now.getTime() + SESSION_TTL_SECONDS * 1000) },
     select: { id: true, accountId: true, membershipId: true, amr: true, expiresAt: true }
   });
+  if (!input.db && (input.random ?? Math.random)() < LOGIN_SESSION_PRUNE.chance) await pruneLoginSessions();
+  return row;
+}
+
+/** Sentinel should-fix 7 (finding 12): dead rows are deleted a day after they expired or were revoked. */
+export const LOGIN_SESSION_PRUNE = { keepMs: 24 * 60 * 60 * 1000, batch: 200, chance: 0.05 } as const;
+
+/**
+ * Deletes LoginSession rows that expired or were revoked more than a day ago, at most `limit` per call (no cron: a
+ * few percent of new sessions run it). Such a row can no longer pass the per-request check either way; the day
+ * keeps recent ones for troubleshooting. Never fails a sign-in (returns 0).
+ */
+export async function pruneLoginSessions(limit: number = LOGIN_SESSION_PRUNE.batch): Promise<number> {
+  try {
+    const before = new Date(Date.now() - LOGIN_SESSION_PRUNE.keepMs);
+    const dead = await unscopedPrisma.loginSession.findMany({
+      where: { OR: [{ expiresAt: { lt: before } }, { revokedAt: { lt: before } }] },
+      select: { id: true },
+      orderBy: { createdAt: "asc" },
+      take: limit
+    });
+    if (dead.length === 0) return 0;
+    return (await unscopedPrisma.loginSession.deleteMany({ where: { id: { in: dead.map((r) => r.id) } } })).count;
+  } catch {
+    return 0; // housekeeping only
+  }
 }
 
 export async function revokeLoginSession(id: string, db: Db = unscopedPrisma) {
