@@ -32,10 +32,11 @@ async function main() {
     const ls = await import("../src/lib/auth/accounts/login-sessions");
     const ms = await import("../src/lib/auth/accounts/memberships");
     const g = await import("../src/lib/auth/accounts/google");
-    const { setAccountMailerForTests } = await import("../src/lib/auth/accounts/mailer");
+    const { setAccountMailerForTests, unconfiguredResendMailer } = await import("../src/lib/auth/accounts/mailer");
     type Mail = import("../src/lib/auth/accounts/mailer").AccountMail;
     const mail: Mail[] = [];
     setAccountMailerForTests({ async send(m) { mail.push(m); } });
+    await assert.rejects(() => unconfiguredResendMailer.send({ kind: "signup_existing", to: "x@example.invalid" }), /not configured/);
 
     // Passwords.
     assert.equal(pw.passwordProblem("short-pw1"), "too_short");
@@ -216,9 +217,15 @@ async function main() {
     assert.equal(ms.needsTwoFactorEnrollment({ role: "MANAGER", amr: ["pwd"], totpEnrolledAt: null }), true);
     assert.equal(ms.needsTwoFactorEnrollment({ role: "ADMIN", amr: ["pwd", "totp"], totpEnrolledAt: new Date() }), false);
     assert.equal(ms.needsTwoFactorEnrollment({ role: "FIELD", amr: ["pwd"], totpEnrolledAt: null }), false);
-    assert.equal(ms.needsTwoFactorEnrollment({ role: "ADMIN", amr: ["google"], totpEnrolledAt: null }), false, "Google skips it by default");
-    process.env.REQUIRE_TOTP_FOR_GOOGLE_ADMINS = "true";
-    assert.equal(ms.needsTwoFactorEnrollment({ role: "ADMIN", amr: ["google"], totpEnrolledAt: null }), true, "...unless the flag is on");
+    delete process.env.REQUIRE_TOTP_FOR_GOOGLE_ADMINS;
+    assert.equal(ms.needsTwoFactorEnrollment({ role: "ADMIN", amr: ["google"], totpEnrolledAt: null }), true, "unset: Google Admin must have TOTP");
+    assert.equal(ms.needsTwoFactorEnrollment({ role: "MANAGER", amr: ["google"], totpEnrolledAt: null }), true, "unset: Google Manager must have TOTP");
+    assert.equal(ms.needsTwoFactorEnrollment({ role: "ADMIN", amr: ["google"], totpEnrolledAt: new Date() }), false, "enrolled Google Admin is fine");
+    assert.equal(ms.needsTwoFactorEnrollment({ role: "FIELD", amr: ["google"], totpEnrolledAt: null }), false, "Field is not required");
+    process.env.REQUIRE_TOTP_FOR_GOOGLE_ADMINS = "";
+    assert.equal(ms.needsTwoFactorEnrollment({ role: "ADMIN", amr: ["google"], totpEnrolledAt: null }), true, "empty env still on");
+    process.env.REQUIRE_TOTP_FOR_GOOGLE_ADMINS = "false";
+    assert.equal(ms.needsTwoFactorEnrollment({ role: "ADMIN", amr: ["google"], totpEnrolledAt: null }), false, "explicit false turns Google TOTP off");
     delete process.env.REQUIRE_TOTP_FOR_GOOGLE_ADMINS;
 
     // Google OIDC against a mocked IdP.

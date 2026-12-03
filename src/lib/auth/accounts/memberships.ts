@@ -47,13 +47,18 @@ export function chooseMembership(memberships: AccountMembership[], lastMembershi
 export const roleRequiresTotp = (role: UserRole) => role === "ADMIN" || role === "MANAGER";
 
 /**
- * Spec 3.1/3.2: an ADMIN or MANAGER membership needs an enrolled authenticator, except for a Google session (unless
- * REQUIRE_TOTP_FOR_GOOGLE_ADMINS is on). Checked on every request against the active company's membership role.
+ * Jason, Dec 2, 2026 10:58 PM: an ADMIN or MANAGER membership needs an enrolled authenticator, including Google
+ * sessions. REQUIRE_TOTP_FOR_GOOGLE_ADMINS defaults ON; only the exact value "false" turns the Google case off.
+ * Checked on every request against the active company's membership role.
  */
+export function requireTotpForGoogleAdmins() {
+  return process.env.REQUIRE_TOTP_FOR_GOOGLE_ADMINS !== "false";
+}
+
 export function needsTwoFactorEnrollment(input: { role: UserRole; amr: readonly string[]; totpEnrolledAt: Date | null }) {
   if (!roleRequiresTotp(input.role)) return false;
   const google = input.amr.includes("google" satisfies Amr);
-  if (google && process.env.REQUIRE_TOTP_FOR_GOOGLE_ADMINS !== "true") return false;
+  if (google && !requireTotpForGoogleAdmins()) return false;
   return !input.totpEnrolledAt;
 }
 

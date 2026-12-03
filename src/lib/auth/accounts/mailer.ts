@@ -1,5 +1,6 @@
-// Account email behind an interface (spec 3.1). The provider is not chosen yet (needs Jason's approval), so the
-// default is a stub that sends nothing and logs nothing: messages carry codes and links, which are secrets.
+// Account email behind an interface (spec 3.1). Provider is Resend (Jason, Dec 2, 2026 10:58 PM, free plan);
+// Jason creates the account and key near go-live. Until then the default is a stub that sends nothing and logs
+// nothing: messages carry codes and links, which are secrets. No Resend dependency and no API key in this repo.
 export type AccountMail =
   | { kind: "verify_email"; to: string; code: string; linkPath: string; expiresAt: Date }
   | { kind: "password_reset"; to: string; linkPath: string; expiresAt: Date }
@@ -12,7 +13,14 @@ export interface AccountMailer {
 
 const stubMailer: AccountMailer = {
   async send() {
-    // Intentionally empty: no email provider is approved yet, and nothing is logged.
+    // Intentionally empty: Resend is not configured yet, and nothing is logged.
+  }
+};
+
+/** Named placeholder for the chosen provider. Throws until the key is added near go-live. Not the default. */
+export const unconfiguredResendMailer: AccountMailer = {
+  async send() {
+    throw new Error("not configured");
   }
 };
 
