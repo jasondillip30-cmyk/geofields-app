@@ -7,6 +7,7 @@ import { recordAuditLog } from "@/lib/audit";
 import { canGrantRole, parseMemberRole } from "@/lib/auth/member-rules";
 import { sessionVersionBump } from "@/lib/auth/session-version";
 import { requireCompanyId } from "@/lib/db/company-context";
+import { issueAdminResetLink } from "@/lib/auth/accounts/admin-reset";
 import { verifyAccountOfApprovedMembership } from "@/lib/auth/accounts/approval-verification";
 import { revokeMembershipSessions } from "@/lib/auth/accounts/login-sessions";
 import { assertEmployeeChangeAllowed, assertLastAdminKept, auditMembershipChange, auditSafetyReviewerChange, EmployeeAccessError, lockEmployeeAccess } from "@/lib/employee-reviewer-access";
@@ -136,4 +137,37 @@ export async function leaveCompany(membershipId: string, now = new Date()) {
   });
   await revokeMembershipSessions(left);
   return { id: left, status: "REMOVED" as const };
+}
+
+/**
+ * Wave 1 (plan 9, Resend deferred): an ADMIN makes a password reset link for an ACTIVE member of THEIR company, to copy to the person.
+ * The member is found through this company's membership rows only (another company's id is a 404), the account must not also belong to
+ * another company (409: the link would open that company too), the link lasts 24 hours, is single use and replaces any other live reset
+ * link of the account. Audited (actor, target membership and account, company, expiry), never the link. Nothing is mailed.
+ */
+export async function issueMemberResetLink(actorId: string, membershipId: string) {
+  return prisma.$transaction(async (tx) => {
+    const { actor, target } = await lockEmployeeAccess(tx, actorId, membershipId);
+    if (actor.role !== "ADMIN") throw new EmployeeAccessError("Only an Admin can make a password reset link.", 403);
+    if (!target) throw new EmployeeAccessError("Member not found.", 404);
+    const row = await tx.user.findFirst({ where: { id: target.id }, select: { accountId: true, status: true } });
+    if (!row?.accountId || row.status !== "ACTIVE") throw new EmployeeAccessError("A reset link can only be made for an active member.", 409);
+    const companyId = requireCompanyId("issueMemberResetLink");
+    const issued = await issueAdminResetLink(row.accountId, companyId);
+    if (!issued.ok) {
+      throw new EmployeeAccessError(
+        issued.reason === "shared_account"
+          ? "This person also belongs to another company, so a link from here would give access to that company too. They need to reset their own password."
+          : "This person cannot sign in.",
+        409
+      );
+    }
+    await recordAuditLog({
+      db: tx, module: "employees", entityType: "employee", entityId: target.id, action: "password_reset_link_issued",
+      description: `Made a password reset link for ${target.fullName} (valid 24 hours, single use).`,
+      after: { accountId: row.accountId, companyId, membershipId: target.id, expiresAt: issued.expiresAt.toISOString(), revokedOtherLinks: issued.revokedOtherLinks },
+      actor: { id: actor.id, name: actor.fullName, role: actor.role }
+    });
+    return { path: issued.linkPath, expiresAt: issued.expiresAt.toISOString() };
+  });
 }

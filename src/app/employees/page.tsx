@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { JoinLinksPanel, OpenInvitesPanel, PendingApprovalsPanel } from "@/components/employees/member-access-panels";
+import { JoinLinksPanel, OpenInvitesPanel, PendingApprovalsPanel, ShownOnceLink } from "@/components/employees/member-access-panels";
 import { AccessGate } from "@/components/layout/access-gate";
+import { useRole } from "@/components/layout/role-provider";
 import { Card, MetricCard } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { isSafetyReviewerEligible } from "@/lib/safety-incident-policy";
@@ -29,6 +30,21 @@ export default function EmployeesPage() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { role: viewerRole } = useRole();
+  const [resetLink, setResetLink] = useState<{ name: string; url: string; expiresAt: string } | null>(null);
+
+  async function makeResetLink(employee: Employee) {
+    setNotice(null);
+    setError(null);
+    setResetLink(null);
+    const response = await fetch(`/api/members/${employee.id}/reset-link`, { method: "POST" });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      setError(payload?.message || "Unable to make a reset link.");
+      return;
+    }
+    setResetLink({ name: employee.fullName, url: `${window.location.origin}${payload.data.path}`, expiresAt: payload.data.expiresAt });
+  }
 
   async function loadEmployees() {
     setLoading(true);
@@ -99,6 +115,14 @@ export default function EmployeesPage() {
           </p>
         ) : null}
 
+        {resetLink ? (
+          <ShownOnceLink
+            url={resetLink.url}
+            heading={`Password reset link for ${resetLink.name}. Copy it now and send it to them; it works once and expires ${new Date(resetLink.expiresAt).toLocaleString()}.`}
+            testId="reset-link-url"
+          />
+        ) : null}
+
         <AccessGate permission="employees:manage">
           <PendingApprovalsPanel employees={employees} onChanged={loadEmployees} />
           <OpenInvitesPanel />
@@ -131,6 +155,15 @@ export default function EmployeesPage() {
                       Edit
                     </Link>
                   </AccessGate>
+                  {viewerRole === "ADMIN" && employee.status === "ACTIVE" ? (
+                    <button
+                      type="button"
+                      className="rounded-md border border-slate-200 px-2 py-1 text-xs text-ink-700 hover:bg-slate-50"
+                      onClick={() => void makeResetLink(employee)}
+                    >
+                      Reset link
+                    </button>
+                  ) : null}
                   <AccessGate permission="employees:manage">
                     <button
                       type="button"

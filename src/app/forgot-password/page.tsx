@@ -31,6 +31,9 @@ export default function ForgotPasswordPage() {
   return (
     <Card title="Reset your password">
       <p className="mt-1 text-sm text-ink-600">Enter your account email. We will send a link to choose a new password.</p>
+      <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-ink-800" data-testid="forgot-ask-admin">
+        Email is not switched on yet. If no email arrives, ask your company Admin for a password reset link (Employees page, Reset link).
+      </p>
       {notice ? (
         <p className="mt-5 text-sm text-ink-700" role="status">{notice}</p>
       ) : (

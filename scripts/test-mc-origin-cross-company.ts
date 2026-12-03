@@ -21,7 +21,7 @@ import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
 
 const ROUTES: Array<[string, string]> = [
-  ["POST", "/api/members/m1/remove"], ["POST", "/api/members/m1/deny"], ["POST", "/api/members/m1/approve"], ["POST", "/api/members/leave"],
+  ["POST", "/api/members/m1/remove"], ["POST", "/api/members/m1/deny"], ["POST", "/api/members/m1/approve"], ["POST", "/api/members/m1/reset-link"], ["POST", "/api/members/leave"],
   ["POST", "/api/join-links"], ["DELETE", "/api/join-links/l1"], ["POST", "/api/invites"], ["DELETE", "/api/invites"],
   ["POST", "/api/invites/accept"], ["POST", "/api/join/accept"], ["DELETE", "/api/employees/e1"], ["PUT", "/api/employees/e1"], ["POST", "/api/employees"],
   ["POST", "/api/auth/password-reset/request"], ["POST", "/api/auth/password-reset/confirm"],
