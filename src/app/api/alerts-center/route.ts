@@ -20,6 +20,7 @@ import { withFinancialExpenseApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
 import { parseReceiptSubmissionPayload } from "@/lib/receipt-intake-submission";
 import { requireCompanyId, withCompanyRequest } from "@/lib/db/company-context";
+import { ACTIVE_MEMBER_WHERE } from "@/lib/auth/member-rules";
 
 const RECEIPT_SUBMISSION_REPORT_TYPE = "INVENTORY_RECEIPT_SUBMISSION";
 const UNASSIGNED_RIG_ID = "__unassigned_rig__";
@@ -277,9 +278,7 @@ async function getHandler(request: NextRequest) {
       }
     }),
     prisma.user.findMany({
-      where: {
-        isActive: true
-      },
+      where: ACTIVE_MEMBER_WHERE,
       select: {
         id: true,
         fullName: true
@@ -779,7 +778,7 @@ async function handlePATCH(request: NextRequest) {
       ? await prisma.user.findFirst({
           where: {
             id: assignedOwnerUserId,
-            isActive: true
+            ...ACTIVE_MEMBER_WHERE
           },
           select: {
             id: true,

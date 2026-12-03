@@ -38,7 +38,7 @@ export async function lockEmployeeAccess(tx: ScopedTransactionClient, actorId: s
   const actor = rows.find(({ id }) => id === actorId);
   if (options.requireManager === false) {
     if (!actor || !actor.isActive || actor.status !== "ACTIVE") throw new EmployeeAccessError("Member not found.", 404);
-  } else if (!actor || !isSafetyReviewerEligible(actor.role, actor.isActive)) {
+  } else if (!actor || actor.status !== "ACTIVE" || !isSafetyReviewerEligible(actor.role, actor.isActive)) {
     throw new EmployeeAccessError("Only active Managers and Admins can manage employee access.", 403);
   }
   const activeAdminIds = rows.filter((r) => r.role === "ADMIN" && r.isActive && r.status === "ACTIVE").map((r) => r.id);

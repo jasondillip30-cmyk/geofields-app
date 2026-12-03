@@ -5,6 +5,7 @@ import { APP_SETTINGS } from "@/lib/app-settings/registry";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { prisma } from "@/lib/prisma";
 import { withCompanyRequest } from "@/lib/db/company-context";
+import { ACTIVE_MEMBER_WHERE } from "@/lib/auth/member-rules";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,8 +30,8 @@ async function handleGET(request: NextRequest) {
     updaterIds.length
       ? prisma.user.findMany({ where: { id: { in: updaterIds } }, select: { id: true, fullName: true } })
       : Promise.resolve([]),
-    prisma.user.count({ where: { role: "OFFICE", isActive: true } }),
-    prisma.user.count({ where: { role: "MANAGER", isActive: true } })
+    prisma.user.count({ where: { role: "OFFICE", ...ACTIVE_MEMBER_WHERE } }),
+    prisma.user.count({ where: { role: "MANAGER", ...ACTIVE_MEMBER_WHERE } })
   ]);
   const nameById = new Map(updaters.map((user) => [user.id, user.fullName]));
 

@@ -33,3 +33,14 @@ export function canGrantRole(actorRole: UserRole, role: UserRole, companyId: str
 
 /** Join links never carry ADMIN or MANAGER (DB CHECK too). */
 export const joinLinkRoleAllowed = (role: UserRole, companyId: string) => !isElevatedRole(role) && roleOfferedInCompany(role, companyId);
+
+/**
+ * "A current member" (Sentinel S1): membership status ACTIVE and the active flag on. Every member picker, owner
+ * check and count uses this, not `isActive` alone, so a PENDING or REMOVED row can never be picked even if a writer
+ * ever left its isActive on. (A database CHECK for the same rule needs a migration: not in this change.)
+ */
+export const ACTIVE_MEMBER_WHERE = { status: "ACTIVE", isActive: true } as const;
+
+export function isActiveMember<T extends { status?: string | null; isActive: boolean }>(member: T | null | undefined): member is T {
+  return Boolean(member && member.isActive && member.status === "ACTIVE");
+}

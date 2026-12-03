@@ -5,6 +5,7 @@ import { requireApiPermission } from "@/lib/auth/api-guard";
 import { canAccess, type Permission } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
 import { withCompanyRequest } from "@/lib/db/company-context";
+import { isActiveMember } from "@/lib/auth/member-rules";
 
 const PAGE_SIZE = 20;
 const TEXT_LIMIT = 2000;
@@ -23,9 +24,9 @@ async function authorize(request: NextRequest, permission: Permission) {
   const auth = await requireApiPermission(request, permission);
   if (!auth.ok) return auth;
   const user = await prisma.user.findUnique({
-    where: { id: auth.session.userId }, select: { id: true, role: true, isActive: true }
+    where: { id: auth.session.userId }, select: { id: true, role: true, isActive: true, status: true }
   });
-  return user?.isActive && canAccess(user.role, permission)
+  return isActiveMember(user) && canAccess(user.role, permission)
     ? { ok: true as const, user }
     : { ok: false as const, response: reply({ message: "Workshop update access is not available for this account." }, 403) };
 }

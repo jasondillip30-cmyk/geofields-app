@@ -4,6 +4,7 @@ import { getSessionFromRequest } from "@/lib/auth/session";
 import { enterRequestCompanyContext } from "@/lib/db/company-context";
 import { prisma } from "@/lib/prisma";
 import { isSafetyReviewerEligible } from "@/lib/safety-incident-policy";
+import { isActiveMember } from "@/lib/auth/member-rules";
 
 export const safetyResponse = (body: object, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -29,9 +30,9 @@ export async function safetyActor(request: NextRequest) {
   const session = active.session;
   const user = await prisma.user.findUnique({
     where: { id: session.userId },
-    select: { id: true, role: true, isActive: true, isSafetyReviewer: true }
+    select: { id: true, role: true, isActive: true, status: true, isSafetyReviewer: true }
   });
-  if (!user?.isActive) throw new SafetyInputError("This account is not active.", 403);
+  if (!isActiveMember(user)) throw new SafetyInputError("This account is not active.", 403);
   return {
     id: user.id,
     canCoordinate: user.role === "OFFICE",

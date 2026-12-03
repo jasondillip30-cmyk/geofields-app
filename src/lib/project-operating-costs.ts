@@ -8,6 +8,7 @@ import {
   nextOperatingCostDate, parseOperatingCostCents, parseOperatingCostDate, PROJECT_OPERATING_COST_SOURCE
 } from "@/lib/project-operating-cost-policy";
 import type { ScopedInput, ScopedTransactionClient } from "@/lib/db/scoped-prisma";
+import { ACTIVE_MEMBER_WHERE } from "@/lib/auth/member-rules";
 
 const kinds = ["CREW_PAY", "FOOD", "OTHER"] as const;
 const cadences = ["ONCE", "DAILY", "WEEKLY", "MONTHLY"] as const;
@@ -36,7 +37,7 @@ export async function readProjectOperatingCosts(projectId: string, month: string
       }
     }),
     prisma.user.findMany({
-      where: { isActive: true }, select: { id: true, fullName: true, title: true }, orderBy: { fullName: "asc" }
+      where: ACTIVE_MEMBER_WHERE, select: { id: true, fullName: true, title: true }, orderBy: { fullName: "asc" }
     })
   ]);
   return { plans, entries, employees };
@@ -89,7 +90,7 @@ export async function changeProjectOperatingCosts(projectId: string, actor: Auth
             throw new OperatingCostError("Crew pay uses the first day of the month as its cost period.");
           }
           const employee = await tx.user.findFirst({
-            where: { id: readLabel(body.employeeId), isActive: true },
+            where: { id: readLabel(body.employeeId), ...ACTIVE_MEMBER_WHERE },
             select: { id: true, fullName: true }
           });
           crewJob = readLabel(body.crewJob);
