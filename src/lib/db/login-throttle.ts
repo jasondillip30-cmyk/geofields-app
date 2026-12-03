@@ -263,14 +263,34 @@ export async function reserveInviteAttempt(keys: InviteThrottleKeys, random: () 
   return reserveThrottleKeys(caps, INVITE_THROTTLE.windowMs, INVITE_THROTTLE.lockMs, random);
 }
 
-/** A successful accept: gives back the attempt reserveInviteAttempt counted (never below 0; a live lock stays). */
+/**
+ * A successful accept: gives back the attempt reserveInviteAttempt counted (never below 0; a live lock stays).
+ * Scout block-4 F6: the rows are locked in keyHash order inside a transaction, the same order reserveThrottleKeys
+ * uses, so a release and a concurrent reserve on the same token and IP rows can no longer deadlock (40P01 answered
+ * 500 to a crew joining from one shared IP). The release is best effort: one retry, then it gives up quietly (the
+ * join has already succeeded; at worst one attempt stays counted until the window ends).
+ */
 export async function releaseInviteAttempt(keys: InviteThrottleKeys): Promise<void> {
-  const held = [keys.token, keys.ip].filter((key): key is string => Boolean(key));
+  const held = [keys.token, keys.ip].filter((key): key is string => Boolean(key)).sort();
   if (held.length === 0) return;
-  await unscopedPrisma.$executeRaw`
-    UPDATE "LoginThrottle" SET "failures" = GREATEST("failures" - 1, 0), "updatedAt" = (now() AT TIME ZONE 'UTC')
-    WHERE "keyHash" = ANY(${held}::text[]) AND "failures" > 0
-      AND NOT COALESCE("lockedUntil" > (now() AT TIME ZONE 'UTC'), false)`;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await unscopedPrisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "keyHash" FROM "LoginThrottle" WHERE "keyHash" = ANY(${held}::text[]) ORDER BY "keyHash" FOR UPDATE`;
+        await tx.$executeRaw`
+          UPDATE "LoginThrottle" SET "failures" = GREATEST("failures" - 1, 0), "updatedAt" = (now() AT TIME ZONE 'UTC')
+          WHERE "keyHash" = ANY(${held}::text[]) AND "failures" > 0
+            AND NOT COALESCE("lockedUntil" > (now() AT TIME ZONE 'UTC'), false)`;
+      }, { maxWait: 15_000, timeout: 15_000 });
+      return;
+    } catch (error) {
+      if (attempt >= 2) {
+        const code = (error as { code?: unknown })?.code;
+        console.warn("[invite-throttle] release skipped", typeof code === "string" ? code : "error");
+        return;
+      }
+    }
+  }
 }
 
 // Invite sends (Sentinel B2-04; DROPPABLE-THROTTLE): per inviting member 20 per hour and per company 100 per day,

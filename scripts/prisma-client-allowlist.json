@@ -69,6 +69,7 @@
     "scripts/test-mc-origin-cross-company.ts": "multi-company test: base client seeds two companies, memberships, a join link and an invite (Sentinel N1, N6)",
     "scripts/test-mc-existing-member.ts": "multi-company test: base client seeds members, invites and reads audit rows (Bore block 4 existing-member decision)",
     "scripts/test-mc-receipt-uploads.ts": "security audit Batch C #1 test: base client seeds a membership (synthetic, local disposable Postgres)",
-    "scripts/test-mc-receipt-company.ts": "security audit Batch C #2 test: base client seeds two companies and memberships (synthetic, local disposable Postgres)"
+    "scripts/test-mc-receipt-company.ts": "security audit Batch C #2 test: base client seeds two companies and memberships (synthetic, local disposable Postgres)",
+    "scripts/test-mc-join-concurrency.ts": "Scout block-4 F6 regression test: base client seeds companies, memberships and join links (synthetic, local disposable Postgres)"
   }
 }
