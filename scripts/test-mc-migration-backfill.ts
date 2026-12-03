@@ -80,7 +80,7 @@ async function main() {
 
     // 6. Constraints: NOT NULL, FK to Company, code format CHECK, blob prefix CHECK, transitional default.
     await assert.rejects(db.$executeRawUnsafe(`UPDATE "Rig" SET "companyId" = NULL`), /23502/);
-    await assert.rejects(db.$executeRawUnsafe(`UPDATE "Rig" SET "companyId" = 'cmp_missing'`), /23503/);
+    await assert.rejects(db.$executeRawUnsafe(`UPDATE "Rig" SET "companyId" = 'cmp_missing'`), /23001|23503/); // 23503 (FK, incl. a composite FK from a child row) or 23001 (RESTRICT), whichever Postgres checks first
     for (const code of ["GeoFields", "ab", "12345", "-acme", "acme-", "acme--drilling", "acme_drilling", "a".repeat(33)]) {
       await assert.rejects(
         db.$executeRawUnsafe(`INSERT INTO "Company" (id, name, code, status, "blobPrefix", "updatedAt") VALUES ('cmp_bad', 'Bad', $1, 'PENDING_PAYMENT', 'c/cmp_bad/', now())`, code),
