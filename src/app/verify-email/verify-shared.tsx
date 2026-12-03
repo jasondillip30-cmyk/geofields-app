@@ -3,7 +3,8 @@
 import { useState } from "react";
 
 import { AuthBrandHeader } from "@/components/brand/brand";
-import { getDefaultRouteForRole } from "@/lib/auth/landing";
+import { postLoginTarget } from "@/lib/auth/post-login";
+import { pendingTokenPage } from "@/lib/auth/token-links";
 import type { UserRole } from "@/lib/types";
 
 export const INPUT = "mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 outline-none ring-brand-300 focus:ring";
@@ -18,11 +19,13 @@ export type VerifyPayload = {
   user?: { role: UserRole } | null;
 };
 
-/** Where to go after a successful verification (the server decides; the role's home when it says nothing). */
+/**
+ * Where to go after a successful verification: the server's next step, the role's home when it says nothing.
+ * Scout block-4 F4: an invite or join link still waiting in this tab (the person signed up from it) wins over the
+ * company picker. Same rules as after sign-in (src/lib/auth/post-login.ts; safeNextPath on every path).
+ */
 export function landingFor(payload: VerifyPayload) {
-  if (typeof payload.next === "string") return payload.next;
-  if (payload.user?.role) return getDefaultRouteForRole(payload.user.role);
-  return "/";
+  return postLoginTarget({ requested: null, serverNext: payload.next, role: payload.user?.role ?? null, pendingPage: pendingTokenPage() });
 }
 
 export function Card({ title, children }: { title: string; children: React.ReactNode }) {

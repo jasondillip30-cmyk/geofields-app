@@ -35,6 +35,9 @@ assert.match(login, /from "@\/lib\/auth\/safe-next-path"/);
 assert.doesNotMatch(login, /function sanitizeNextPath/);
 // Multi-company: the server-chosen next (picker, 2FA setup, verification) goes through the helper too, and an invite or
 // join link comes back only as the bare page (the token waits in the tab's sessionStorage, Sentinel S3).
-assert.match(login, /safeNextPath\(payload\?\.next\)/);
-assert.match(login, /\/\^\\\/\(invite\|join\)\$\//);
+// (Since F4 the logic lives in src/lib/auth/post-login.ts, which the login page calls.)
+const postLogin = readFileSync("src/lib/auth/post-login.ts", "utf8");
+assert.match(login, /postLoginTarget\(\{ requested: nextPath, serverNext: payload\?\.next/);
+assert.match(postLogin, /safeNextPath\(input\.serverNext\)|safeNextPath\(serverNext\)/);
+assert.match(postLogin, /\/\^\\\/\(invite\|join\)\$\//);
 console.log(`safe next path passed: ${refused.length} attack values refused, ${allowed.length} same-origin paths kept`);

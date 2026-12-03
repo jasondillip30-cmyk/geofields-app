@@ -4,10 +4,9 @@ import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { getDefaultRouteForRole } from "@/lib/auth/landing";
-import { canAccess } from "@/lib/auth/permissions";
-import { getPermissionForPath } from "@/lib/auth/route-permissions";
+import { postLoginTarget } from "@/lib/auth/post-login";
 import { safeNextPath } from "@/lib/auth/safe-next-path";
+import { pendingTokenPage } from "@/lib/auth/token-links";
 import { AuthBrandHeader } from "@/components/brand/brand";
 import type { UserRole } from "@/lib/types";
 import { useRole } from "@/components/layout/role-provider";
@@ -78,24 +77,9 @@ function LoginContent() {
       } catch { /* Storage can be disabled. */ }
       await refreshSession();
 
-      // An invite or join link the person came from wins over the picker / verification page (accepting it is the
-      // way in); authenticator setup still comes first.
-      if (nextPath && /^\/(invite|join)$/.test(nextPath) && payload?.next !== "/account/security") {
-        router.push(nextPath);
-        router.refresh();
-        return;
-      }
-      const serverNext = safeNextPath(payload?.next);
-      if (serverNext) {
-        // Spec 3.1: authenticator setup (Admin / Manager without one), the company picker, or email verification.
-        router.push(serverNext);
-        router.refresh();
-        return;
-      }
-      const role = payload?.user?.role as UserRole | undefined;
-      const nextPermission = nextPath ? getPermissionForPath(nextPath) : null;
-      const canUseNext = Boolean(role && nextPath && (!nextPermission || canAccess(role, nextPermission)));
-      const redirectPath = canUseNext ? nextPath! : role ? getDefaultRouteForRole(role) : "/";
+      // Scout block-4 F4: an invite or join link the person came from (or one still waiting in this tab) wins over
+      // the picker / verification page; authenticator setup still comes first. See src/lib/auth/post-login.ts.
+      const redirectPath = postLoginTarget({ requested: nextPath, serverNext: payload?.next, role: payload?.user?.role as UserRole | undefined, pendingPage: pendingTokenPage() });
       router.push(redirectPath);
       router.refresh();
     } finally {

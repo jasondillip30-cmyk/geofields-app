@@ -52,3 +52,18 @@ export function forgetStoredToken(kind: TokenLinkKind) {
     // nothing stored
   }
 }
+
+/**
+ * Scout block-4 F4: the invite or join page whose token is still waiting in this tab (the person left it to sign in
+ * or sign up), or null. Browser only; never returns the token itself.
+ */
+export function pendingTokenPage(): string | null {
+  try {
+    for (const kind of ["invite", "join"] as const) {
+      if (window.sessionStorage.getItem(storageKey(kind))) return TOKEN_LINK_PAGES[kind];
+    }
+  } catch {
+    // storage blocked
+  }
+  return null;
+}
