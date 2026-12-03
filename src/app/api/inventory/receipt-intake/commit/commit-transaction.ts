@@ -1,4 +1,4 @@
-import type { InventoryCategory } from "@prisma/client";
+import { Prisma, type InventoryCategory } from "@prisma/client";
 
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import type { ServiceExpenseDescriptor } from "./commit-service-guard";
@@ -22,7 +22,7 @@ import {
   resolveSupplier
 } from "./commit-utils";
 import { RECEIPT_SUBMISSION_REPORT_TYPE } from "./commit-types";
-import { requireCompanyId } from "@/lib/db/company-context";
+import { rawScoped } from "@/lib/db/raw-scoped";
 import type {
   NormalizedIntakeLine,
   ReceiptPurpose,
@@ -96,8 +96,8 @@ export async function runReceiptCommitTransaction(
     if (input.serviceExpense && input.requisitionId) {
       // Two people posting the same service invoice at once must produce one cost: lock the request
       // row and re-check that it is still approved before anything is written.
-      const [locked] = await tx.$queryRaw<Array<{ payloadJson: string | null }>>`
-        SELECT "payloadJson" FROM "SummaryReport" WHERE id = ${input.requisitionId} AND "companyId" = ${requireCompanyId("requisition lock")} FOR UPDATE`;
+      const [locked] = await rawScoped<Array<{ payloadJson: string | null }>>(tx, "requisition lock", (company) => Prisma.sql`
+        SELECT "payloadJson" FROM "SummaryReport" WHERE id = ${input.requisitionId} AND ${company()} FOR UPDATE`);
       if (parsePurchaseRequisitionPayload(locked?.payloadJson ?? null)?.payload.status !== "APPROVED") {
         throw new Error("ServiceRequisitionNotApproved");
       }
@@ -120,7 +120,8 @@ export async function runReceiptCommitTransaction(
     const linkedUsageId = input.parsedRequisition?.payload.sourceUsageRequestId;
     if (linkedUsageId) {
       // Usage approval also locks the request before its item.
-      await tx.$queryRaw`SELECT id FROM "InventoryUsageRequest" WHERE id = ${linkedUsageId} AND "companyId" = ${requireCompanyId("usage request lock")} FOR NO KEY UPDATE`;
+      await rawScoped(tx, "usage request lock", (company) =>
+        Prisma.sql`SELECT id FROM "InventoryUsageRequest" WHERE id = ${linkedUsageId} AND ${company()} FOR NO KEY UPDATE`);
     }
     await lockInventoryStock(tx, input.inventoryActionLines.flatMap((line) =>
       line.mode === "MATCH" && line.selectedItemId ? [line.selectedItemId] : []));

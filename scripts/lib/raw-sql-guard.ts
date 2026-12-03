@@ -1,32 +1,25 @@
-// Sentinel F4 / spec 6.4: hand-written SQL in src/ must be company-filtered.
-// - `$queryRawUnsafe` / `$executeRawUnsafe` are not allowed in src/.
-// - Every tagged `$queryRaw` / `$executeRaw` template must mention "companyId", unless the line above
-//   says `// tenant-safe: <reason>`. (RLS in phase 6 stays the real control; this catches omissions.)
+// Sentinel F4 / spec 6.4, phase 2: hand-written SQL in src/ goes through rawScoped / executeScoped
+// (src/lib/db/raw-scoped.ts), which inserts the company filter itself. Outside src/lib/db/:
+// - no `$queryRaw` / `$executeRaw` / `$queryRawUnsafe` / `$executeRawUnsafe` at all;
+// - no `Prisma.raw(` (unescaped SQL text could carry or drop a tenant filter).
+// This replaces the phase-1 heuristic ("template mentions companyId"). RLS in phase 6 stays the real control.
 import fs from "node:fs";
 import path from "node:path";
 
-const TAGGED = /\$(queryRaw|executeRaw)\s*(?:<[^`]*?>)?\s*`/g;
-const UNSAFE = /\$(queryRawUnsafe|executeRawUnsafe)\b/;
-const EXEMPT_DIRS = ["src/lib/db/"]; // the scoped client itself
+const RAW_CALL = /\$(queryRaw|executeRaw|queryRawUnsafe|executeRawUnsafe)\b/;
+const PRISMA_RAW = /\bPrisma\.raw\s*\(/;
+const EXEMPT_DIRS = ["src/lib/db/"]; // the scoped client and rawScoped themselves
 
 export function findRawSqlViolations(files: Array<{ file: string; text: string }>) {
   const out: string[] = [];
   for (const { file, text } of files) {
     if (EXEMPT_DIRS.some((dir) => file.startsWith(dir))) continue;
-    const lines = text.split("\n");
-    lines.forEach((line, i) => {
-      if (UNSAFE.test(line) && !/^\s*(\/\/|\*)/.test(line)) out.push(`${file}:${i + 1}: unsafe raw SQL is not allowed in src/`);
+    text.split("\n").forEach((line, i) => {
+      if (/^\s*(\/\/|\*)/.test(line)) return;
+      const call = RAW_CALL.exec(line);
+      if (call) out.push(`${file}:${i + 1}: $${call[1]} is not allowed in src/; use rawScoped / executeScoped from @/lib/db/raw-scoped`);
+      if (PRISMA_RAW.test(line)) out.push(`${file}:${i + 1}: Prisma.raw is not allowed in src/ (unescaped SQL)`);
     });
-    for (const match of text.matchAll(TAGGED)) {
-      const start = (match.index ?? 0) + match[0].length;
-      const end = text.indexOf("`", start);
-      const template = text.slice(start, end < 0 ? undefined : end);
-      const lineNo = text.slice(0, match.index).split("\n").length;
-      const above = lines[lineNo - 2] ?? "";
-      if (!template.includes('"companyId"') && !/\/\/\s*tenant-safe:\s*\S/.test(above)) {
-        out.push(`${file}:${lineNo}: raw SQL without a "companyId" filter (or a "// tenant-safe: <reason>" comment above)`);
-      }
-    }
   }
   return out;
 }

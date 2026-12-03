@@ -36,7 +36,15 @@ export function runAsCompany<T>(companyId: string, fn: () => T): T {
     // No in-request company switching (spec 3.1): a nested call for another company is a bug.
     throw new TenantScopeError("already running as another company");
   }
-  return storage.run(Object.freeze({ kind: "run" as const, companyId }), fn);
+  return storage.run(Object.freeze({ kind: "run" as const, companyId }), () => {
+    const result = fn();
+    // Prisma queries are lazy: they start on the first .then. Start a returned query here, inside the
+    // context; otherwise `runAsCompany(id, () => prisma.x.findMany())` would run it with no company.
+    if (result !== null && typeof result === "object" && typeof (result as { then?: unknown }).then === "function") {
+      return (result as unknown as PromiseLike<unknown>).then((value) => value) as T;
+    }
+    return result;
+  });
 }
 
 /**

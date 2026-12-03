@@ -1,8 +1,8 @@
-import type { Prisma, UserRole } from "@prisma/client";
+import { Prisma, type UserRole } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { recordAuditLog } from "@/lib/audit";
 import { isSafetyReviewerEligible } from "@/lib/safety-incident-policy";
-import { requireCompanyId } from "@/lib/db/company-context";
+import { rawScoped } from "@/lib/db/raw-scoped";
 import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
 
 type EmployeeAccess = { id: string; role: UserRole; isActive: boolean; isSafetyReviewer: boolean; fullName: string };
@@ -17,12 +17,11 @@ export function employeeAccessFailure(error: unknown) {
 }
 
 export async function lockEmployeeAccess(tx: ScopedTransactionClient, actorId: string, targetId = actorId) {
-  const companyId = requireCompanyId("employee access lock");
-  const rows = await tx.$queryRaw<EmployeeAccess[]>`
+  const rows = await rawScoped<EmployeeAccess[]>(tx, "employee access lock", (company) => Prisma.sql`
     SELECT "id", "role", "isActive", "isSafetyReviewer", "fullName"
-    FROM "User" WHERE "id" IN (${actorId}, ${targetId}) AND "companyId" = ${companyId}
+    FROM "User" WHERE "id" IN (${actorId}, ${targetId}) AND ${company()}
     ORDER BY "id" FOR UPDATE
-  `;
+  `);
   const actor = rows.find(({ id }) => id === actorId);
   if (!actor || !isSafetyReviewerEligible(actor.role, actor.isActive)) {
     throw new EmployeeAccessError("Only active Managers and Admins can manage employee access.", 403);

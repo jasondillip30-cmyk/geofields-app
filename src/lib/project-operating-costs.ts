@@ -1,9 +1,9 @@
-import type { Prisma, ProjectOperatingCostKind, ProjectOperatingCostCadence } from "@prisma/client";
+import { Prisma, type ProjectOperatingCostKind, type ProjectOperatingCostCadence } from "@prisma/client";
 
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import type { AuthSession } from "@/lib/auth/session-types";
 import { prisma } from "@/lib/prisma";
-import { requireCompanyId } from "@/lib/db/company-context";
+import { rawScoped } from "@/lib/db/raw-scoped";
 import {
   nextOperatingCostDate, parseOperatingCostCents, parseOperatingCostDate, PROJECT_OPERATING_COST_SOURCE
 } from "@/lib/project-operating-cost-policy";
@@ -45,10 +45,9 @@ export async function readProjectOperatingCosts(projectId: string, month: string
 export async function changeProjectOperatingCosts(projectId: string, actor: AuthSession, body: Record<string, unknown>) {
   return prisma.$transaction(async (tx) => {
     // Serialize this project's changes so generation, confirmation and correction cannot overlap.
-    const companyId = requireCompanyId("project operating cost lock");
-    const [project] = await tx.$queryRaw<Array<{ id: string; clientId: string; endDate: Date | null; closedAt: Date | null }>>`
-      SELECT "id", "clientId", "endDate", "closedAt" FROM "Project" WHERE "id" = ${projectId} AND "companyId" = ${companyId} FOR UPDATE
-    `;
+    const [project] = await rawScoped<Array<{ id: string; clientId: string; endDate: Date | null; closedAt: Date | null }>>(tx, "project operating cost lock", (company) => Prisma.sql`
+      SELECT "id", "clientId", "endDate", "closedAt" FROM "Project" WHERE "id" = ${projectId} AND ${company()} FOR UPDATE
+    `);
     if (!project) throw new OperatingCostError("Project not found.", 404);
     const today = new Date();
     today.setUTCHours(0, 0, 0, 0);

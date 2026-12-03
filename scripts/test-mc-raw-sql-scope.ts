@@ -3,9 +3,11 @@
 // 2) DB: as company B, the lock helpers cannot see or lock company A's rows; as A they do lock them.
 // Local disposable Postgres only (see scripts/lib/mc-test-db.ts).
 import assert from "node:assert/strict";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 
-import { runAsCompany } from "../src/lib/db/company-context";
+import { TenantScopeError, runAsCompany } from "../src/lib/db/company-context";
+import { executeScoped, rawScoped } from "../src/lib/db/raw-scoped";
+import { prisma as scopedPrisma } from "../src/lib/prisma";
 import { EmployeeAccessError, lockEmployeeAccess } from "../src/lib/employee-reviewer-access";
 import { lockInventoryStock } from "../src/lib/inventory-stock-lock";
 import { ProjectClosedForDrillingError, assertActiveProjectForDrilling } from "../src/lib/project-drilling-guard";
@@ -24,15 +26,20 @@ const B = "cmp_mc_b";
 async function main() {
   // --- static
   assert.deepEqual(checkRepoRawSql(), [], "every raw SQL query in src/ is company-filtered");
+  // Phase 2: no direct raw SQL in src/ at all (a hand-written "companyId" filter is no longer enough).
   const v = findRawSqlViolations([
     { file: "src/lib/a.ts", text: 'await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${id} FOR UPDATE`;' },
     { file: "src/lib/b.ts", text: 'await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "User" WHERE "companyId" = ${c}`;' },
     { file: "src/lib/c.ts", text: "// tenant-safe: reads the server clock only\nawait prisma.$queryRaw`SELECT now()`;" },
-    { file: "src/lib/d.ts", text: "await prisma.$executeRawUnsafe(sql);" }
+    { file: "src/lib/d.ts", text: "await prisma.$executeRawUnsafe(sql);" },
+    { file: "src/lib/e.ts", text: "await prisma.$executeRaw(Prisma.sql`DELETE FROM \"X\"`);" },
+    { file: "src/lib/f.ts", text: 'const t = Prisma.raw(name);' },
+    { file: "src/lib/g.ts", text: 'await rawScoped(tx, "lock", (company) => Prisma.sql`SELECT id FROM "Project" WHERE id = ${id} AND ${company()}`);' },
+    { file: "src/lib/db/raw-scoped.ts", text: "return db.$queryRaw(Prisma.raw(x));" }
   ]);
-  assert.equal(v.length, 2, v.join("\n"));
-  assert.match(v[0], /^src\/lib\/a\.ts:1: raw SQL without/);
-  assert.match(v[1], /^src\/lib\/d\.ts:1: unsafe raw SQL/);
+  assert.deepEqual(v.map((m) => m.split(":")[0]), ["src/lib/a.ts", "src/lib/b.ts", "src/lib/c.ts", "src/lib/d.ts", "src/lib/e.ts", "src/lib/f.ts"], v.join("\n"));
+  assert.match(v[0], /use rawScoped/);
+  assert.match(v[5], /Prisma\.raw is not allowed/);
 
   // --- DB
   assertMcTestDatabaseUrl();
@@ -71,7 +78,28 @@ async function main() {
       const { actor } = await base.$transaction((tx) => lockEmployeeAccess(asScopedTx(tx), admin.id));
       assert.equal(actor.id, admin.id);
     });
-    console.log("raw SQL scope passed: static rule clean on src/ and catches violations; locks and lookups stay inside the current company");
+    // runAsCompany starts a returned (lazy) Prisma query inside the company context.
+    assert.equal(await runAsCompany(A, () => scopedPrisma.project.count({ where: { id: aProject } })), 1);
+    assert.equal(await runAsCompany(B, () => scopedPrisma.project.count({ where: { id: aProject } })), 0);
+    // rawScoped: the helper supplies the company; a query without ${company()} never runs.
+    const projectsAs = (companyId: string) => runAsCompany(companyId, () =>
+      rawScoped<Array<{ id: string }>>(scopedPrisma, "test", (company) => Prisma.sql`SELECT p.id FROM "Project" p WHERE p.id = ${aProject} AND ${company("p")}`));
+    assert.deepEqual((await projectsAs(A)).map((r) => r.id), [aProject]);
+    assert.deepEqual(await projectsAs(B), [], "as B, A's project is invisible through rawScoped");
+    await runAsCompany(A, async () => {
+      await assert.rejects(rawScoped(scopedPrisma, "no filter", () => Prisma.sql`SELECT id FROM "Project"`), TenantScopeError);
+      await assert.rejects(rawScoped(scopedPrisma, "unused filter", (company) => { company(); return Prisma.sql`SELECT id FROM "Project"`; }), TenantScopeError);
+      await assert.rejects(rawScoped(scopedPrisma, "bad alias", (company) => Prisma.sql`SELECT 1 FROM "Project" WHERE ${company('p" OR 1=1 --')}`), TenantScopeError);
+      await assert.rejects(rawScoped(scopedPrisma, "not sql", () => "SELECT 1" as unknown as Prisma.Sql), TenantScopeError);
+      // A hand-written filter naming another company is refused by the scoped client too.
+      await assert.rejects(scopedPrisma.$queryRaw`SELECT id FROM "Project" WHERE "companyId" = ${B}`, TenantScopeError);
+      assert.equal(await executeScoped(scopedPrisma, "touch", (company) => Prisma.sql`UPDATE "Project" SET "updatedAt" = "updatedAt" WHERE id = ${aProject} AND ${company()}`), 1);
+    });
+    await runAsCompany(B, async () => {
+      assert.equal(await executeScoped(scopedPrisma, "touch", (company) => Prisma.sql`UPDATE "Project" SET "updatedAt" = "updatedAt" WHERE id = ${aProject} AND ${company()}`), 0, "B cannot update A's row");
+    });
+    await assert.rejects(rawScoped(scopedPrisma, "no context", (company) => Prisma.sql`SELECT 1 WHERE ${company()}`), TenantScopeError, "no company context");
+    console.log("raw SQL scope passed: static rule clean on src/ (rawScoped only) and catches violations; rawScoped supplies and enforces the company filter; locks and lookups stay inside the current company");
   } finally {
     await base.$disconnect();
     await other.$disconnect();

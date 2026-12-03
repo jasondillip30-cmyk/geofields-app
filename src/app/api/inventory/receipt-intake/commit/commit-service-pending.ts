@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { parseReceiptSubmissionPayload } from "@/lib/receipt-intake-submission";
@@ -8,7 +8,7 @@ import {
 } from "@/lib/requisition-workflow";
 
 import { RECEIPT_SUBMISSION_REPORT_TYPE } from "./commit-types";
-import { requireCompanyId } from "@/lib/db/company-context";
+import { rawScoped } from "@/lib/db/raw-scoped";
 import type { ScopedInput } from "@/lib/db/scoped-prisma";
 
 function isPendingSubmission(payloadJson: string, requisitionId?: string) {
@@ -22,10 +22,10 @@ export async function createPendingServiceSubmission(
   data: ScopedInput<Prisma.SummaryReportUncheckedCreateInput>
 ): Promise<{ id: string } | { message: string }> {
   return prisma.$transaction(async (tx) => {
-    const [locked] = await tx.$queryRaw<Array<{ payloadJson: string }>>`
+    const [locked] = await rawScoped<Array<{ payloadJson: string }>>(tx, "requisition lock", (company) => Prisma.sql`
       SELECT "payloadJson" FROM "SummaryReport"
-      WHERE id = ${requisitionId} AND "reportType" = ${PURCHASE_REQUISITION_REPORT_TYPE} AND "companyId" = ${requireCompanyId("requisition lock")}
-      FOR UPDATE`;
+      WHERE id = ${requisitionId} AND "reportType" = ${PURCHASE_REQUISITION_REPORT_TYPE} AND ${company()}
+      FOR UPDATE`);
     const requisition = parsePurchaseRequisitionPayload(locked?.payloadJson ?? null);
     if (requisition?.payload.type !== "PROJECT_SERVICE" || requisition.payload.status !== "APPROVED") {
       return { message: "Only approved requisitions can proceed to purchase and receipt posting." };
@@ -70,10 +70,10 @@ export async function createPendingRequisitionSubmission(
 ): Promise<{ id: string } | { message: string }> {
   return prisma.$transaction(async (tx) => {
     // Lock the request row so two concurrent submits cannot both pass the check.
-    await tx.$queryRaw`
+    await rawScoped(tx, "requisition lock", (company) => Prisma.sql`
       SELECT id FROM "SummaryReport"
-      WHERE id = ${requisitionId} AND "reportType" = ${PURCHASE_REQUISITION_REPORT_TYPE} AND "companyId" = ${requireCompanyId("requisition lock")}
-      FOR UPDATE`;
+      WHERE id = ${requisitionId} AND "reportType" = ${PURCHASE_REQUISITION_REPORT_TYPE} AND ${company()}
+      FOR UPDATE`);
     const existing = await tx.summaryReport.findMany({
       where: { reportType: RECEIPT_SUBMISSION_REPORT_TYPE, payloadJson: { contains: requisitionId } },
       select: { payloadJson: true }
@@ -89,10 +89,10 @@ export async function releasePendingServiceSubmission(submissionId: string, draf
   const requisitionId = typeof draft.requisitionId === "string" ? draft.requisitionId : "";
   if (!requisitionId) return;
   await prisma.$transaction(async (tx) => {
-    const [locked] = await tx.$queryRaw<Array<{ payloadJson: string }>>`
+    const [locked] = await rawScoped<Array<{ payloadJson: string }>>(tx, "requisition lock", (company) => Prisma.sql`
       SELECT "payloadJson" FROM "SummaryReport"
-      WHERE id = ${requisitionId} AND "reportType" = ${PURCHASE_REQUISITION_REPORT_TYPE} AND "companyId" = ${requireCompanyId("requisition lock")}
-      FOR UPDATE`;
+      WHERE id = ${requisitionId} AND "reportType" = ${PURCHASE_REQUISITION_REPORT_TYPE} AND ${company()}
+      FOR UPDATE`);
     const requisition = parsePurchaseRequisitionPayload(locked?.payloadJson ?? null);
     if (requisition?.payload.type !== "PROJECT_SERVICE") return;
     if (requisition.payload.purchase.receiptSubmissionId !== submissionId) return;
