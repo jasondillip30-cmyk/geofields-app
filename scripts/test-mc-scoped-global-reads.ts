@@ -75,6 +75,14 @@ async function main() {
       await assert.rejects(db.user.findMany({ include: { company: { include: { users: true } } } }), isScopeError);
       assert.equal((await db.user.findMany({ include: { company: true } }))[0].company.id, A);
 
+      // Sentinel F5: an interactive transaction's $parent is Prisma's UNEXTENDED client; it must be hidden.
+      await db.$transaction(async (tx) => {
+        assert.throws(() => (tx as unknown as { $parent: unknown }).$parent, isScopeError, "tx.$parent is hidden");
+        assert.ok((await tx.user.findMany()).every((u) => u.companyId === A));
+      });
+      assert.throws(() => (db as unknown as { $parent: unknown }).$parent, isScopeError);
+      assert.throws(() => db.$extends({}), isScopeError, "no re-extension that would drop the wrapper");
+
       // Linking a Role still works.
       await db.user.update({ where: { id: ua.id }, data: { roleRef: { connect: { id: role.id } } } });
 

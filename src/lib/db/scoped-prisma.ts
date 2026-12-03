@@ -335,7 +335,7 @@ function checkRawQuery(operation: string, args: unknown, companyId: string) {
   deny(`${operation}: not allowed on the scoped client`);
 }
 
-export function createScopedPrisma(base: PrismaClient) {
+function extendScoped(base: PrismaClient) {
   return base.$extends({
     name: "geofields-company-scope",
     query: {
@@ -349,6 +349,31 @@ export function createScopedPrisma(base: PrismaClient) {
       }
     }
   });
+}
+
+// Sentinel F5: Prisma's interactive-transaction client exposes `$parent`, which is the UNEXTENDED
+// client (a full bypass). Hide it on the scoped client and on every `tx` handed to a callback.
+// `$extends` is hidden too: a further-extended client would not carry this wrapper.
+const HIDDEN_PROPS = new Set<PropertyKey>(["$parent", "$extends"]);
+
+function hideParent<T extends object>(client: T, wrapTransaction: boolean): T {
+  return new Proxy(client, {
+    get(target, prop) {
+      if (HIDDEN_PROPS.has(prop)) deny(`${String(prop)} is not available on the scoped client`);
+      const value = Reflect.get(target, prop, target);
+      if (wrapTransaction && prop === "$transaction" && typeof value === "function") {
+        return (arg: unknown, options?: unknown) =>
+          typeof arg === "function"
+            ? value.call(target, (tx: object) => (arg as (tx: object) => unknown)(hideParent(tx, false)), options)
+            : value.call(target, arg, options);
+      }
+      return typeof value === "function" ? value.bind(target) : value;
+    }
+  });
+}
+
+export function createScopedPrisma(base: PrismaClient) {
+  return hideParent(extendScoped(base), true);
 }
 
 export type ScopedPrismaClient = ReturnType<typeof createScopedPrisma>;

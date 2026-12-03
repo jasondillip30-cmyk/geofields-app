@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { checkRepoPrismaClients } from "./lib/prisma-client-guard";
 import { checkRepoTenantSchema } from "./lib/tenant-schema-guard";
 
 type FileSizeRule = {
@@ -67,6 +68,7 @@ function main() {
 
   const tenantSchema = checkRepoTenantSchema(repoRoot);
   failures.push(...tenantSchema.failures.map((message) => `tenant-schema: ${message}`));
+  failures.push(...checkRepoPrismaClients(repoRoot).map((message) => `prisma-client: ${message}`));
 
   if (failures.length > 0) {
     fail(failures.join("\n"));

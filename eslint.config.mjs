@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { FlatCompat } from "@eslint/eslintrc";
@@ -5,6 +6,10 @@ import { FlatCompat } from "@eslint/eslintrc";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const compat = new FlatCompat({ baseDirectory: __dirname });
+// Sentinel F5: `new PrismaClient(` only in the allowlisted files (also enforced by arch:guard).
+const prismaClientAllowlist = Object.keys(
+  JSON.parse(fs.readFileSync(path.join(__dirname, "scripts/prisma-client-allowlist.json"), "utf8")).files
+);
 const config = [
   {
     ignores: [
@@ -26,6 +31,19 @@ const config = [
     files: ["scripts/**/*.cjs"],
     rules: {
       "@typescript-eslint/no-require-imports": "off"
+    }
+  },
+  {
+    files: ["**/*.{js,cjs,mjs,ts,tsx}"],
+    ignores: prismaClientAllowlist,
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "NewExpression[callee.name='PrismaClient'], NewExpression[callee.property.name='PrismaClient']",
+          message: "Do not create a PrismaClient here. Use the shared client from src/lib/prisma.ts (allowlist: scripts/prisma-client-allowlist.json)."
+        }
+      ]
     }
   },
   {

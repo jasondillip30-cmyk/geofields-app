@@ -1,0 +1,28 @@
+{
+  "_comment": "Files allowed to call `new PrismaClient(`. Everything else must use the exported client (src/lib/prisma.ts; phase 2: the company-scoped one). Enforced by ESLint (eslint.config.mjs) and arch:guard (scripts/lib/prisma-client-guard.ts). Adding a file needs a reason and a Sentinel review.",
+  "files": {
+    "src/lib/prisma.ts": "the app's single client; phase 2 makes the exported one the scoped client and moves the plain one to unscopedPrisma",
+    "prisma/seed.ts": "synthetic seed, behind the seed-safety and prod-host guards (db:seed:synthetic)",
+    "scripts/vercel-preview-db-setup.ts": "Preview-only build step, guarded by the preview host check",
+    "scripts/backfill-legacy-usage-linkage.ts": "existing one-off maintenance script; NOT host-guarded yet, add the prod guard before running it again (phase 2)",
+    "scripts/smoke-critical-workflows.ts": "local smoke test on a disposable DB",
+    "scripts/smoke-financial-consistency.ts": "local smoke test on a disposable DB",
+    "scripts/smoke-mutation-hardening.ts": "local smoke test on a disposable DB",
+    "scripts/smoke-operational-lifecycle.ts": "local smoke test on a disposable DB",
+    "scripts/smoke-spending-first.ts": "local smoke test on a disposable DB",
+    "scripts/test-spending-contracts.ts": "test on a disposable DB",
+    "scripts/test-interaction-workflows.ts": "test on a disposable DB",
+    "scripts/test-qa-stock-corrections.ts": "QA test on a disposable DB",
+    "scripts/test-qa-stock-concurrency.ts": "QA test on a disposable DB",
+    "scripts/test-qa-pilot-project-flow.ts": "QA test on a disposable DB",
+    "scripts/test-qa-safety-browser.cjs": "QA browser test on a disposable DB",
+    "scripts/test-qa-safety-office-browser.cjs": "QA browser test on a disposable DB",
+    "scripts/test-qa-drilling-shift-browser.cjs": "QA browser test on a disposable DB",
+    "scripts/test-gf5-preview-db-setup.ts": "test that creates and checks scratch DBs on 127.0.0.1",
+    "scripts/lib/mc-test-db.ts": "multi-company test helper: scratch DBs on 127.0.0.1 only",
+    "scripts/test-mc-composite-fks.ts": "multi-company test: needs the unscoped client to build two companies",
+    "scripts/test-mc-migration-backfill.ts": "multi-company test: migrates a scratch DB",
+    "scripts/test-mc-scoped-prisma.ts": "multi-company test: base client under the scoped one",
+    "scripts/test-mc-scoped-global-reads.ts": "multi-company test: base client under the scoped one"
+  }
+}
