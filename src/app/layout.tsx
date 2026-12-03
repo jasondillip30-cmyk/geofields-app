@@ -47,6 +47,12 @@ export default async function RootLayout({
 
   return (
     <html lang="en" className={`${manrope.variable} ${spaceGrotesk.variable}`}>
+      {/* Scout F1: Next 15.5 streams metadata tags into <body> on these dynamic pages, where Chrome ignores a
+          manifest link, so the main app was not installable. The manifest link is placed in <head> here (same
+          /manifest.webmanifest from src/app/manifest.ts; its id and start_url are unchanged). */}
+      <head>
+        <link rel="manifest" href="/manifest.webmanifest" />
+      </head>
       <body suppressHydrationWarning className="antialiased">
         <RoleProvider initialUser={initialUser}>
           <RootFrame>{children}</RootFrame>
