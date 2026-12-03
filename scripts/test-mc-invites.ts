@@ -62,6 +62,8 @@ async function main() {
       assert.equal(r.status, 200, `sign in ${email}`);
       return r.cookie!;
     };
+    // The accept throttle (n: keys, DROPPABLE-THROTTLE) is tested in test-mc-invite-throttle.ts; reset it between steps.
+    const clearThrottle = () => base.$executeRawUnsafe(`DO $$ BEGIN IF to_regclass('"LoginThrottle"') IS NOT NULL THEN DELETE FROM "LoginThrottle"; END IF; END $$`);
     const tokenFrom = (m: AccountMail | undefined, prefix: string) => {
       assert.ok(m && m.kind === "invite");
       assert.ok(m.linkPath.startsWith(prefix));
@@ -178,7 +180,9 @@ async function main() {
     const joinTokens = await Promise.all(joiners.map((j) => signIn(j.email)));
     const results = await Promise.all(joinTokens.map((t) => json(joinRoute(req("/api/join/accept", t, "POST", { token: linkToken })))));
     assert.equal(results.filter((r) => r.status === 200).length, 5);
-    assert.ok(results.filter((r) => r.status !== 200).every((r) => r.status === 400 && r.body.message === JOIN_FAILURE_MESSAGE));
+    // 400 past maxUses; 429 when the per-token accept throttle (DROPPABLE-THROTTLE) answers first.
+    assert.ok(results.filter((r) => r.status !== 200).every((r) => (r.status === 400 && r.body.message === JOIN_FAILURE_MESSAGE) || r.status === 429));
+    await clearThrottle();
     assert.equal((await base.joinLink.findUniqueOrThrow({ where: { id: linkRow.id } })).useCount, 5);
     const pendingRows = await base.user.findMany({ where: { companyId: A, joinLinkId: linkRow.id } });
     assert.equal(pendingRows.length, 5);

@@ -210,3 +210,28 @@ export async function reserveVerifyAttempt(keys: VerifyThrottleKeys, random: () 
 export async function clearVerifyThrottle(keys: VerifyThrottleKeys) {
   if (keys.subject) await unscopedPrisma.loginThrottle.deleteMany({ where: { keyHash: keys.subject } });
 }
+
+/**
+ * Invite and join-link accepts (spec 3.1 `n:` keys; DROPPABLE-THROTTLE): at most 20 attempts per client IP and 10
+ * per token (by its SHA-256) per 15 minutes, counted on every attempt. Over the cap: the same 429 whatever the token.
+ */
+export const INVITE_THROTTLE = { windowMs: 15 * 60 * 1000, lockMs: 15 * 60 * 1000, maxPerIp: 20, maxPerToken: 10 } as const;
+
+export type InviteThrottleKeys = { token: string | null; ip: string | null };
+
+export function inviteThrottleKeys(input: { token: unknown; ip: string }): InviteThrottleKeys {
+  const token = typeof input.token === "string" && input.token.length > 0 ? input.token : null;
+  const ip = input.ip.trim();
+  return {
+    token: token ? "n:" + sha256(`v2|invite|${sha256(token)}`) : null,
+    ip: ip && ip !== UNKNOWN_IP && ip !== "-" ? "ni:" + sha256(`v2|invite|${ip}`) : null
+  };
+}
+
+export async function reserveInviteAttempt(keys: InviteThrottleKeys, random: () => number = Math.random): Promise<boolean> {
+  const caps = new Map<string, number>();
+  if (keys.token) caps.set(keys.token, INVITE_THROTTLE.maxPerToken);
+  if (keys.ip) caps.set(keys.ip, INVITE_THROTTLE.maxPerIp);
+  if (caps.size === 0) return true;
+  return reserveThrottleKeys(caps, INVITE_THROTTLE.windowMs, INVITE_THROTTLE.lockMs, random);
+}
