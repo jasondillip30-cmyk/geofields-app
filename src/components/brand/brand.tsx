@@ -37,7 +37,8 @@ export function Tagline({ className }: { className?: string }) {
 /** Header for the signed-out screens (sign-in, sign-up, verify, choose company): wordmark, then the tagline. */
 export function AuthBrandHeader() {
   return (
-    <div className="mb-5">
+    // Bore 3: centred on the signed-out screens (guidelines section 9).
+    <div className="mb-5 flex flex-col items-center text-center">
       <Wordmark width={120} />
       <Tagline className="mt-2 text-xs text-ink-500" />
     </div>
