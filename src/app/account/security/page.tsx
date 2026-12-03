@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { PRODUCT_NAME } from "@/lib/brand";
+
 type Status = { enrolled: boolean; required: boolean; recoveryCodesRemaining: number; enrollmentRequired: boolean };
 type Pending = { ticket: string; secret: string; otpauthUri: string };
 
@@ -128,9 +130,17 @@ export default function AccountSecurityPage() {
 
         {!codes && pending && (
           <div className="space-y-3">
-            <p>In your authenticator app, add an account with this setup key (or open the link on this phone):</p>
-            <p className="break-all rounded bg-slate-100 px-2 py-1 font-mono">{pending.secret}</p>
-            <p><a className="text-brand-700 underline" href={pending.otpauthUri}>Open in authenticator app</a></p>
+            {/* No QR code yet: the repo has no QR encoder (jsqr only decodes) and adding one needs Jason's approval.
+                Manual entry: the key, the issuer and the time-based type are all an app needs. */}
+            <p>In your authenticator app, choose to enter a setup key, then use:</p>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+              <dt className="text-ink-600">Account</dt><dd>{PRODUCT_NAME}</dd>
+              <dt className="text-ink-600">Key</dt>
+              <dd className="break-all rounded bg-slate-100 px-2 py-1 font-mono" data-testid="totp-secret">{groupKey(pending.secret)}</dd>
+              <dt className="text-ink-600">Type</dt><dd>Time-based</dd>
+            </dl>
+            <button type="button" className="text-sm text-brand-700 underline" onClick={() => void navigator.clipboard?.writeText(pending.secret)}>Copy key</button>
+            <p>On this phone you can instead <a className="text-brand-700 underline" href={pending.otpauthUri}>open it in your authenticator app</a>.</p>
             <label className="block">
               Then enter the 6-digit code it shows
               <input className={inputClass} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} />
@@ -159,4 +169,9 @@ export default function AccountSecurityPage() {
       </section>
     </main>
   );
+}
+
+/** Setup key in groups of four for reading and typing (apps ignore the spaces). */
+function groupKey(secret: string) {
+  return secret.replace(/(.{4})(?=.)/g, "$1 ");
 }
