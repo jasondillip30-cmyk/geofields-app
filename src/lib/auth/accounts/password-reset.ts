@@ -73,6 +73,14 @@ export async function confirmPasswordReset(token: unknown, newPassword: string, 
   if (!row || row.kind !== "PASSWORD_RESET" || row.usedAt || row.revokedAt || row.expiresAt <= now) return { ok: false };
   const passwordHash = await hashAccountPassword(newPassword);
   const done = await unscopedPrisma.$transaction(async (tx) => {
+    // Scout F1: a link (an Admin's, or one made before the person was deactivated) does not work for someone who is deactivated: they
+    // have a membership with status ACTIVE but isActive false, and none in good standing. Checked before the link is used up, so
+    // nothing changes and the link stays as it was (it expires, or an Admin revokes it by making a new one once they are active again).
+    const [standing, deactivated] = await Promise.all([
+      tx.user.count({ where: { accountId: row.accountId, status: "ACTIVE", isActive: true } }),
+      tx.user.count({ where: { accountId: row.accountId, status: "ACTIVE", isActive: false } })
+    ]);
+    if (deactivated > 0 && standing === 0) return null;
     const used = await tx.accountToken.updateMany({ where: { id: row.id, usedAt: null, revokedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
     if (used.count !== 1) return null;
     const account = await tx.account.findUnique({ where: { id: row.accountId }, select: { email: true, disabledAt: true, emailVerifiedAt: true } });

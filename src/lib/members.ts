@@ -154,8 +154,9 @@ export async function issueMemberResetLink(actorId: string, membershipId: string
     // Sentinel S3: an Admin cannot make a reset link for ANOTHER Admin (that would let one Admin take over a peer's account; the
     // second factor is not cleared, but the password is). An Admin may still make one for themselves.
     if (target.role === "ADMIN" && target.id !== actor.id) throw new EmployeeAccessError("A reset link cannot be made for another Admin.", 403);
-    const row = await tx.user.findFirst({ where: { id: target.id }, select: { accountId: true, status: true } });
-    if (!row?.accountId || row.status !== "ACTIVE") throw new EmployeeAccessError("A reset link can only be made for an active member.", 409);
+    // Scout F1: a deactivated member (isActive false) can still carry status ACTIVE: no link for them either.
+    const row = await tx.user.findFirst({ where: { id: target.id }, select: { accountId: true, status: true, isActive: true } });
+    if (!row?.accountId || row.status !== "ACTIVE" || !row.isActive) throw new EmployeeAccessError("A reset link can only be made for an active member.", 409);
     const companyId = requireCompanyId("issueMemberResetLink");
     // Sentinel S3: the token is written in THIS transaction (scoped raw SQL), next to the audit row below: both or neither.
     const issued = await issueAdminResetLink(tx, target.id);

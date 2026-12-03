@@ -142,6 +142,28 @@ async function main() {
     assert.equal(await base.accountToken.count({ where: { accountId: sharedAccount.id, kind: "PASSWORD_RESET", revokedAt: null } }), liveBefore, "and the account's other links were not revoked either (one transaction)");
     assert.equal(await base.auditLog.count({ where: { action: "password_reset_link_issued" } }), auditBefore);
 
+    // 5c. Scout F1: a DEACTIVATED member (isActive false, status still ACTIVE) gets no link (409, nothing made, nothing audited), and a
+    //     link that already exists stops working when the person is deactivated afterwards: nothing changes, the link is not used up.
+    const off = await fx.member(COMPANY_A, "rl-deactivated", "FIELD", { isActive: false });
+    const offBefore = await base.auditLog.count({ where: { action: "password_reset_link_issued" } });
+    const refusedOff = await make(tAdminA, off.id);
+    assert.equal(refusedOff.status, 409, "a deactivated member is refused");
+    assert.equal(await base.accountToken.count({ where: { account: { email: off.email } } }), 0, "no token for them");
+    assert.equal(await base.auditLog.count({ where: { action: "password_reset_link_issued" } }), offBefore);
+    const later = await fx.member(COMPANY_A, "rl-later-off", "FIELD");
+    const laterLink = await make(tAdminA, later.id);
+    assert.equal(laterLink.status, 200);
+    const laterToken = tokenFromLinkPath(String(laterLink.body.data.path));
+    await base.user.update({ where: { id: later.id }, data: { isActive: false } });
+    const laterAccount = await base.account.findUniqueOrThrow({ where: { email: later.email } });
+    const used2 = await confirmCall(laterToken, "password chosen after deactivation");
+    assert.equal(used2.status, 400, "the existing link no longer works for a deactivated member");
+    const after2 = await base.account.findUniqueOrThrow({ where: { id: laterAccount.id } });
+    assert.equal(after2.passwordHash, laterAccount.passwordHash, "the password was not changed");
+    assert.equal((await base.accountToken.findUniqueOrThrow({ where: { linkTokenHash: sha(laterToken) } })).usedAt, null, "and the link was not used up");
+    await base.user.update({ where: { id: later.id }, data: { isActive: true } });
+    assert.equal((await confirmCall(laterToken, "password chosen after reactivation")).status, 200, "active again: the same link works");
+
     // 6. The link is never logged; the Employees page has the Admin-only action; the forgot-password page points to the Admin.
     assert.ok(!logs.join("\n").includes(token1) && !logs.join("\n").includes(token2) && !logs.join("\n").includes(token3), "no link in any log line");
     const page = readFileSync("src/app/employees/page.tsx", "utf8");
