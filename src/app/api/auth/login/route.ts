@@ -36,7 +36,7 @@ async function handlePOST(request: Request) {
     return NextResponse.json({ message: "Email and password are required." }, { status: 400 });
   }
 
-  // Throttle (M3, droppable): code + email + IP (5) and code + email across IPs (20), checked before any
+  // Throttle (M3, droppable): code + email + IP (5), code + email across IPs (20) and IP alone (50), checked before any
   // lookup. A locked key gets the same answer and the same bcrypt work whether or not the company or user exists.
   const throttleKeys = loginThrottleKeys({ companyCode: throttleCompanyCode(body?.companyCode), email, ip: loginClientIp(request) });
   if (await isLoginThrottled(throttleKeys)) {
