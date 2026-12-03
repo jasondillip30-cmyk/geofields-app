@@ -34,7 +34,12 @@ export async function createInvite(actor: InviteActor, email: string, role: User
   const token = randomToken(32);
   const expiresAt = new Date(now.getTime() + INVITE_TTL_MS);
   const company = await prisma.$transaction(async (tx) => {
-    const revoked = await tx.userInvite.updateMany({ where: { email, acceptedAt: null, revokedAt: null }, data: { revokedAt: now } });
+    // Resend replaces the open invite for this address only when this actor may grant its role (Sentinel B2-05).
+    // A live invite above the actor's reach (a Manager re-inviting someone an Admin invited as Manager) is kept and
+    // nothing is sent; the caller still answers the same 202. An expired one is dead and is always replaced.
+    const open = await tx.userInvite.findFirst({ where: { email, acceptedAt: null, revokedAt: null }, select: { id: true, role: true, expiresAt: true } });
+    if (open && open.expiresAt > now && !canGrantRole(actor.role, open.role, companyId)) return null;
+    const revoked = open ? await tx.userInvite.updateMany({ where: { id: open.id }, data: { revokedAt: now } }) : { count: 0 };
     const invite = await tx.userInvite.create({ data: { email, role, tokenHash: sha256Hex(token), expiresAt, createdById: actor.membershipId }, select: { id: true } });
     await recordAuditLog({
       db: tx, module: "employees", entityType: "invite", entityId: invite.id, action: revoked.count > 0 ? "invite_resent" : "invite_created",
@@ -43,6 +48,7 @@ export async function createInvite(actor: InviteActor, email: string, role: User
     });
     return tx.company.findUniqueOrThrow({ where: { id: companyId }, select: { name: true } });
   });
+  if (!company) return;
   // The mail names only this company, the inviter and the link (spec 3.3); stub until Resend is configured.
   await getAccountMailer().send({ kind: "invite", to: email, companyName: company.name, inviterName: actor.name, linkPath: `${INVITE_PAGE}/${token}`, expiresAt });
 }
