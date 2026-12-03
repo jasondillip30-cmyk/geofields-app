@@ -47,7 +47,7 @@ async function main() {
     await context.setOffline(false);
     assert.equal(await db.safetyIncident.count({ where: { location: marker } }), 0);
     await button("Send saved incident reports").click();
-    await page.getByText(/Incident reports recorded in GeoFields/).waitFor();
+    await page.getByText(/Incident reports recorded in Gevro/).waitFor();
     assert.equal(await db.safetyIncident.count({ where: { location: marker } }), 1);
     await page.goto("/safety-incidents");
     const item = page.getByRole("listitem").filter({ hasText: marker });

@@ -229,7 +229,7 @@ async function drawQueue() {
     const status = document.createElement("p");
     status.className = "entry-status";
     status.dataset.status = row.status;
-    status.textContent = row.status === "sent" ? "Sent to GeoFields"
+    status.textContent = row.status === "sent" ? "Sent to Gevro"
       : row.status === "review" ? "Needs review" : "Saved on this phone";
     const detail = document.createElement("p");
     detail.textContent = row.status === "sent" ? "Submitted for approval. Check the online report for its current status."
@@ -382,7 +382,7 @@ async function sync() {
           status: "sent", syncedAt: new Date().toISOString(), replayed: result.replayed === true, payload: {
             date: row.payload.date, shift: row.payload.shift, holeNumber: row.payload.holeNumber, projectId: row.payload.projectId, toMeter: row.payload.toMeter
           } });
-        message(result.replayed ? "GeoFields already received this report. No duplicate was created." : "Report submitted for approval.");
+        message(result.replayed ? "Gevro already received this report. No duplicate was created." : "Report submitted for approval.");
       } else if ([400, 404, 409, 422].includes(response.status)) {
         await save(queueKey(owner, row.id), { ...row, status: "review", error: result?.message || "Review this report online." });
         message("A saved report needs review. No data was discarded.");
