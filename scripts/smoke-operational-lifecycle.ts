@@ -2,6 +2,8 @@ import { ProjectStatus, PrismaClient, RigStatus } from "@prisma/client";
 
 import { buildRecognizedSpendContext } from "../src/lib/recognized-spend-context";
 import { purgeDanglingSmokeArtifacts } from "./smoke-isolation";
+import { requireQaEnv } from "./lib/qa-credentials";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const prisma = new PrismaClient();
 
@@ -44,9 +46,9 @@ async function main() {
 
   const baseUrl = (process.env.SMOKE_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, "");
   const adminEmail = process.env.SMOKE_ADMIN_EMAIL || "admin@geofields.co.tz";
-  const adminPassword = process.env.SMOKE_ADMIN_PASSWORD || "Admin123!";
+  const adminPassword = requireQaEnv("SMOKE_ADMIN_PASSWORD");
   const mechanicEmail = process.env.SMOKE_MECHANIC_EMAIL || "mechanic@geofields.co.tz";
-  const mechanicPassword = process.env.SMOKE_MECHANIC_PASSWORD || "Mechanic123!";
+  const mechanicPassword = requireQaEnv("SMOKE_MECHANIC_PASSWORD");
   const runToken = `ops-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
   const created: CreatedState = {
@@ -77,7 +79,7 @@ async function main() {
     const officeCookie = await loginAndGetCookie(
       baseUrl,
       process.env.SMOKE_OFFICE_EMAIL || "office@geofields.co.tz",
-      process.env.SMOKE_OFFICE_PASSWORD || "Office123!"
+      requireQaEnv("SMOKE_OFFICE_PASSWORD")
     );
     const mechanicCookie = await loginAndGetCookie(baseUrl, mechanicEmail, mechanicPassword);
 
@@ -113,6 +115,37 @@ async function main() {
     created.projectOriginalStatus = project.status;
     created.rigOriginalStatus = rig.status;
 
+    // Current rule (src/lib/maintenance-workflow.ts): maintenance without a linked breakdown report may only be
+    // opened for an IDLE rig; a BREAKDOWN rig requires a linked breakdown report. Open the standalone maintenance
+    // record first, with the (synthetic QA) rig temporarily IDLE. cleanup() restores the original rig status.
+    await prisma.rig.update({ where: { id: rig.id }, data: { status: "IDLE" } });
+    const standaloneMaintenanceCreate = await postJson(
+      baseUrl,
+      "/api/maintenance-requests",
+      adminCookie,
+      {
+        rigId: rig.id,
+        projectId: project.id,
+        issueType: "ROUTINE_MAINTENANCE",
+        issueDescription: `Smoke standalone maintenance ${runToken}`,
+        status: "IN_REPAIR",
+        urgency: "MEDIUM",
+        estimatedDowntimeHrs: 1,
+        notes: `standalone maintenance smoke ${runToken}`,
+        requestDate: new Date().toISOString().slice(0, 10)
+      }
+    );
+    assert(
+      standaloneMaintenanceCreate.ok,
+      `Standalone maintenance create failed (${standaloneMaintenanceCreate.status}): ${standaloneMaintenanceCreate.text}`
+    );
+    const standaloneMaintenanceId = asString(
+      ((standaloneMaintenanceCreate.json?.data as Record<string, unknown> | null)?.id as string) || ""
+    );
+    assert(standaloneMaintenanceId, "Standalone maintenance create did not return maintenance id.");
+    created.standaloneMaintenanceId = standaloneMaintenanceId;
+    await prisma.rig.update({ where: { id: rig.id }, data: { status: rig.status } });
+
     const breakdownCreate = await postJson(baseUrl, "/api/breakdowns", adminCookie, {
       projectId: project.id,
       title: `Smoke Breakdown ${runToken}`,
@@ -147,6 +180,29 @@ async function main() {
       `Rig did not move to BREAKDOWN after breakdown. Found ${postBreakdownRig?.status}.`
     );
 
+    const unlinkedOnBreakdown = await postJson(baseUrl, "/api/maintenance-requests", adminCookie, {
+      rigId: rig.id,
+      projectId: project.id,
+      issueType: "ROUTINE_MAINTENANCE",
+      issueDescription: `Smoke unlinked maintenance on breakdown rig ${runToken}`,
+      status: "IN_REPAIR",
+      urgency: "MEDIUM",
+      estimatedDowntimeHrs: 1,
+      notes: `unlinked breakdown-rig smoke ${runToken}`,
+      requestDate: new Date().toISOString().slice(0, 10)
+    });
+    assert(
+      unlinkedOnBreakdown.status === 400,
+      `Unlinked maintenance on a BREAKDOWN rig must return 400, got ${unlinkedOnBreakdown.status}: ${unlinkedOnBreakdown.text}`
+    );
+    const unlinkedMessage = String(
+      (unlinkedOnBreakdown.json && unlinkedOnBreakdown.json.message) || unlinkedOnBreakdown.text || ""
+    );
+    assert(
+      unlinkedMessage.includes("linked open breakdown report"),
+      `Unlinked maintenance on a BREAKDOWN rig returned unexpected message: ${unlinkedMessage}`
+    );
+
     const maintenanceCreate = await postJson(baseUrl, "/api/maintenance-requests", adminCookie, {
       rigId: rig.id,
       projectId: project.id,
@@ -168,32 +224,6 @@ async function main() {
     );
     assert(maintenanceId, "Maintenance create did not return maintenance id.");
     created.maintenanceId = maintenanceId;
-
-    const standaloneMaintenanceCreate = await postJson(
-      baseUrl,
-      "/api/maintenance-requests",
-      adminCookie,
-      {
-        rigId: rig.id,
-        projectId: project.id,
-        issueType: "ROUTINE_MAINTENANCE",
-        issueDescription: `Smoke standalone maintenance ${runToken}`,
-        status: "IN_REPAIR",
-        urgency: "MEDIUM",
-        estimatedDowntimeHrs: 1,
-        notes: `standalone maintenance smoke ${runToken}`,
-        requestDate: new Date().toISOString().slice(0, 10)
-      }
-    );
-    assert(
-      standaloneMaintenanceCreate.ok,
-      `Standalone maintenance create failed (${standaloneMaintenanceCreate.status}): ${standaloneMaintenanceCreate.text}`
-    );
-    const standaloneMaintenanceId = asString(
-      ((standaloneMaintenanceCreate.json?.data as Record<string, unknown> | null)?.id as string) || ""
-    );
-    assert(standaloneMaintenanceId, "Standalone maintenance create did not return maintenance id.");
-    created.standaloneMaintenanceId = standaloneMaintenanceId;
 
     const maintenanceUsage = await postJson(baseUrl, "/api/inventory/usage-requests", mechanicCookie, {
       itemId: item.id,
@@ -547,6 +577,7 @@ async function main() {
     console.info(
       [
         "• breakdown report -> project/rig state transition",
+        "• unlinked maintenance on a BREAKDOWN rig is rejected (400)",
         "• maintenance linked from breakdown",
         "• maintenance + breakdown usage requests visible in My Usage Requests",
         "• approvals create stock-out movement + recognized expenses",
@@ -814,7 +845,7 @@ function formatError(error: unknown) {
   return String(error);
 }
 
-main().catch(async (error) => {
+runAsCompany(SINGLE_COMPANY_ID, main).catch(async (error) => {
   console.error("❌ Operational lifecycle smoke checks failed.");
   console.error(formatError(error));
   await prisma.$disconnect();

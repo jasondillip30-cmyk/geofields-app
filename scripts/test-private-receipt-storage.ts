@@ -8,9 +8,10 @@ import { NextRequest } from "next/server";
 
 import { parseReceiptSnapshot } from "../src/app/api/inventory/receipt-intake/commit/commit-request-parsing";
 import { GET } from "../src/app/api/receipts/files/[owner]/[file]/route";
-import { signSessionToken } from "../src/lib/auth/session";
+import { testSessionToken } from "./lib/test-sessions";
 import type { UserRole } from "../src/lib/types";
 import { savePrivateReceipt } from "../src/lib/private-receipt-storage";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
   const root = await mkdtemp(path.join(tmpdir(), "geofields-private-receipts-"));
@@ -19,6 +20,22 @@ async function main() {
   delete process.env.VERCEL;
   delete process.env.RECEIPT_STORAGE;
   delete process.env.BLOB_READ_WRITE_TOKEN;
+  // Sentinel H2: sessions are re-checked against the database, so the signed tokens below need
+  // real, active users. Synthetic rows on a local test database only.
+  const dbHost = new URL(process.env.DATABASE_URL || "postgresql://invalid").hostname;
+  assert.ok(["127.0.0.1", "localhost"].includes(dbHost), "Run against a local disposable Postgres only.");
+  const { prisma } = await import("../src/lib/prisma");
+  const people: Array<[string, UserRole]> = [
+    ["receipt-owner", "MECHANIC"], ["another-mechanic", "MECHANIC"], ["field-user", "FIELD"],
+    ["manager", "MANAGER"], ["office", "OFFICE"], ["admin", "ADMIN"]
+  ];
+  for (const [id, role] of people) {
+    await prisma.user.upsert({
+      where: { id },
+      update: { role, isActive: true },
+      create: { id, role, isActive: true, fullName: `Receipt Test ${id}`, email: `${id}@geofields.test`, passwordHash: "synthetic-not-a-hash" }
+    });
+  }
   try {
     const input = {
       owner: "receipt-owner",
@@ -31,7 +48,7 @@ async function main() {
     const params = { params: Promise.resolve({ owner: input.owner, file }) };
     const url = `http://localhost${saved.receiptUrl}`;
     async function open(userId: string, role: UserRole, requestParams = params) {
-      const token = await signSessionToken({ userId, role, email: "synthetic@geofields.test", name: "Receipt Test" });
+      const token = await testSessionToken(userId);
       return GET(new NextRequest(url, { headers: { Cookie: `gf_session=${token}` } }), requestParams);
     }
 
@@ -62,11 +79,12 @@ async function main() {
     assert.equal((await open(input.owner, "MECHANIC")).status, 503);
     console.log("Private receipts: owner and finance access, denial for others, no caching, preserved attachment, and no hosted fallback.");
   } finally {
+    await prisma.$disconnect();
     await rm(root, { recursive: true, force: true });
   }
 }
 
-void main().catch((error) => {
+void runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

@@ -2,7 +2,8 @@ import { Prisma, type InventoryUsageRequestStatus } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
-import { requireAnyApiPermission, requireApiPermission } from "@/lib/auth/api-guard";
+import { requireAnyApiPermission } from "@/lib/auth/api-guard";
+import { isUserAssignedToProject } from "@/lib/auth/field-project-assignment";
 import { canAccess } from "@/lib/auth/permissions";
 import { isBreakdownOpenStatus } from "@/lib/breakdown-lifecycle";
 import {
@@ -23,6 +24,7 @@ import {
   PURCHASE_REQUISITION_REPORT_TYPE,
   type PurchaseRequisitionPayload
 } from "@/lib/requisition-workflow";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const requestInclude = {
   item: {
@@ -72,7 +74,7 @@ type UsageRequestWithRelations = Prisma.InventoryUsageRequestGetPayload<{
   include: typeof requestInclude;
 }>;
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, ["inventory:view", "reports:view"]);
   if (!auth.ok) {
     return auth.response;
@@ -182,10 +184,16 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
-  const auth = await requireApiPermission(request, "inventory:view");
+async function handlePOST(request: NextRequest) {
+  // Field usage requests (Jason, 2026-12-01 19:28 CST): Field may create drilling usage requests for
+  // projects they are assigned to, without gaining inventory:view. Everyone else still needs it.
+  const auth = await requireAnyApiPermission(request, ["inventory:view", "drilling:submit"]);
   if (!auth.ok) {
     return auth.response;
+  }
+  const fieldRequester = !canAccess(auth.session.role, "inventory:view");
+  if (fieldRequester && auth.session.role !== "FIELD") {
+    return NextResponse.json({ message: "You do not have permission to request stock." }, { status: 403 });
   }
 
   const payload = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -252,6 +260,20 @@ export async function POST(request: NextRequest) {
     drillReportId
   });
 
+  if (fieldRequester) {
+    if (reasonType !== "DRILLING_REPORT" || maintenanceRequestId || breakdownReportId) {
+      return NextResponse.json(
+        { message: "Field workers request stock for drilling work on their project." },
+        { status: 403 }
+      );
+    }
+    if (!projectIdInput || !(await isUserAssignedToProject(auth.session.userId, projectIdInput))) {
+      return NextResponse.json(
+        { message: "You can only request stock for a project you are assigned to." },
+        { status: 403 }
+      );
+    }
+  }
   if (!itemId) {
     return NextResponse.json({ message: "Item is required." }, { status: 400 });
   }
@@ -849,3 +871,6 @@ function getErrorMessage(error: unknown) {
   }
   return String(error);
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

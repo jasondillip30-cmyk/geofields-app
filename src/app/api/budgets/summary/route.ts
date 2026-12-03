@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { logLegacyFinanceApiUsage, withLegacyFinanceDeprecationHeaders } from "@/lib/api-deprecation";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { canViewIndividualPay, isPayExpenseCategory, withLaborSplit } from "@/lib/pay-visibility";
+import { withPayVisibility } from "@/lib/pay-visibility-server";
 import {
   buildBudgetDateOverlapWhere,
   deriveBudgetRowState,
@@ -14,13 +16,14 @@ import {
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
 import { buildRecognizedSpendContext } from "@/lib/recognized-spend-context";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const UNASSIGNED_RIG_ID = "__unassigned_rig__";
 const UNASSIGNED_RIG_NAME = "Unassigned Rig";
 const UNASSIGNED_PROJECT_ID = "__unassigned_project__";
 const UNASSIGNED_PROJECT_NAME = "Unassigned Project";
 
-export async function GET(request: NextRequest) {
+async function getHandler(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:view");
   if (!auth.ok) {
     return auth.response;
@@ -42,6 +45,18 @@ export async function GET(request: NextRequest) {
     fromDate,
     toDate
   });
+
+  // F-A: viewers without pay access get an exact, nameless Labor total lifted out of the category
+  // totals (they sum to recognized spend), instead of the redaction heuristic double counting it.
+  const laborExpenseIds = canViewIndividualPay(auth.session.role)
+    ? new Set<string>()
+    : new Set(spendContext.recognizedExpenses.filter((entry) => isPayExpenseCategory(entry.category)).map((entry) => entry.id));
+  const categoryTotals = laborExpenseIds.size
+    ? withLaborSplit(spendContext.categoryTotals as Record<string, number>, spendContext.classifiedRows, laborExpenseIds)
+    : spendContext.categoryTotals;
+  const auditCategoryTotals = laborExpenseIds.size
+    ? withLaborSplit(spendContext.classificationAudit.categoryTotals as Record<string, number>, spendContext.classifiedRows, laborExpenseIds)
+    : spendContext.classificationAudit.categoryTotals;
 
   const budgetWhere = {
     isActive: true,
@@ -227,8 +242,8 @@ export async function GET(request: NextRequest) {
         legacyFlags: row.legacyFlags
       })),
       purposeTotals: spendContext.purposeTotals,
-      categoryTotals: spendContext.categoryTotals,
-      audit: spendContext.classificationAudit
+      categoryTotals,
+      audit: { ...spendContext.classificationAudit, categoryTotals: auditCategoryTotals }
     }
   };
 
@@ -252,3 +267,6 @@ export async function GET(request: NextRequest) {
     "/api/budgets/summary"
   );
 }
+
+// Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
+export const GET = withCompanyRequest(withPayVisibility(getHandler));

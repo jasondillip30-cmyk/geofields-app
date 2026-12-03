@@ -10,8 +10,9 @@ import {
 } from "@/lib/inventory-intelligence";
 import { parseInventoryCategory } from "@/lib/inventory-server";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "inventory:view");
   if (!auth.ok) {
     return auth.response;
@@ -113,3 +114,5 @@ export async function GET(request: NextRequest) {
     similarCategoryNames
   });
 }
+
+export const GET = withCompanyRequest(handleGET);

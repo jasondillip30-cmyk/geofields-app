@@ -15,7 +15,9 @@ export const MODE_VISIBLE_NAV_LABELS: Record<WorkspaceMode, string[]> = {
     "Clients",
     "Employees",
     "Rigs",
+    "Services",
     "Activity Log",
+    "Settings",
     "Safety Incidents"
   ],
   project: [
@@ -24,10 +26,11 @@ export const MODE_VISIBLE_NAV_LABELS: Record<WorkspaceMode, string[]> = {
     "Rigs",
     "Breakdowns",
     "Inventory",
+    "Services",
     "Project Operations",
     "Safety Incidents"
   ],
-  workshop: ["Inventory", "Maintenance", "Workshop Updates", "Rigs", "Approvals", "Purchase Requests", "Activity Log", "Safety Incidents"]
+  workshop: ["Inventory", "Maintenance", "Workshop Updates", "Rigs", "Approvals", "Purchase Requests", "Services", "Activity Log", "Safety Incidents"]
 };
 
 export const MODE_VISIBLE_SETUP_LABELS: Record<WorkspaceMode, string[]> = {
@@ -99,6 +102,10 @@ const WORKSPACE_ROUTE_RULES: Array<{
       pathname.startsWith("/expenses") ||
       pathname.startsWith("/purchasing/receipt-follow-up"),
     rule: { allowedModes: ["workshop"], recommendedMode: "workshop" }
+  },
+  {
+    test: (pathname) => pathname.startsWith("/services"),
+    rule: { allowedModes: ["all-projects", "project", "workshop"], recommendedMode: "project" }
   },
   {
     test: (pathname) => pathname.startsWith("/spending"),

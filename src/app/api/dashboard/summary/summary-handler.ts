@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { withPayVisibility } from "@/lib/pay-visibility-server";
 import {
   getFinancialInclusionPolicy,
   withFinancialDrillReportApproval
@@ -33,6 +34,7 @@ import {
   startOfUtcWeek,
   upsertRigProfit
 } from "./summary-utils";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 interface FinancialBucket {
   revenue: number;
@@ -84,7 +86,7 @@ interface DashboardSectionError {
   routeLine: string | null;
 }
 
-export async function GET(request: NextRequest) {
+async function getHandler(request: NextRequest) {
   const auth = await requireApiPermission(request, "dashboard:view");
   if (!auth.ok) {
     return auth.response;
@@ -884,3 +886,6 @@ export async function GET(request: NextRequest) {
     }, { status: 500 });
   }
 }
+
+// Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
+export const GET = withCompanyRequest(withPayVisibility(getHandler));

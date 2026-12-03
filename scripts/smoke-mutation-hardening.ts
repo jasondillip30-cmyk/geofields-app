@@ -5,6 +5,8 @@ import {
   PURCHASE_REQUISITION_REPORT_TYPE
 } from "../src/lib/requisition-workflow";
 import { purgeDanglingSmokeArtifacts } from "./smoke-isolation";
+import { requireQaEnv } from "./lib/qa-credentials";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const prisma = new PrismaClient();
 
@@ -104,7 +106,7 @@ async function main() {
 
   const baseUrl = (process.env.SMOKE_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, "");
   const adminEmail = process.env.SMOKE_ADMIN_EMAIL || "admin@geofields.co.tz";
-  const adminPassword = process.env.SMOKE_ADMIN_PASSWORD || "Admin123!";
+  const adminPassword = requireQaEnv("SMOKE_ADMIN_PASSWORD");
   const runToken = `mut-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
   const created: CreatedState = {
@@ -120,11 +122,11 @@ async function main() {
     const managerCookie = await loginAndGetCookie(
       baseUrl,
       process.env.SMOKE_MANAGER_EMAIL || "manager@geofields.co.tz",
-      process.env.SMOKE_MANAGER_PASSWORD || "Manager123!"
+      requireQaEnv("SMOKE_MANAGER_PASSWORD")
     );
     const [adminUser, project] = await Promise.all([
       prisma.user.findUnique({
-        where: { email: adminEmail.toLowerCase() },
+        where: { companyId_email: { companyId: "cmp_geofields", email: adminEmail.toLowerCase() } },
         select: { id: true }
       }),
       prisma.project.findFirst({
@@ -141,6 +143,7 @@ async function main() {
 
     const expense = await prisma.expense.create({
       data: {
+        companyId: "cmp_geofields",
         date: new Date(),
         amount: 987,
         category: "MISC",
@@ -232,6 +235,7 @@ async function main() {
 
     const createdRequisition = await prisma.summaryReport.create({
       data: {
+        companyId: "cmp_geofields",
         reportType: PURCHASE_REQUISITION_REPORT_TYPE,
         reportDate: new Date(),
         payloadJson: JSON.stringify(payload),
@@ -295,7 +299,7 @@ async function main() {
   }
 }
 
-main().catch((error) => {
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => {
   console.error("❌ Mutation hardening smoke checks failed.");
   console.error(formatError(error));
   process.exit(1);

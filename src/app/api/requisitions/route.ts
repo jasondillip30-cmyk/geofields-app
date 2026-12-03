@@ -7,8 +7,13 @@ import {
   isRequisitionTypeCreatableForRole
 } from "@/lib/auth/requisition-access";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
+import { createServiceRequisition } from "./service-create";
+import type { ServiceDetails } from "@/lib/service-requisition";
 import { roundCurrency } from "@/lib/inventory-server";
 import { canCreateShortageReplenishment } from "@/lib/inventory-shortage-workflow";
+import { listPagingMetaForAppliedWindow, pageSortedRows, parseListPaging, windowedDateFilter } from "@/lib/list-paging";
+import { pendingAgeCounts } from "@/lib/pending-age";
+import { deriveRequisitionLifecycleStage } from "@/lib/requisition-lifecycle";
 import { prisma } from "@/lib/prisma";
 import { unclosedProjectWhere } from "@/lib/project-status-policy";
 import {
@@ -30,6 +35,7 @@ import {
   parsePurchaseRequisitionSetupPayload,
   PURCHASE_REQUISITION_SETUP_REPORT_TYPE
 } from "@/lib/requisition-master-data";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 
@@ -48,6 +54,7 @@ interface RequisitionRowOutput {
   stockLocationId: string | null;
   notes: string | null;
   sourceUsageRequestId: string | null;
+  service: ServiceDetails | null;
   submittedAt: string;
   submittedBy: {
     userId: string;
@@ -103,7 +110,7 @@ interface RequisitionRowOutput {
   updatedAt: string;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "requisitions:view");
   if (!auth.ok) {
     return auth.response;
@@ -122,8 +129,16 @@ export async function GET(request: NextRequest) {
     request.nextUrl.searchParams.get("breakdownReportId")
   );
   const type = parseRequisitionType(request.nextUrl.searchParams.get("type"));
+  const excludeType = parseRequisitionType(request.nextUrl.searchParams.get("excludeType"));
   const status = parseRequisitionStatus(request.nextUrl.searchParams.get("status"));
   const isProjectScoped = Boolean(projectId);
+  const search = request.nextUrl.searchParams;
+  const parsedPaging = parseListPaging(search, { hasExplicitRange: search.has("from") || search.has("to") });
+  if (!parsedPaging.ok) {
+    return NextResponse.json({ message: parsedPaging.message }, { status: 400 });
+  }
+  const { paging } = parsedPaging;
+  const windowFrom = windowedDateFilter(paging, null)?.gte?.getTime();
 
   const requisitionRows = await prisma.summaryReport.findMany({
     where: {
@@ -141,18 +156,20 @@ export async function GET(request: NextRequest) {
         return null;
       }
       return {
+        id: row.id,
         row,
         payload: parsedPayload.payload
       };
     })
-    .filter((entry): entry is { row: (typeof requisitionRows)[number]; payload: PurchaseRequisitionPayload } =>
-      Boolean(entry)
-    )
+    .filter((entry) => entry !== null)
     .filter((entry) => {
       if (!allowedTypes.has(entry.payload.type)) {
         return false;
       }
       if (type && entry.payload.type !== type) {
+        return false;
+      }
+      if (excludeType && entry.payload.type === excludeType) {
         return false;
       }
       if (status && entry.payload.status !== status) {
@@ -180,45 +197,53 @@ export async function GET(request: NextRequest) {
       if (to && (!submittedAt || submittedAt > to)) {
         return false;
       }
-      return true;
+      const isTerminal = entry.payload.status === "PURCHASE_COMPLETED" || entry.payload.status === "REJECTED";
+      return !isTerminal || windowFrom === undefined || getRequisitionSortTimestamp(entry) >= windowFrom;
     })
     .sort((a, b) => {
       const aTimestamp = getRequisitionSortTimestamp(a);
       const bTimestamp = getRequisitionSortTimestamp(b);
-      return bTimestamp - aTimestamp;
+      const newestFirst = search.get("order") !== "asc";
+      const byTime = newestFirst ? bTimestamp - aTimestamp : aTimestamp - bTimestamp;
+      if (byTime !== 0 || !paging) return byTime;
+      return newestFirst ? b.id.localeCompare(a.id) : a.id.localeCompare(b.id);
     });
 
+  const page = paging
+    ? pageSortedRows(parsedEntries, paging, (entry) => [getRequisitionSortTimestamp(entry)])
+    : { rows: parsedEntries, nextCursor: null };
+  const pageEntries = page.rows;
   const clientIds = Array.from(
     new Set(
-      parsedEntries
+      pageEntries
         .map((entry) => entry.payload.context.clientId)
         .filter((value): value is string => Boolean(value))
     )
   );
   const projectIds = Array.from(
     new Set(
-      parsedEntries
+      pageEntries
         .map((entry) => entry.payload.context.projectId)
         .filter((value): value is string => Boolean(value))
     )
   );
   const rigIds = Array.from(
     new Set(
-      parsedEntries
+      pageEntries
         .map((entry) => entry.payload.context.rigId)
         .filter((value): value is string => Boolean(value))
     )
   );
   const maintenanceRequestIds = Array.from(
     new Set(
-      parsedEntries
+      pageEntries
         .map((entry) => entry.payload.context.maintenanceRequestId)
         .filter((value): value is string => Boolean(value))
     )
   );
   const breakdownReportIds = Array.from(
     new Set(
-      parsedEntries
+      pageEntries
         .map((entry) => entry.payload.context.breakdownReportId)
         .filter((value): value is string => Boolean(value))
     )
@@ -267,7 +292,7 @@ export async function GET(request: NextRequest) {
     breakdownReports.map((entry) => [entry.id, entry.title])
   );
 
-  const parsed = parsedEntries.map((entry) =>
+  const parsed = pageEntries.map((entry) =>
     serializeRequisitionRow(entry.row, entry.payload, {
       clientName:
         entry.payload.context.clientId && clientNameById.has(entry.payload.context.clientId)
@@ -298,6 +323,7 @@ export async function GET(request: NextRequest) {
     data: parsed,
     meta: {
       count: parsed.length,
+      counts: requisitionLifecycleCounts(parsedEntries),
       filters: {
         from: from ? from.toISOString() : null,
         to: to ? to.toISOString() : null,
@@ -308,12 +334,17 @@ export async function GET(request: NextRequest) {
         breakdownReportId: breakdownReportId || "all",
         type: type || "all",
         status: status || "all"
-      }
+      },
+      ...(paging ? { paging: listPagingMetaForAppliedWindow(
+        paging,
+        page.nextCursor,
+        status ? null : (windowFrom !== undefined ? { gte: new Date(windowFrom) } : null)
+      ) } : {})
     }
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "requisitions:view");
   if (!auth.ok) {
     return auth.response;
@@ -325,7 +356,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         message:
-          "Requisition type is required (LIVE_PROJECT_PURCHASE, INVENTORY_STOCK_UP, MAINTENANCE_PURCHASE)."
+          "Requisition type is required (LIVE_PROJECT_PURCHASE, INVENTORY_STOCK_UP, MAINTENANCE_PURCHASE, PROJECT_SERVICE)."
       },
       { status: 400 }
     );
@@ -338,6 +369,17 @@ export async function POST(request: NextRequest) {
           "New purchase requests are workshop inventory stock-up requests. Project and maintenance material needs must use inventory usage requests."
       },
       { status: 403 }
+    );
+  }
+
+  if (type === "PROJECT_SERVICE") {
+    const createdService = await createServiceRequisition(auth.session, body);
+    if (!createdService.ok) {
+      return createdService.response;
+    }
+    return NextResponse.json(
+      { data: serializeRequisitionRow(createdService.row, createdService.payload) },
+      { status: 201 }
     );
   }
 
@@ -918,6 +960,7 @@ function serializeRequisitionRow(
     stockLocationId: payload.stockLocationId ?? null,
     notes: payload.notes,
     sourceUsageRequestId: payload.sourceUsageRequestId || null,
+    service: payload.service ?? null,
     submittedAt: payload.submittedAt,
     submittedBy: payload.submittedBy,
     context: {
@@ -954,14 +997,11 @@ function normalizeLineItems(value: unknown): PurchaseRequisitionLineItem[] {
       const description = normalizeText(row.description);
       const quantity = parsePositiveNumber(row.quantity);
       const estimatedUnitCost = parseNonNegativeNumber(row.estimatedUnitCost);
-      const estimatedTotalCostRaw = parseNonNegativeNumber(row.estimatedTotalCost);
       if (!description || !quantity || estimatedUnitCost === null) {
         return null;
       }
-      const estimatedTotalCost =
-        estimatedTotalCostRaw !== null && estimatedTotalCostRaw > 0
-          ? roundCurrency(estimatedTotalCostRaw)
-          : roundCurrency(quantity * estimatedUnitCost);
+      // Q11 F-6: the server owns the line maths; a typed total that disagrees is ignored.
+      const estimatedTotalCost = roundCurrency(quantity * estimatedUnitCost);
 
       return {
         id: normalizeText(row.id) || `line-${index + 1}`,
@@ -1000,6 +1040,23 @@ function parseIsoTimestamp(value: string | null | undefined) {
     return null;
   }
   return parsed;
+}
+
+function requisitionLifecycleCounts(
+  entries: Array<{ payload: { status: RequisitionStatus; submittedAt?: string | null }; row: { createdAt: Date } }>
+) {
+  const counts = {
+    total: entries.length,
+    PENDING_APPROVAL: 0,
+    APPROVED_AWAITING_RECEIPT: 0,
+    POSTED_COMPLETE: 0,
+    REJECTED: 0,
+    ...pendingAgeCounts(entries.map((entry) => entry.payload.submittedAt || entry.row.createdAt))
+  };
+  for (const entry of entries) {
+    counts[deriveRequisitionLifecycleStage(entry.payload.status)] += 1;
+  }
+  return counts;
 }
 
 function getRequisitionSortTimestamp(entry: {
@@ -1088,3 +1145,6 @@ function asRecord(value: unknown) {
   }
   return value as Record<string, unknown>;
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

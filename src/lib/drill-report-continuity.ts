@@ -1,8 +1,9 @@
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
+import type { ScopedPrismaClient, ScopedTransactionClient } from "@/lib/db/scoped-prisma";
 
 type DrillReportLookupClient =
-  | Prisma.TransactionClient
-  | Pick<PrismaClient, "drillReport">;
+  | ScopedTransactionClient
+  | Pick<ScopedPrismaClient, "drillReport">;
 
 const DEPTH_CONTINUITY_TOLERANCE_METERS = 0.01;
 

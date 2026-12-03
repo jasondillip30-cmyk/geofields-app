@@ -5,6 +5,7 @@ import { requireAnyApiPermission } from "@/lib/auth/api-guard";
 import { canAccess } from "@/lib/auth/permissions";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const reportInclude = {
   client: { select: { id: true, name: true } },
@@ -38,7 +39,7 @@ type DrillReportWithSpendingInclude = Prisma.DrillReportGetPayload<{
   include: typeof reportInclude;
 }>;
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ reportId: string }> }
 ) {
@@ -156,3 +157,5 @@ function buildResponseReport(
     }))
   };
 }
+
+export const GET = withCompanyRequest(handleGET);

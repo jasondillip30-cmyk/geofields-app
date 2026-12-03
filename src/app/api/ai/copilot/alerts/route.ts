@@ -8,6 +8,7 @@ import {
 } from "@/lib/ai/manager-copilot";
 import type { AlertsCenterRow } from "@/lib/alerts-center";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 interface AlertCopilotRequestBody {
   mode?: AlertCopilotMode;
@@ -15,7 +16,7 @@ interface AlertCopilotRequestBody {
   owners?: AlertOwnerCandidate[];
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:view");
   if (!auth.ok) {
     return auth.response;
@@ -54,3 +55,5 @@ export async function POST(request: NextRequest) {
 function isManagerOrAdmin(role: UserRole) {
   return role === "ADMIN" || role === "MANAGER";
 }
+
+export const POST = withCompanyRequest(handlePOST);

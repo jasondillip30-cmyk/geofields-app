@@ -4,6 +4,8 @@ import { requireApiPermission } from "@/lib/auth/api-guard";
 import { canAccess } from "@/lib/auth/permissions";
 import { changeProjectOperatingCosts, OperatingCostError, readProjectOperatingCosts } from "@/lib/project-operating-costs";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
+import { isActiveMember } from "@/lib/auth/member-rules";
 
 type Context = { params: Promise<{ projectId: string }> };
 
@@ -11,9 +13,9 @@ async function authorize(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:edit");
   if (!auth.ok) return auth;
   const user = await prisma.user.findUnique({
-    where: { id: auth.session.userId }, select: { fullName: true, role: true, isActive: true }
+    where: { id: auth.session.userId }, select: { fullName: true, role: true, isActive: true, status: true }
   });
-  if (!user?.isActive || !canAccess(user.role, "finance:edit")) {
+  if (!user || !isActiveMember(user) || !canAccess(user.role, "finance:edit")) {
     return { ok: false as const, response: NextResponse.json({ message: "Operating costs require active finance edit access." }, { status: 403 }) };
   }
   return { ok: true as const, session: { ...auth.session, name: user.fullName, role: user.role } };
@@ -24,7 +26,7 @@ function responseError(error: unknown) {
   throw error;
 }
 
-export async function GET(request: NextRequest, { params }: Context) {
+async function handleGET(request: NextRequest, { params }: Context) {
   const auth = await authorize(request);
   if (!auth.ok) return auth.response;
   const { projectId } = await params;
@@ -40,7 +42,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   }
 }
 
-export async function POST(request: NextRequest, { params }: Context) {
+async function handlePOST(request: NextRequest, { params }: Context) {
   const auth = await authorize(request);
   if (!auth.ok) return auth.response;
   const { projectId } = await params;
@@ -54,3 +56,6 @@ export async function POST(request: NextRequest, { params }: Context) {
     return responseError(error);
   }
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

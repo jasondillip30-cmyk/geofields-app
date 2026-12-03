@@ -15,14 +15,15 @@ import {
   toMessageDto,
   toThreadSummaryDto
 } from "@/lib/ai/copilot-chat";
-import { getSessionFromRequest } from "@/lib/auth/session";
+import { getActiveSessionFromRequest } from "@/lib/auth/active-session";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   { params }: { params: Promise<{ threadId: string }> }
 ) {
-  const session = await getSessionFromRequest(request);
+  const session = await getActiveSessionFromRequest(request);
   if (!session) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
@@ -163,3 +164,5 @@ export async function POST(
     }
   });
 }
+
+export const POST = withCompanyRequest(handlePOST);

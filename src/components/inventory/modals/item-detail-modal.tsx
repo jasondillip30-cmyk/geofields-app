@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { ReceiptFileLink } from "@/components/ui/receipt-file-link";
 import { DataTable } from "@/components/ui/table";
 import { SummaryBadge } from "@/components/inventory/inventory-page-shared";
 import type { InventoryIssueRow, InventoryItemDetailsResponse } from "@/app/inventory/page";
@@ -85,15 +86,13 @@ export function ItemDetailModal({
       movement.supplierInvoiceNumber,
       movement.expenseId,
       movement.receiptUrl ? (
-        <a
+        <ReceiptFileLink
           key={`${movement.id}-drawer-receipt`}
           href={movement.receiptUrl}
-          target="_blank"
-          rel="noreferrer"
           className="text-brand-700 underline"
         >
           Open Receipt
-        </a>
+        </ReceiptFileLink>
       ) : (
         "-"
       )
@@ -260,9 +259,13 @@ export function ItemDetailModal({
                     movement.maintenanceRequest?.requestCode || "-",
                     movement.expense?.id || "-",
                     movement.receiptUrl ? (
-                      <a key={`${movement.id}-movement-receipt`} href={movement.receiptUrl} target="_blank" rel="noreferrer" className="text-brand-700 underline">
+                      <ReceiptFileLink
+                        key={`${movement.id}-movement-receipt`}
+                        href={movement.receiptUrl}
+                        className="text-brand-700 underline"
+                      >
                         Receipt
-                      </a>
+                      </ReceiptFileLink>
                     ) : (
                       "-"
                     )

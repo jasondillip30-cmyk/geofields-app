@@ -6,6 +6,7 @@ import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { PROJECT_OPERATING_COST_SOURCE } from "@/lib/project-operating-cost-policy";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const expenseInclude = {
   client: { select: { id: true, name: true } },
@@ -17,7 +18,7 @@ const expenseInclude = {
 
 type StatusAction = "submit" | "approve" | "reject" | "reopen";
 
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   { params }: { params: Promise<{ expenseId: string }> }
 ) {
@@ -365,3 +366,5 @@ function expenseAuditSnapshot(expense: {
     rigId: expense.rigId
   };
 }
+
+export const POST = withCompanyRequest(handlePOST);

@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 function parseRigStatus(value: unknown): RigStatus {
   if (typeof value !== "string") {
@@ -38,7 +39,7 @@ function parseRigCostAllocationBasis(value: unknown): RigCostAllocationBasis {
   return RigCostAllocationBasis.DAY;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "rigs:view");
   if (!auth.ok) {
     return auth.response;
@@ -155,7 +156,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ data: filteredRigs });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "rigs:manage");
   if (!auth.ok) {
     return auth.response;
@@ -280,3 +281,6 @@ function parseNonNegativeNumber(value: unknown) {
   }
   return parsed;
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

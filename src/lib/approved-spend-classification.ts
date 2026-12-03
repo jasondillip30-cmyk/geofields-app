@@ -45,7 +45,7 @@ export interface ApprovedUsageContextRowInput {
 export interface ApprovedRequisitionContextRowInput {
   expenseId: string | null;
   requisitionCode: string | null;
-  type: "LIVE_PROJECT_PURCHASE" | "INVENTORY_STOCK_UP" | "MAINTENANCE_PURCHASE";
+  type: "LIVE_PROJECT_PURCHASE" | "INVENTORY_STOCK_UP" | "MAINTENANCE_PURCHASE" | "PROJECT_SERVICE";
   liveProjectSpendType: "BREAKDOWN" | "NORMAL_EXPENSE" | null;
   projectId: string | null;
   rigId: string | null;
@@ -266,7 +266,14 @@ export function classifyApprovedSpendRows({
     let sourceType: ClassifiedApprovedSpendRow["sourceType"];
     let traceability: string;
 
-    if (breakdownIds.size > 0 || legacyBreakdownMarker) {
+    // Bore C3: buying stock in is stock replenishment even when the IN carries a maintenance or
+    // breakdown link. The cost reaches the project, rig, maintenance or breakdown only when the
+    // stock is issued (the OUT), otherwise the same parts are counted twice.
+    if (hasStockLinkage) {
+      purposeBucket = "STOCK_REPLENISHMENT";
+      sourceType = "STOCK_LINKAGE";
+      traceability = "Stock replenishment linkage detected from inventory/requisition path.";
+    } else if (breakdownIds.size > 0 || legacyBreakdownMarker) {
       purposeBucket = "BREAKDOWN_COST";
       sourceType = breakdownIds.size > 0 ? "EXPLICIT_BREAKDOWN" : "LEGACY_HINT";
       traceability =
@@ -277,10 +284,6 @@ export function classifyApprovedSpendRows({
       purposeBucket = "MAINTENANCE_COST";
       sourceType = "EXPLICIT_MAINTENANCE";
       traceability = "Maintenance-linked recognized spend (direct linkage).";
-    } else if (hasStockLinkage) {
-      purposeBucket = "STOCK_REPLENISHMENT";
-      sourceType = "STOCK_LINKAGE";
-      traceability = "Stock replenishment linkage detected from inventory/requisition path.";
     } else if (hasProjectLink) {
       purposeBucket = "OPERATING_COST";
       sourceType = maintenanceLikeWithoutLink ? "LEGACY_HINT" : "PROJECT_LINKAGE";
@@ -401,6 +404,43 @@ export function buildCategoryTotals(rows: ClassifiedApprovedSpendRow[]) {
     output[key] = roundCurrency(value);
   }
   return output;
+}
+
+export type LinkedRequestCost = {
+  key: string;
+  type: "MAINTENANCE" | "BREAKDOWN";
+  id: string;
+  totalLinkedCost: number;
+  linkedPurchaseCount: number;
+  rigId: string | null;
+};
+
+/**
+ * Cost per maintenance request or breakdown, from classified rows. Q10 / C3: a stock-IN purchase is
+ * stock replenishment even when it carries a maintenance or breakdown link; only the later issue
+ * (and direct maintenance purchases) is cost, so STOCK_REPLENISHMENT rows are never added here.
+ * Every per-request cost view must use this helper so it cannot drift from the project totals.
+ */
+export function buildLinkedCostByRequest(
+  rows: Array<Pick<ClassifiedApprovedSpendRow, "amount" | "purposeBucket" | "breakdownReportId" | "maintenanceRequestId" | "linkedRigId">>
+): LinkedRequestCost[] {
+  const byKey = new Map<string, LinkedRequestCost>();
+  for (const row of rows) {
+    if (row.purposeBucket === "STOCK_REPLENISHMENT") continue;
+    const link = row.breakdownReportId
+      ? ({ type: "BREAKDOWN", id: row.breakdownReportId } as const)
+      : row.maintenanceRequestId
+        ? ({ type: "MAINTENANCE", id: row.maintenanceRequestId } as const)
+        : null;
+    if (!link) continue;
+    const key = `${link.type === "BREAKDOWN" ? "breakdown" : "maintenance"}:${link.id}`;
+    const entry = byKey.get(key) || { key, type: link.type, id: link.id, totalLinkedCost: 0, linkedPurchaseCount: 0, rigId: row.linkedRigId || null };
+    entry.totalLinkedCost += row.amount;
+    entry.linkedPurchaseCount += 1;
+    if (!entry.rigId && row.linkedRigId) entry.rigId = row.linkedRigId;
+    byKey.set(key, entry);
+  }
+  return Array.from(byKey.values());
 }
 
 export function buildClassificationAuditSummary(rows: ClassifiedApprovedSpendRow[]) {

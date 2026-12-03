@@ -164,7 +164,8 @@ export function extractHeaderFields(text: string, fileName: string): HeaderExtra
   const verificationCode = findPattern(text, [
     /\b(?:verification|verify|vcode)\s*(?:code|no|#)?\s*[:\-]?\s*([0-9a-z\-]{4,})\b/i
   ]);
-  const receiptDate = findDate(text) || new Date().toISOString().slice(0, 10);
+  // Q11 F-12: no date on the scan means no date; the reviewer fills it in (UTC "today" was the wrong day in CST evenings).
+  const receiptDate = findDate(text) || "";
   const receiptTime = findTime(text);
   const traReceiptNumber = findPattern(text, [
     /\b(?:tra\s*)?(?:receipt)\s*(?:no|number|#)?\s*[:\-]?\s*([a-z0-9\-\/]+)/i,

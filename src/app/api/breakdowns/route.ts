@@ -1,11 +1,14 @@
-import { ProjectStatus, RigStatus, UrgencyLevel } from "@prisma/client";
+import { ProjectStatus, RigStatus, UrgencyLevel, type Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireAnyApiPermission, requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
-import { normalizeBreakdownStatus } from "@/lib/breakdown-lifecycle";
+import { isBreakdownOpenStatus, normalizeBreakdownStatus } from "@/lib/breakdown-lifecycle";
+import { parseDateOrNull } from "@/lib/inventory-server";
+import { andWhere, cursorFromRow, keysetWhere, listPagingMeta, parseListPaging, prismaPageArgs, sliceListPage, windowedDateFilter } from "@/lib/list-paging";
 import { prisma } from "@/lib/prisma";
 import { resolveProjectOperationalStatus, unclosedProjectWhere } from "@/lib/project-status-policy";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 function parseSeverity(value: unknown): UrgencyLevel {
   if (typeof value !== "string") {
@@ -19,7 +22,7 @@ function parseSeverity(value: unknown): UrgencyLevel {
   return UrgencyLevel.MEDIUM;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, ["breakdowns:view", "inventory:view"]);
   if (!auth.ok) {
     return auth.response;
@@ -28,37 +31,77 @@ export async function GET(request: NextRequest) {
   const projectId = normalizeNullableId(request.nextUrl.searchParams.get("projectId"));
   const rigId = normalizeNullableId(request.nextUrl.searchParams.get("rigId"));
   const statusFilter = parseStatusFilter(request.nextUrl.searchParams.get("status"));
+  const search = request.nextUrl.searchParams;
+  const parsedPaging = parseListPaging(search, { hasExplicitRange: search.has("from") || search.has("to") });
+  if (!parsedPaging.ok) {
+    return NextResponse.json({ message: parsedPaging.message }, { status: 400 });
+  }
+  const { paging } = parsedPaging;
+  const where: Prisma.BreakdownReportWhereInput = {
+    ...(projectId ? { projectId } : {}),
+    ...(rigId ? { rigId } : {})
+  };
+  if (paging) {
+    const from = parseDateOrNull(search.get("from"));
+    const to = parseDateOrNull(search.get("to"), true);
+    const range = from || to ? { gte: from ?? undefined, lte: to ?? undefined } : null;
+    const createdAt = windowedDateFilter(statusFilter === "OPEN" ? null : paging, range);
 
-  const records = await prisma.breakdownReport.findMany({
-    where: {
-      ...(projectId ? { projectId } : {}),
-      ...(rigId ? { rigId } : {})
-    },
-    orderBy: { createdAt: "desc" },
+    if (statusFilter !== "all" || paging.windowFrom) {
+      // Same lifecycle as normalizeBreakdownStatus; every writer stores these exact values (case-insensitive for legacy rows).
+      const resolved = { status: { in: ["RESOLVED", "COMPLETED", "CLOSED"], mode: "insensitive" as const } };
+      if (statusFilter === "RESOLVED") where.status = resolved.status;
+      if (statusFilter === "OPEN") where.NOT = resolved;
+      if (createdAt && paging.windowFrom && statusFilter === "all") {
+        // Open breakdowns older than the window still need action, so they stay in the list.
+        where.OR = [{ createdAt }, { NOT: resolved }];
+      }
+    }
+    if (createdAt && !where.OR) where.createdAt = createdAt;
+  }
+
+  const listWhere = andWhere(where, keysetWhere(paging?.cursor ?? null, ["createdAt"]));
+  const [records, countRows] = await Promise.all([
+    prisma.breakdownReport.findMany({
+    where: listWhere,
+    orderBy: paging ? [{ createdAt: "desc" }, { id: "desc" }] : { createdAt: "desc" },
+    ...(paging ? prismaPageArgs(paging) : {}),
     include: {
       client: { select: { name: true } },
       project: { select: { id: true, name: true, status: true } },
       rig: { select: { id: true, rigCode: true, status: true } },
       reportedBy: { select: { fullName: true, role: true } }
     }
-  });
+  }),
+    prisma.breakdownReport.findMany({
+      where,
+      select: { status: true, severity: true, projectId: true, rigId: true, downtimeHours: true }
+    })
+  ]);
 
-  const filtered = records
+  const page = paging
+    ? sliceListPage(records, paging.limit, (row) => cursorFromRow(row, [row.createdAt], paging.direction))
+    : { rows: records, nextCursor: null };
+  const filtered = page.rows
     .map((record) => ({
       ...record,
       status: normalizeBreakdownStatus(record.status)
     }))
     .filter((record) => {
-      if (statusFilter === "all") {
+      if (paging || statusFilter === "all") {
         return true;
       }
       return record.status === statusFilter;
     });
 
-  return NextResponse.json({ data: filtered });
+  return NextResponse.json({
+    data: filtered,
+    counts: breakdownCounts(countRows),
+    ...(paging ? { paging: listPagingMeta(paging, page.nextCursor) } : {})
+  });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "breakdowns:submit");
   if (!auth.ok) {
     return auth.response;
@@ -213,3 +256,37 @@ function parseStatusFilter(value: string | null): "OPEN" | "RESOLVED" | "all" {
   }
   return "all";
 }
+
+function breakdownCounts(
+  rows: Array<{ status: string | null; severity: string | null; projectId: string | null; rigId: string | null; downtimeHours: number | null }>
+) {
+  const byRig: Record<string, { total: number; open: number; critical: number; downtimeHours: number }> = {};
+  let open = 0;
+  let resolved = 0;
+  let criticalOpen = 0;
+  let downtimeHours = 0;
+  const blocked = new Set<string>();
+  for (const row of rows) {
+    const isOpen = isBreakdownOpenStatus(row.status);
+    const hours = row.downtimeHours || 0;
+    downtimeHours += hours;
+    if (isOpen) {
+      open += 1;
+      if (row.projectId) blocked.add(row.projectId);
+      if (row.severity === "CRITICAL") criticalOpen += 1;
+    } else {
+      resolved += 1;
+    }
+    const key = row.rigId || "unassigned";
+    const bucket = byRig[key] || { total: 0, open: 0, critical: 0, downtimeHours: 0 };
+    bucket.total += 1;
+    if (isOpen) bucket.open += 1;
+    if (row.severity === "CRITICAL") bucket.critical += 1;
+    bucket.downtimeHours += hours;
+    byRig[key] = bucket;
+  }
+  return { total: rows.length, open, resolved, criticalOpen, blockedProjects: blocked.size, downtimeHours, byRig };
+}
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

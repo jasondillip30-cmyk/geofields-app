@@ -5,6 +5,8 @@ import Link from "next/link";
 
 import { FilterSelect, InputField } from "@/components/inventory/inventory-page-shared";
 import { inventoryMovementTypeOptions } from "@/lib/inventory";
+import { RECEIPT_PREPARING_MESSAGE, RECEIPT_UPLOAD_HINT } from "@/lib/receipt-upload-constants";
+import { useReceiptFilePreparer } from "@/lib/use-receipt-file-preparer";
 import type {
   InventoryItemRow,
   InventoryLocation,
@@ -47,6 +49,7 @@ export function InventoryManualMovementModal({
   const [isMounted, setIsMounted] = useState(open);
   const [isVisible, setIsVisible] = useState(open);
   const [fallbackItems, setFallbackItems] = useState<InventoryItemRow[]>([]);
+  const receiptPicker = useReceiptFilePreparer();
 
   useEffect(() => {
     let timeoutId: number | undefined;
@@ -115,6 +118,11 @@ export function InventoryManualMovementModal({
   }, [form.clientId, projects]);
   const availableItems = items.length > 0 ? items : fallbackItems;
   const isAdjustment = form.movementType === "ADJUSTMENT";
+  // C1: manual movements are audited adjustments or location transfers only. Stock issue goes
+  // through Office usage approval and stock receipt through receipt follow-up.
+  const manualMovementTypeOptions = inventoryMovementTypeOptions
+    .filter((entry) => entry.value === "TRANSFER" || entry.value === "ADJUSTMENT")
+    .map((entry) => ({ value: entry.value, label: entry.label }));
 
   if (!isMounted) {
     return null;
@@ -164,7 +172,7 @@ export function InventoryManualMovementModal({
 
         <form
           onSubmit={(event) => {
-            if (saving) {
+            if (saving || receiptPicker.preparing) {
               event.preventDefault();
               return;
             }
@@ -191,7 +199,7 @@ export function InventoryManualMovementModal({
                 label="Movement Type"
                 value={form.movementType}
                 onChange={(value) => onFormChange({ movementType: value as MovementFormState["movementType"] })}
-                options={inventoryMovementTypeOptions.map((entry) => ({ value: entry.value, label: entry.label }))}
+                options={manualMovementTypeOptions}
               />}
               <InputField
                 label={isAdjustment ? "Quantity change (+ add / - remove)" : "Quantity"}
@@ -326,9 +334,22 @@ export function InventoryManualMovementModal({
                 <input
                   type="file"
                   accept="image/*,.pdf"
-                  onChange={(event) => onFormChange({ receiptFile: event.target.files?.[0] || null })}
+                  onChange={(event) => {
+                    // Block 7: shrink a photo first; refuse a PDF or file over 4 MB before the upload starts.
+                    const picked = event.target.files?.[0] || null;
+                    const input = event.target;
+                    onFormChange({ receiptFile: null });
+                    void receiptPicker.prepare(picked).then((file) => {
+                      onFormChange({ receiptFile: file });
+                      if (!file && picked) input.value = "";
+                    });
+                  }}
+                  disabled={receiptPicker.preparing}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                 />
+                <span className="mt-1 block text-[11px] normal-case tracking-normal text-slate-600">{RECEIPT_UPLOAD_HINT}</span>
+                {receiptPicker.preparing && <span className="mt-1 block text-[11px] normal-case tracking-normal text-ink-700" role="status">{RECEIPT_PREPARING_MESSAGE}</span>}
+                {receiptPicker.error && <span className="mt-1 block text-[11px] normal-case tracking-normal text-red-700" role="alert">{receiptPicker.error}</span>}
               </label>
             </div>
           </section>
@@ -348,24 +369,6 @@ export function InventoryManualMovementModal({
                   rows={3}
                 />
               </label>
-              {!isAdjustment && <>
-              <label className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={form.createExpense}
-                  onChange={(event) => onFormChange({ createExpense: event.target.checked })}
-                />
-                Create linked expense record
-              </label>
-              <label className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={form.allowNegativeStock}
-                  onChange={(event) => onFormChange({ allowNegativeStock: event.target.checked })}
-                />
-                Allow negative stock for this adjustment
-              </label>
-              </>}
             </div>
           </section>
 

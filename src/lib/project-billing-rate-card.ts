@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
 
 export const NEW_PROJECT_BILLING_REQUIRED = "Add at least one active billing line before creating the project.";
 
@@ -117,7 +118,7 @@ export function parseProjectBillingRateItemsInput(value: unknown): {
 }
 
 export async function replaceProjectBillingRateItems(
-  tx: Prisma.TransactionClient,
+  tx: ScopedTransactionClient,
   projectId: string,
   items: ProjectBillingRateItemInput[]
 ) {

@@ -1,5 +1,6 @@
 import type { CameraScanConfirmPayload } from "@/components/inventory/receipt-intake-panel-types";
 import { readJsonPayload } from "@/components/inventory/receipt-intake-save-readiness";
+import { prepareReceiptFile } from "@/lib/receipt-upload-prepare";
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? value as Record<string, unknown> : {};
@@ -10,7 +11,10 @@ export async function extractCameraReceipt(
   signal: AbortSignal,
   request = fetch
 ) {
-  const file = capture.capturedFrameFile;
+  // Block 7: the captured frame follows the same 4 MB rule; a frame that cannot be made small enough is not uploaded
+  // (the QR text below still goes through scan-url).
+  const prepared = capture.capturedFrameFile ? await prepareReceiptFile(capture.capturedFrameFile) : null;
+  const file = prepared?.ok ? prepared.file : null;
   let frameResult: { response: Response; payload: unknown } | undefined;
   if (file) {
     const body = new FormData();

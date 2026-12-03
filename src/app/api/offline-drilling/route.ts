@@ -5,8 +5,10 @@ import { canSyncOfflineDrilling, offlineBillingSelect, offlineBillingVersion } f
 import { prisma } from "@/lib/prisma";
 import { unclosedProjectWhere } from "@/lib/project-status-policy";
 import { buildGuidedBillableInputsModel } from "@/lib/drilling-report-guided-inputs";
+import { rawScoped } from "@/lib/db/raw-scoped";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "drilling:submit");
   if (!auth.ok) return auth.response;
   const headers = { "Cache-Control": "private, no-store" };
@@ -28,12 +30,13 @@ export async function GET(request: NextRequest) {
   });
   const recentHoles = new Map<string, Array<{ holeNumber: string; depth: number }>>();
   if (projects.length) {
-    const holes = await prisma.$queryRaw<Array<{ projectId: string; holeNumber: string; depth: number }>>`
+    const holes = await rawScoped<Array<{ projectId: string; holeNumber: string; depth: number }>>(prisma, "offline drilling holes", (company) => Prisma.sql`
       WITH holes AS (
         SELECT "projectId", "holeNumber", MAX(GREATEST(0, "fromMeter", "toMeter")) AS depth,
           MAX(date) AS latest
         FROM "DrillReport"
         WHERE "projectId" IN (${Prisma.join(projects.map(({ id }) => id))})
+          AND ${company()}
           AND "approvalStatus" <> 'REJECTED'
         GROUP BY "projectId", "holeNumber"
       ), ranked AS (
@@ -42,7 +45,7 @@ export async function GET(request: NextRequest) {
       )
       SELECT "projectId", "holeNumber", depth FROM ranked WHERE position <= 20
       ORDER BY "projectId", position
-    `;
+    `);
     for (const { projectId, holeNumber, depth } of holes) {
       if (!Number.isFinite(depth) || !holeNumber.trim()) continue;
       const list = recentHoles.get(projectId) ?? [];
@@ -65,3 +68,5 @@ export async function GET(request: NextRequest) {
     }))
   }, { headers });
 }
+
+export const GET = withCompanyRequest(handleGET);

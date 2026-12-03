@@ -1,6 +1,7 @@
 "use client";
 
 import { Card } from "@/components/ui/card";
+import { ListPager, type ListPagerProps } from "@/components/ui/list-pager";
 import { useState } from "react";
 import { DataTable } from "@/components/ui/table";
 import type {
@@ -23,6 +24,8 @@ interface DrillingReportsBrowserSectionProps {
   selectedProjectName: string | null;
   referencesLoading: boolean;
   reportsLoading: boolean;
+  reportsError: string | null;
+  pager: Omit<ListPagerProps, "noun">;
   reports: DrillReportRecord[];
   selectedReportId: string | null;
   onSelectReport: (reportId: string) => void;
@@ -45,6 +48,8 @@ export function DrillingReportsBrowserSection({
   selectedProjectName,
   referencesLoading,
   reportsLoading,
+  reportsError,
+  pager,
   reports,
   selectedReportId,
   onSelectReport,
@@ -63,6 +68,7 @@ export function DrillingReportsBrowserSection({
   const [confirmReopenId, setConfirmReopenId] = useState<string | null>(null);
   const [reopening, setReopening] = useState(false);
   const [reopenError, setReopenError] = useState("");
+  const isWindowed = Boolean(pager.paging?.windowDays);
   return (
     <>
       <div
@@ -77,24 +83,28 @@ export function DrillingReportsBrowserSection({
           subtitle={selectedProjectName ? `Project: ${selectedProjectName}` : "Select a project"}
           className="min-h-[420px]"
         >
+          {reportsError && <p role="alert" className="mb-2 text-sm text-red-700">{reportsError}</p>}
           {referencesLoading || reportsLoading ? (
             <p className="text-sm text-ink-600">Loading drilling reports workspace...</p>
           ) : reports.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center">
-              <p className="text-sm font-medium text-ink-800">No drilling reports for this project</p>
-              <p className="mt-1 text-xs text-ink-600">
-                Create your first report to start tracking drilling activity.
-              </p>
-              {canCreateReport && (
-                <button
-                  type="button"
-                  onClick={onCreateReport}
-                  className="mt-3 rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-700"
-                >
-                  Record first report
-                </button>
-              )}
-            </div>
+            reportsError ? null : (
+              <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center">
+                <p className="text-sm font-medium text-ink-800">
+                  {isWindowed
+                    ? "No drilling reports for this project in the last 90 days."
+                    : "No drilling reports match the current filters."}
+                </p>
+                {canCreateReport && (
+                  <button
+                    type="button"
+                    onClick={onCreateReport}
+                    className="mt-3 rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-700"
+                  >
+                    Record report
+                  </button>
+                )}
+              </div>
+            )
           ) : (
             <div className="overflow-hidden rounded-xl border border-slate-200">
               <div className="max-h-[560px] overflow-auto">
@@ -137,6 +147,7 @@ export function DrillingReportsBrowserSection({
               </div>
             </div>
           )}
+          {!referencesLoading && <ListPager {...pager} noun="drilling reports" />}
         </Card>
       </div>
 

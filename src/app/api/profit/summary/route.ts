@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { logLegacyFinanceApiUsage, withLegacyFinanceDeprecationHeaders } from "@/lib/api-deprecation";
 import { buildPurposeTotals } from "@/lib/approved-spend-classification";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { withPayVisibility } from "@/lib/pay-visibility-server";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
@@ -12,6 +13,7 @@ import {
   resolveSpendingExpenseCategory,
   resolveSpendingMovementCategory
 } from "@/lib/spending-expense-category";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 interface AggregateRowBase {
   id: string;
@@ -61,7 +63,7 @@ const UNASSIGNED_CLIENT_NAME = "Unassigned Client";
 const UNASSIGNED_PROJECT_NAME = "Unassigned Project";
 const UNASSIGNED_RIG_NAME = "Unassigned Rig";
 
-export async function GET(request: NextRequest) {
+async function getHandler(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:view");
   if (!auth.ok) {
     return auth.response;
@@ -637,3 +639,6 @@ const COST_GROUP_LABELS: Record<CostGroupKey, string> = {
   consumables: "Consumables",
   other: "Other"
 };
+
+// Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
+export const GET = withCompanyRequest(withPayVisibility(getHandler));

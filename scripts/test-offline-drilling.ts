@@ -4,8 +4,10 @@ import { NextRequest } from "next/server";
 import { GET } from "../src/app/api/offline-drilling/route";
 import { POST } from "../src/app/api/drilling-reports/route";
 import { GET as GET_SHIFT_GRID } from "../src/app/api/drilling-reports/shift-grid/route";
-import { signSessionToken } from "../src/lib/auth/session";
+import { testSessionToken } from "./lib/test-sessions";
+import { unscopedPrisma } from "../src/lib/db/unscoped";
 import { prisma } from "../src/lib/prisma";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
   const url = new URL(process.env.DATABASE_URL || "http://invalid");
@@ -15,7 +17,7 @@ async function main() {
   assert.ok(["55448", "55449", "55450"].includes(url.port));
   assert.equal(url.pathname, "/geofields_offline_test");
   assert.equal(url.search, "");
-  const [db] = await prisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
+  const [db] = await unscopedPrisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
   assert.equal(db.name, "geofields_offline_test");
   assert.equal(await prisma.user.count(), 0, "Use an empty disposable database.");
   const user = await prisma.user.create({ data: { fullName: "Offline QA Field", email: "offline-field@example.invalid", role: "FIELD", passwordHash: "not-a-login" } });
@@ -33,7 +35,7 @@ async function main() {
     projectId: project.id, itemCode: "METERS", label: "Drilling", unit: "meter", unitRate: 120
   } });
   async function request(actor = user, body?: object, key?: string) {
-    const token = await signSessionToken({ userId: actor.id, role: actor.role, email: actor.email, name: actor.fullName });
+    const token = await testSessionToken(actor.id);
     return new NextRequest("http://localhost/api/" + (body ? "drilling-reports" : "offline-drilling"), {
       method: body ? "POST" : "GET", headers: {
         cookie: "gf_session=" + token, "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {})
@@ -94,4 +96,4 @@ async function main() {
   console.log("Offline drilling passed: scope, validation, concurrent retry, billing, approval, and account isolation.");
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());

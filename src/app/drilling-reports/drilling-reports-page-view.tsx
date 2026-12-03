@@ -8,6 +8,7 @@ import { FilterScopeBanner } from "@/components/layout/filter-scope-banner";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
 import { useRole } from "@/components/layout/role-provider";
 import { Card } from "@/components/ui/card";
+import { usePagedList } from "@/components/ui/use-paged-list";
 import { canUseElevatedDrillingEdit } from "@/lib/auth/approval-policy";
 import { canAccess } from "@/lib/auth/permissions";
 import { buildScopedHref } from "@/lib/drilldown";
@@ -16,6 +17,7 @@ import {
   buildDrillOperationalKpiSummary
 } from "@/lib/drilling-direct-cost-summary";
 import { formatNumber } from "@/lib/utils";
+import type { ListPagingOptions } from "@/lib/paged-list-client";
 import {
   buildProjectBillingSummary,
   createEmptyForm
@@ -35,7 +37,6 @@ import {
   emptyStats,
   type DrillReportFormState,
   type DrillReportRecord,
-  type DrillStats,
   type HoleProgressSummary,
   type ProjectConsumablePoolItem,
   type ProjectOption,
@@ -57,13 +58,10 @@ export default function DrillingReportsPage() {
   const { user } = useRole();
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [rigs, setRigs] = useState<RigOption[]>([]);
-  const [reports, setReports] = useState<DrillReportRecord[]>([]);
-  const [stats, setStats] = useState<DrillStats>(emptyStats);
   const [recentProjectIds, setRecentProjectIds] = useState<string[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   const [referencesLoading, setReferencesLoading] = useState(true);
-  const [reportsLoading, setReportsLoading] = useState(true);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<"create" | "edit">("create");
   const [editingReportId, setEditingReportId] = useState<string | null>(null);
@@ -199,48 +197,30 @@ export default function DrillingReportsPage() {
     selectedProjectId
   ]);
 
-  const loadReportsData = useCallback(async () => {
-    if (!scopedProjectId) {
-      setReports([]);
-      setStats(emptyStats);
-      setSelectedReportId(null);
-      setReportsLoading(false);
-      return;
-    }
-
-    setReportsLoading(true);
-    try {
-      const data = await fetchDrillingReportsData({
-        scopedProjectId,
-        filters: {
-          from: filters.from,
-          to: filters.to,
-          clientId: filters.clientId,
-          rigId: filters.rigId
-        },
-        isSingleProjectScope
-      });
-
-      setReports(data.rows);
-      setStats(data.stats || emptyStats);
-      setSelectedReportId((current) => {
-        if (current && data.rows.some((row: DrillReportRecord) => row.id === current)) {
-          return current;
-        }
-        return data.rows[0]?.id || null;
-      });
-    } catch {
-      setReports([]);
-      setStats(emptyStats);
-      setSelectedReportId(null);
-    } finally {
-      setReportsLoading(false);
-    }
+  const loadReportsPage = useCallback((options: ListPagingOptions) => {
+    return fetchDrillingReportsData({
+      scopedProjectId,
+      filters: {
+        from: filters.from,
+        to: filters.to,
+        clientId: filters.clientId,
+        rigId: filters.rigId
+      },
+      isSingleProjectScope,
+      ...options
+    });
   }, [filters.clientId, filters.from, filters.rigId, filters.to, isSingleProjectScope, scopedProjectId]);
+  const {
+    rows: reports, stats: reportStats, loading: reportsLoading, error: reportsError,
+    pager: reportsPager, refresh: loadReportsData
+  } = usePagedList(loadReportsPage, "Failed to load drilling reports.");
+  const stats = reportStats ?? emptyStats;
 
   useEffect(() => {
-    void loadReportsData();
-  }, [loadReportsData]);
+    setSelectedReportId((current) =>
+      current && reports.some((row) => row.id === current) ? current : reports[0]?.id ?? null
+    );
+  }, [reports]);
 
   const selectedProject = useMemo(
     () => projects.find((project) => project.id === scopedProjectId) || null,
@@ -857,6 +837,8 @@ export default function DrillingReportsPage() {
             selectedProjectName={selectedProject?.name || null}
             referencesLoading={referencesLoading}
             reportsLoading={reportsLoading}
+            reportsError={reportsError}
+            pager={reportsPager}
             reports={reports}
             selectedReportId={selectedReportId}
             onSelectReport={setSelectedReportId}

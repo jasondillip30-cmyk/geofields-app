@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { canAccess } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
 import type { GuidedBillingRateItem } from "@/lib/drilling-report-guided-inputs";
+import { isActiveMember } from "@/lib/auth/member-rules";
 
 export const offlineBillingSelect = {
   itemCode: true, unit: true, unitRate: true, label: true, isActive: true, sortOrder: true,
@@ -28,7 +29,7 @@ export function offlineDigest(value: unknown) {
 
 export async function canSyncOfflineDrilling(userId: string) {
   const user = await prisma.user.findUnique({
-    where: { id: userId }, select: { isActive: true, role: true }
+    where: { id: userId }, select: { isActive: true, status: true, role: true }
   });
-  return Boolean(user?.isActive && canAccess(user.role, "drilling:submit"));
+  return Boolean(user && isActiveMember(user) && canAccess(user.role, "drilling:submit"));
 }

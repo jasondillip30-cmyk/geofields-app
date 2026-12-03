@@ -17,7 +17,8 @@ import {
   toUrl
 } from "@/lib/inventory-receipt-intake-qr";
 import {
-  buildQrDetectionVariants,
+  planQrDetectionVariants,
+  type QrDetectionVariantPlan,
   getQrDecoderStrategies,
   isValidQrAssistCrop,
   looksLikeQrOnlyImage,
@@ -128,6 +129,17 @@ const TRA_LOOKUP_ATTEMPT_PROFILES: TraLookupAttemptProfile[] = [
     fallbackTimeoutMs: 6500
   }
 ];
+
+/**
+ * Block 8 (Scout N1): the most time one scan spends trying QR variants before it gives up and continues with OCR. An image that has
+ * a readable QR decodes in the first variants; one that does not used to try every variant (tens of seconds). Tunable with
+ * RECEIPT_QR_BUDGET_MS.
+ */
+const DEFAULT_QR_DETECTION_BUDGET_MS = 8_000;
+function qrDetectionBudgetMs() {
+  const configured = Number(process.env.RECEIPT_QR_BUDGET_MS);
+  return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_QR_DETECTION_BUDGET_MS;
+}
 
 export async function extractQrDataFromReceipt({
   fileBuffer,
@@ -264,7 +276,8 @@ export async function extractQrDataFromReceipt({
       });
     }
 
-    const pass1Variants = await buildQrDetectionVariants({
+    // Block 8 (Scout N1): variants are planned here and rendered one at a time inside runPass (see planQrDetectionVariants).
+    const pass1Variants = planQrDetectionVariants({
       image: primaryImage,
       width: primaryMetadata.width,
       height: primaryMetadata.height,
@@ -281,7 +294,7 @@ export async function extractQrDataFromReceipt({
       width: number | null;
       height: number | null;
     } = { width: null, height: null };
-    let pass2Variants: Array<{ label: string; data: Uint8ClampedArray; width: number; height: number }> = [];
+    let pass2Variants: QrDetectionVariantPlan[] = [];
     try {
       const enhancedImage = sharp(enhancedSourceBuffer, { failOn: "none" }).rotate();
       const metadata = await enhancedImage.metadata();
@@ -290,7 +303,7 @@ export async function extractQrDataFromReceipt({
         height: metadata.height ?? null
       };
       if (metadata.width && metadata.height) {
-        pass2Variants = await buildQrDetectionVariants({
+        pass2Variants = planQrDetectionVariants({
           image: enhancedImage,
           width: metadata.width,
           height: metadata.height,
@@ -368,14 +381,24 @@ export async function extractQrDataFromReceipt({
       totalVariantCount
     });
 
+    const detectionStartedAt = Date.now();
+    const budgetMs = qrDetectionBudgetMs();
+    let budgetExhausted = false;
     const runPass = async ({
       variants,
       passGroup
     }: {
-      variants: Array<{ label: string; data: Uint8ClampedArray; width: number; height: number }>;
+      variants: QrDetectionVariantPlan[];
       passGroup: "pass1-primary" | "pass2-enhanced";
     }) => {
-      for (const variant of variants) {
+      for (const plan of variants) {
+        if (Date.now() - detectionStartedAt > budgetMs) {
+          budgetExhausted = true;
+          return null;
+        }
+        // Render this variant only now; it is released when the next one replaces it.
+        const variant = await plan.render();
+        if (!variant) continue;
         for (const decoderStrategy of decoderStrategies) {
           const attemptLabel = `${variant.label}|${decoderStrategy.name}`;
           attemptLabels.push(attemptLabel);
@@ -462,6 +485,9 @@ export async function extractQrDataFromReceipt({
       return enhancedPassResult;
     }
 
+    if (budgetExhausted) {
+      receiptTraceLog("[inventory][receipt-intake][qr][budget-exhausted]", { budgetMs, attempts: attemptLabels.length, plannedVariants: totalVariantCount });
+    }
     const likelyQrRegion = isValidQrAssistCrop(qrAssistCrop) || isQrOnlyCandidate;
     const decodeStatus: ReceiptQrDecodeStatus = likelyQrRegion ? "DECODE_FAILED" : "NOT_DETECTED";
     const failureMessage =
@@ -1157,6 +1183,39 @@ async function sleep(ms: number) {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const TRA_MAX_REDIRECTS = 3;
+
+/** The next URL of a redirect if it stays on a TRA host over http(s), else null (security audit Batch C #3). */
+export function traRedirectTarget(current: string, location: string | null): string | null {
+  if (!location) return null;
+  let next: URL;
+  try {
+    next = new URL(location, current);
+  } catch {
+    return null;
+  }
+  if (next.protocol !== "https:" && next.protocol !== "http:") return null;
+  if (next.username || next.password) return null;
+  return isTraVerificationUrl(next.toString()) ? next.toString() : null;
+}
+
+/**
+ * SSRF guard for the TRA lookup fallback (security audit Batch C #3, GF-1 L5): redirects are not followed
+ * automatically (redirect: "manual"); each hop is re-checked and must stay on *.tra.go.tz, at most 3 hops.
+ */
+export async function fetchWithinTra(url: string, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<Response> {
+  let current = url;
+  for (let hop = 0; ; hop += 1) {
+    if (!isTraVerificationUrl(current)) throw new Error("TRA lookup refused a non-TRA address.");
+    const response = await fetchImpl(current, { method: "GET", signal, redirect: "manual" });
+    if (response.status < 300 || response.status >= 400) return response;
+    const next = traRedirectTarget(current, response.headers.get("location"));
+    if (!next) throw new Error("TRA lookup refused a redirect away from TRA.");
+    if (hop >= TRA_MAX_REDIRECTS) throw new Error("TRA lookup stopped after too many redirects.");
+    current = next;
+  }
+}
+
 async function fetchTraRenderedHtml(
   url: string,
   profile: TraLookupAttemptProfile
@@ -1174,10 +1233,7 @@ async function fetchTraRenderedHtml(
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), profile.fallbackTimeoutMs);
     try {
-      const response = await fetch(url, {
-        method: "GET",
-        signal: controller.signal
-      });
+      const response = await fetchWithinTra(url, controller.signal);
       const html = await response.text().catch(() => "");
       const metrics = buildTraHtmlKeywordMetrics(html);
       if (process.env.NODE_ENV !== "production") {
@@ -1229,6 +1285,18 @@ async function fetchTraRenderedHtml(
     });
     try {
       const page = await browser.newPage();
+      // Batch C #3: a page navigation may not leave TRA, including through a redirect hop (each hop is fetched
+      // here with no automatic redirect and checked before the browser follows it).
+      await page.route("**/*", async (route) => {
+        const request = route.request();
+        if (!request.isNavigationRequest()) return route.continue();
+        if (!isTraVerificationUrl(request.url())) return route.abort("blockedbyclient");
+        const hop = await route.fetch({ maxRedirects: 0 });
+        if (hop.status() >= 300 && hop.status() < 400 && !traRedirectTarget(request.url(), hop.headers()["location"] ?? null)) {
+          return route.abort("blockedbyclient");
+        }
+        return route.fulfill({ response: hop });
+      });
       const response = await page.goto(url, {
         waitUntil: "networkidle",
         timeout: profile.gotoTimeoutMs
@@ -1255,6 +1323,7 @@ async function fetchTraRenderedHtml(
         )
         .catch(() => null);
 
+      if (!isTraVerificationUrl(page.url())) throw new Error("TRA lookup ended outside TRA.");
       const html = await page.content();
       const status = response?.status() ?? null;
       const ok = response ? response.ok() : true;

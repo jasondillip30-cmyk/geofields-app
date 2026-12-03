@@ -4,6 +4,8 @@ import path from "node:path";
 
 import { get, put } from "@vercel/blob";
 
+import { RECEIPT_MAX_BYTES, RECEIPT_TOO_LARGE_MESSAGE } from "@/lib/receipt-upload-constants";
+
 const types: Record<string, string> = {
   pdf: "application/pdf",
   jpg: "image/jpeg",
@@ -59,9 +61,49 @@ export async function savePrivateReceipt({
   return { receiptUrl: `${privateReceiptUrlPrefix}${owner}/${file}`, receiptFileName: fileName };
 }
 
+/**
+ * Uploaded receipts (expenses, stock movements, service invoices; security-checklist audit Batch C #1): 4 MB at most,
+ * and only a PDF or a JPEG / PNG / WebP / HEIC / HEIF photo, decided by the file's first bytes (the browser's declared
+ * type must also be one of these, or blank / octet-stream as some phones send). The stored type is the sniffed one.
+ */
+export { RECEIPT_MAX_BYTES, RECEIPT_TOO_LARGE_MESSAGE };
+export const RECEIPT_TYPE_MESSAGE = "Use a PDF or a photo (JPG, PNG, WebP, HEIC).";
+const DECLARED_OK = new Set(["", "application/octet-stream", "application/pdf", "image/jpeg", "image/jpg", "image/png", "image/webp", "image/heic", "image/heif"]);
+const HEIF_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1", "heif"]);
+
+export class ReceiptUploadRejected extends Error {
+  constructor(message: string, public status: 413 | 415) { super(message); }
+}
+
+/** The receipt type from the file's magic bytes, or null when it is not an allowed type. */
+export function sniffReceiptType(bytes: Uint8Array): string | null {
+  const ascii = (start: number, end: number) => String.fromCharCode(...bytes.subarray(start, end));
+  if (bytes.length >= 5 && ascii(0, 5) === "%PDF-") return "application/pdf";
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, i) => bytes[i] === b)) return "image/png";
+  if (bytes.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
+  if (bytes.length >= 12 && ascii(4, 8) === "ftyp") {
+    const brand = ascii(8, 12).toLowerCase();
+    if (HEIF_BRANDS.has(brand)) return brand.startsWith("he") && brand !== "heif" ? "image/heic" : "image/heif";
+  }
+  return null;
+}
+
+/** Checks size, declared type and magic bytes; throws ReceiptUploadRejected (413 / 415). */
+export async function readCheckedReceiptUpload(file: File) {
+  if (file.size > RECEIPT_MAX_BYTES) throw new ReceiptUploadRejected(RECEIPT_TOO_LARGE_MESSAGE, 413);
+  if (!DECLARED_OK.has((file.type || "").toLowerCase())) throw new ReceiptUploadRejected(RECEIPT_TYPE_MESSAGE, 415);
+  const buffer = Buffer.from(await file.arrayBuffer());
+  if (buffer.length > RECEIPT_MAX_BYTES) throw new ReceiptUploadRejected(RECEIPT_TOO_LARGE_MESSAGE, 413);
+  const mimeType = sniffReceiptType(buffer);
+  if (!mimeType) throw new ReceiptUploadRejected(RECEIPT_TYPE_MESSAGE, 415);
+  return { buffer, mimeType };
+}
+
 export async function savePrivateReceiptUpload(owner: string, file: File) {
   if (file.size <= 0) return null;
-  return savePrivateReceipt({ owner, fileName: file.name, mimeType: file.type, buffer: Buffer.from(await file.arrayBuffer()) });
+  const { buffer, mimeType } = await readCheckedReceiptUpload(file);
+  return savePrivateReceipt({ owner, fileName: file.name, mimeType, buffer });
 }
 
 export async function readPrivateReceipt(owner: string, file: string) {

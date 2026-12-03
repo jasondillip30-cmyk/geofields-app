@@ -16,6 +16,8 @@ import {
   type RequisitionMasterDataSource,
   type RequisitionSubcategorySetupRecord
 } from "@/lib/requisition-master-data";
+import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 
@@ -24,7 +26,7 @@ type SetupSummaryRow = {
   payloadJson: string;
 };
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "requisitions:view");
   if (!auth.ok) {
     return auth.response;
@@ -37,7 +39,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "requisitions:view");
   if (!auth.ok) {
     return auth.response;
@@ -148,7 +150,7 @@ export async function POST(request: NextRequest) {
 }
 
 async function ensureSetupPayload(
-  tx: Prisma.TransactionClient,
+  tx: ScopedTransactionClient,
   actorUserId: string
 ): Promise<PurchaseRequisitionSetupPayload> {
   const existing = await findLatestSetupRow(tx);
@@ -174,7 +176,7 @@ async function ensureSetupPayload(
   return seeded;
 }
 
-async function findLatestSetupRow(tx: Prisma.TransactionClient): Promise<SetupSummaryRow | null> {
+async function findLatestSetupRow(tx: ScopedTransactionClient): Promise<SetupSummaryRow | null> {
   return tx.summaryReport.findFirst({
     where: {
       reportType: PURCHASE_REQUISITION_SETUP_REPORT_TYPE
@@ -216,3 +218,6 @@ class ApiError extends Error {
     this.status = status;
   }
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

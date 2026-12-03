@@ -9,6 +9,8 @@ import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provi
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { formatCurrency, formatNumber } from "@/lib/utils";
+import { useRole } from "@/components/layout/role-provider";
+import { projectOperationsLabel } from "@/lib/project-operations-label";
 
 interface SpendingCategoryLedgerRow {
   id: string;
@@ -38,6 +40,7 @@ const emptyLedger: SpendingCategoryLedgerPayload = {
 };
 
 export default function SpendingCategoryDetailPage() {
+  const areaLabel = projectOperationsLabel(useRole().role);
   const params = useParams<{ category: string }>();
   const categoryParam = useMemo(() => {
     const rawValue = Array.isArray(params?.category) ? params.category[0] : params?.category || "";
@@ -134,7 +137,7 @@ export default function SpendingCategoryDetailPage() {
             Expense category detail is available to finance roles only.
           </p>
           <Link href={drillingWorkspaceHref} className="gf-btn-subtle mt-3 inline-flex">
-            Open drilling reports in Project Operations
+            Open drilling reports in {areaLabel}
           </Link>
         </Card>
       }
@@ -143,7 +146,7 @@ export default function SpendingCategoryDetailPage() {
         {!isSingleProjectScope ? (
           <Card title="Select one project to continue">
             <p className="text-sm text-ink-700">
-              Project Operations detail is project-first. Choose one project in the top bar to open category-level expense rows.
+              {areaLabel} detail is project-first. Choose one project in the top bar to open category-level expense rows.
             </p>
           </Card>
         ) : (
@@ -151,11 +154,11 @@ export default function SpendingCategoryDetailPage() {
             <Card>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Project Operations / Expenses</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{areaLabel} / Expenses</p>
                   <h2 className="text-xl font-semibold text-ink-900">{categoryParam || "Category"}</h2>
                 </div>
                 <Link href="/spending" className="gf-btn-subtle">
-                  Back to Project Operations
+                  Back to {areaLabel}
                 </Link>
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-2">

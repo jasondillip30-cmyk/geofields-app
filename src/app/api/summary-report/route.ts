@@ -2,9 +2,11 @@ import type { MaintenanceStatus, Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { withPayVisibility } from "@/lib/pay-visibility-server";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
 import { buildRecognizedSpendContext } from "@/lib/recognized-spend-context";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const UNASSIGNED_PROJECT_ID = "__unassigned_project__";
 const UNASSIGNED_PROJECT_NAME = "Unassigned Project";
@@ -38,7 +40,7 @@ interface ProfitabilityAggregate {
   marginPercent: number | null;
 }
 
-export async function GET(request: NextRequest) {
+async function getHandler(request: NextRequest) {
   const auth = await requireApiPermission(request, "reports:view");
   if (!auth.ok) {
     return auth.response;
@@ -609,3 +611,6 @@ function minDate(primary: Date, candidate: Date | null) {
 function roundCurrency(value: number) {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
+
+// Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
+export const GET = withCompanyRequest(withPayVisibility(getHandler));

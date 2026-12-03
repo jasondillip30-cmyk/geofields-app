@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { JoinLinksPanel, PendingApprovalsPanel } from "@/components/employees/member-access-panels";
 import { AccessGate } from "@/components/layout/access-gate";
 import { Card, MetricCard } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
@@ -20,6 +21,7 @@ interface Employee {
   currentAssignment: string | null;
   isActive: boolean;
   isSafetyReviewer: boolean;
+  status?: "PENDING" | "ACTIVE" | "REMOVED";
 }
 
 export default function EmployeesPage() {
@@ -44,7 +46,7 @@ export default function EmployeesPage() {
   }, []);
 
   async function deleteEmployee(id: string) {
-    if (!window.confirm("Delete this employee account?")) {
+    if (!window.confirm("Remove this person from the company? Their history stays; they lose access at once.")) {
       return;
     }
 
@@ -55,11 +57,11 @@ export default function EmployeesPage() {
     });
     if (response.ok) {
       await loadEmployees();
-      setNotice("Employee deleted.");
+      setNotice("Removed from the company.");
       return;
     }
     const payload = await response.json().catch(() => null);
-    setError(payload?.message || "Unable to delete employee.");
+    setError(payload?.message || "Unable to remove this person.");
   }
 
   return (
@@ -83,7 +85,7 @@ export default function EmployeesPage() {
               href="/employees/setup"
               className="rounded-lg border border-brand-300 bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-800 hover:bg-brand-100"
             >
-              Create employee
+              Invite employee
             </Link>
           </section>
         </AccessGate>
@@ -96,6 +98,11 @@ export default function EmployeesPage() {
             {notice}
           </p>
         ) : null}
+
+        <AccessGate permission="employees:manage">
+          <PendingApprovalsPanel employees={employees} onChanged={loadEmployees} />
+          <JoinLinksPanel />
+        </AccessGate>
 
         <Card title="Employee Directory">
           {loading ? (
@@ -113,7 +120,7 @@ export default function EmployeesPage() {
                 </span>,
                 employee.title || "-",
                 employee.currentAssignment || "-",
-                employee.isActive ? "Yes" : "No",
+                employee.status === "PENDING" ? "Awaiting approval" : employee.isActive ? "Yes" : "No",
                 <div key={`actions-${employee.id}`} className="flex gap-2">
                   <AccessGate permission="employees:manage">
                     <Link
@@ -129,7 +136,7 @@ export default function EmployeesPage() {
                       className="rounded-md border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50"
                       onClick={() => void deleteEmployee(employee.id)}
                     >
-                      Delete
+                      Remove
                     </button>
                   </AccessGate>
                 </div>

@@ -13,6 +13,7 @@ import {
   roundCurrency
 } from "@/lib/inventory-server";
 import { prisma } from "@/lib/prisma";
+import { requireCompanyId, withCompanyRequest } from "@/lib/db/company-context";
 
 const itemInclude = {
   supplier: { select: { id: true, name: true } },
@@ -33,7 +34,7 @@ const movementInclude = {
   locationTo: { select: { id: true, name: true } }
 } as const;
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ itemId: string }> }
 ) {
@@ -196,7 +197,7 @@ export async function GET(
   });
 }
 
-export async function PATCH(
+async function handlePATCH(
   request: NextRequest,
   { params }: { params: Promise<{ itemId: string }> }
 ) {
@@ -278,7 +279,7 @@ export async function PATCH(
   const nextSku = typeof body?.sku === "string" ? body.sku.trim().toUpperCase() : undefined;
   if (nextSku && nextSku !== existing.sku) {
     const skuConflict = await prisma.inventoryItem.findUnique({
-      where: { sku: nextSku },
+      where: { companyId_sku: { companyId: requireCompanyId("sku check"), sku: nextSku } },
       select: { id: true }
     });
     if (skuConflict) {
@@ -357,3 +358,6 @@ export async function PATCH(
     }
   });
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const PATCH = withCompanyRequest(handlePATCH);

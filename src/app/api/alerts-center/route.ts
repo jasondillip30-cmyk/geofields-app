@@ -13,11 +13,14 @@ import {
   type AlertsCenterSummaryResponse
 } from "@/lib/alerts-center";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { withPayVisibility } from "@/lib/pay-visibility-server";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { deriveBudgetRowState } from "@/lib/budget-vs-actual";
 import { withFinancialExpenseApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
 import { parseReceiptSubmissionPayload } from "@/lib/receipt-intake-submission";
+import { requireCompanyId, withCompanyRequest } from "@/lib/db/company-context";
+import { ACTIVE_MEMBER_WHERE } from "@/lib/auth/member-rules";
 
 const RECEIPT_SUBMISSION_REPORT_TYPE = "INVENTORY_RECEIPT_SUBMISSION";
 const UNASSIGNED_RIG_ID = "__unassigned_rig__";
@@ -26,7 +29,7 @@ const UNASSIGNED_PROJECT_ID = "__unassigned_project__";
 const UNASSIGNED_PROJECT_NAME = "Unassigned Project";
 const ALERT_MODULE = "alerts_center";
 
-export async function GET(request: NextRequest) {
+async function getHandler(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:view");
   if (!auth.ok) {
     return auth.response;
@@ -275,9 +278,7 @@ export async function GET(request: NextRequest) {
       }
     }),
     prisma.user.findMany({
-      where: {
-        isActive: true
-      },
+      where: ACTIVE_MEMBER_WHERE,
       select: {
         id: true,
         fullName: true
@@ -639,6 +640,7 @@ export async function GET(request: NextRequest) {
   const states = alertKeys.length
     ? await prisma.alertCenterState.findMany({
         where: {
+          companyId: requireCompanyId("alert states"),
           alertKey: { in: alertKeys }
         }
       })
@@ -728,7 +730,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json(response);
 }
 
-export async function PATCH(request: NextRequest) {
+async function handlePATCH(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:edit");
   if (!auth.ok) {
     return auth.response;
@@ -764,8 +766,9 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ message: "Unsupported action. Use RESOLVE, SNOOZE, REOPEN, or ASSIGN_OWNER." }, { status: 400 });
   }
 
+  const alertCompanyId = requireCompanyId("alert state");
   const previous = await prisma.alertCenterState.findUnique({
-    where: { alertKey }
+    where: { companyId_alertKey: { companyId: alertCompanyId, alertKey } }
   });
   const now = new Date();
   const assignedOwnerUserId = ownerUserId.length > 0 ? ownerUserId : null;
@@ -775,7 +778,7 @@ export async function PATCH(request: NextRequest) {
       ? await prisma.user.findFirst({
           where: {
             id: assignedOwnerUserId,
-            isActive: true
+            ...ACTIVE_MEMBER_WHERE
           },
           select: {
             id: true,
@@ -796,7 +799,7 @@ export async function PATCH(request: NextRequest) {
 
   const updated = await prisma.$transaction(async (tx) => {
     const row = await tx.alertCenterState.upsert({
-      where: { alertKey },
+      where: { companyId_alertKey: { companyId: alertCompanyId, alertKey } },
       update:
         action === "RESOLVE"
           ? {
@@ -956,3 +959,8 @@ function updateAlertStateMetadata(
   };
   return JSON.stringify(next);
 }
+
+// Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
+export const GET = withCompanyRequest(withPayVisibility(getHandler));
+
+export const PATCH = withCompanyRequest(handlePATCH);

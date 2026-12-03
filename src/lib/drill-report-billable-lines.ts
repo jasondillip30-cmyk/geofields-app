@@ -1,4 +1,5 @@
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
+import type { ScopedPrismaClient, ScopedTransactionClient } from "@/lib/db/scoped-prisma";
 
 export interface DrillReportBillableLineInput {
   itemCode: string;
@@ -7,8 +8,8 @@ export interface DrillReportBillableLineInput {
 }
 
 type BillingRateLookupClient =
-  | Prisma.TransactionClient
-  | Pick<PrismaClient, "projectBillingRateItem">;
+  | ScopedTransactionClient
+  | Pick<ScopedPrismaClient, "projectBillingRateItem">;
 
 export function parseDrillReportBillableLinesInput(value: unknown): {
   lines: DrillReportBillableLineInput[];
@@ -169,7 +170,7 @@ export async function validateDrillReportBillableLinesForProject(
 }
 
 export async function replaceDrillReportBillableLines(
-  tx: Prisma.TransactionClient,
+  tx: ScopedTransactionClient,
   drillReportId: string,
   lines: DrillReportBillableLineInput[]
 ) {

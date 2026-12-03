@@ -27,8 +27,9 @@ import {
   serializeUsageRequestBatchForClient,
   usageRequestBatchInclude
 } from "./shared";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, [
     "inventory:view",
     "reports:view"
@@ -102,7 +103,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "inventory:view");
   if (!auth.ok) {
     return auth.response;
@@ -719,3 +720,6 @@ function handleBatchApiError(error: unknown, operation: "list" | "create") {
     { status: 500 }
   );
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

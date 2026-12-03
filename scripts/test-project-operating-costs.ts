@@ -5,10 +5,12 @@ import { GET as spendingSummary } from "../src/app/api/spending/summary/route";
 import { GET as spendingCategory } from "../src/app/api/spending/expenses/route";
 import { GET, POST } from "../src/app/api/projects/[projectId]/operating-costs/route";
 import { POST as expenseStatus } from "../src/app/api/expenses/[expenseId]/status/route";
-import { signSessionToken } from "../src/lib/auth/session";
+import { testSessionToken } from "./lib/test-sessions";
 import type { AuthSession } from "../src/lib/auth/session-types";
 import { nextOperatingCostDate, parseOperatingCostCents, PROJECT_OPERATING_COST_SOURCE } from "../src/lib/project-operating-cost-policy";
+import { unscopedPrisma } from "../src/lib/db/unscoped";
 import { prisma } from "../src/lib/prisma";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
   const url = new URL(process.env.DATABASE_URL || "http://invalid");
@@ -18,7 +20,7 @@ async function main() {
   assert.equal(url.port, "55442");
   assert.equal(url.pathname, "/geofields_operating_costs_test");
   assert.equal(url.search, "");
-  const [db] = await prisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
+  const [db] = await unscopedPrisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
   assert.equal(db.name, "geofields_operating_costs_test");
   assert.equal(await prisma.user.count(), 0, "Start with an empty disposable database.");
   assert.equal(await prisma.project.count(), 0, "Start with an empty disposable database.");
@@ -45,7 +47,7 @@ async function main() {
   const context = { params: Promise.resolve({ projectId: project.id }) };
 
   async function request(path: string, actor = manager, body?: object) {
-    const jwt = await signSessionToken({ userId: actor.id, name: actor.fullName, role: actor.role, email: actor.email });
+    const jwt = await testSessionToken(actor.id);
     return new NextRequest("http://localhost" + path, {
       method: body ? "POST" : "GET",
       headers: { cookie: "gf_session=" + jwt, "content-type": "application/json" },
@@ -59,12 +61,12 @@ async function main() {
     assert.equal(response.status, expected, JSON.stringify(result));
     return result;
   }
-  async function assertTotals(expenses: number) {
-    const response = await spendingSummary(await request("/api/spending/summary?projectId=" + project.id + "&from=2025-01-01&to=2025-01-31", office));
+  async function assertTotals(expenses: number | "hidden", actor = office) {
+    const response = await spendingSummary(await request("/api/spending/summary?projectId=" + project.id + "&from=2025-01-01&to=2025-01-31", actor));
     const result = await response.json();
     assert.equal(response.status, 200, JSON.stringify(result));
     assert.equal(result.totals.expenses, expenses);
-    assert.equal(result.totals.netCashFlow, -expenses || 0);
+    assert.equal(result.totals.netCashFlow, expenses === "hidden" ? "hidden" : -expenses || 0);
     assert.doesNotMatch(JSON.stringify(result), /Private Driller|Private Helper|private correction/i);
     return result;
   }
@@ -118,11 +120,14 @@ async function main() {
   assert.equal(posted.length, 2);
   assert.equal(posted.find((row) => row.id === expenseId)?.amount, 2000);
   assert.equal(await prisma.inventoryMovement.count(), 0);
+  // A6 (19:50): two crew members, so Office sees real Expenses and the combined Labor total.
   const summary = await assertTotals(2075);
-  assert.deepEqual(Object.fromEntries(summary.expenseByCategory.map((row: { category: string; total: number }) => [row.category, row.total])), { Labor: 2000, "Camp Food": 75 });
+  assert.deepEqual(Object.fromEntries(summary.expenseByCategory.map((row: { category: string; total: number | string }) => [row.category, row.total])), { Labor: 2000, "Camp Food": 75 });
+  const managerSummary = await assertTotals(2075, manager);
+  assert.deepEqual(Object.fromEntries(managerSummary.expenseByCategory.map((row: { category: string; total: number }) => [row.category, row.total])), { Labor: 2000, "Camp Food": 75 });
 
   const laborPath = "/api/spending/expenses?category=lAbOr&projectId=" + project.id;
-  async function assertLabor(actor = office, expected = 2000, from = "2025-01-01") {
+  async function assertLabor(actor = manager, expected = 2000, from = "2025-01-01") {
     const response = await spendingCategory(await request(laborPath + "&from=" + from + "&to=2025-01-31", actor));
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "private, no-store");
@@ -135,15 +140,18 @@ async function main() {
     });
   }
   await assertLabor();
-  await assertLabor(manager);
   await assertLabor(admin);
-  await assertLabor(office, 0, "2025-01-02");
+  await assertLabor(manager, 0, "2025-01-02");
+  // Jason's 11:54 rule (2 Dec 2026): a nameless project labour total is fine for Office, even
+  // when it is one person's pay. Field still gets 403.
+  await assertLabor(office);
   assert.equal((await spendingCategory(await request(laborPath, driller))).status, 403);
   assert.equal((await spendingCategory(await request("/api/spending/expenses?category=Labor", office))).status, 400);
+  assert.equal((await spendingCategory(await request("/api/spending/expenses?category=Labor", manager))).status, 400);
   assert.equal((await expenseStatus(await request("/api/expenses/" + expenseId + "/status", manager, { action: "reopen" }), { params: Promise.resolve({ expenseId }) })).status, 409);
   await action({ action: "reverse", id: expenseId, reason: "Private correction" });
   await assertTotals(75);
-  await assertLabor(office, 0);
+  await assertLabor(manager, 0);
   assert.equal((await prisma.projectOperatingCostCorrection.findUnique({ where: { expenseId } }))?.reason, "Private correction");
   assert.doesNotMatch(JSON.stringify(await prisma.auditLog.findMany()), /Private Driller|Private Helper|private correction/i);
   await action(confirmCrew);
@@ -151,4 +159,4 @@ async function main() {
   console.log("Operating-cost regression passed: recurrence, approval boundaries, privacy, reconciliation, and reversal.");
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());

@@ -1,3 +1,4 @@
+import type { RequisitionType } from "@/lib/requisition-workflow";
 import { inventoryCategoryOptions } from "@/lib/inventory";
 import type {
   ReceiptClassification,
@@ -158,7 +159,7 @@ export function resolveRequisitionLink({
 }): {
   id: string;
   code: string;
-  type: "LIVE_PROJECT_PURCHASE" | "INVENTORY_STOCK_UP" | "MAINTENANCE_PURCHASE" | "";
+  type: RequisitionType | "";
   clientId: string;
   projectId: string;
   rigId: string;

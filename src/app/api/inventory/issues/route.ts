@@ -5,8 +5,9 @@ import { requireApiPermission } from "@/lib/auth/api-guard";
 import { buildLearningContextFromAuditLogs, detectInventoryIssues, formatCategoryLabel } from "@/lib/inventory-intelligence";
 import { buildDateFilter, nullableFilter, parseDateOrNull, roundCurrency } from "@/lib/inventory-server";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "inventory:view");
   if (!auth.ok) {
     return auth.response;
@@ -186,3 +187,5 @@ export async function GET(request: NextRequest) {
     issues
   });
 }
+
+export const GET = withCompanyRequest(handleGET);

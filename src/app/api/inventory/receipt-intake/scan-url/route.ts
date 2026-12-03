@@ -25,6 +25,7 @@ import {
   resolveReceiptIntakeMessage,
   suggestSupplier
 } from "@/app/api/inventory/receipt-intake/extract/extract-route-helpers";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 
@@ -89,7 +90,7 @@ function readDebugValue(body: unknown) {
   return false;
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const routeLabel = "src/app/api/inventory/receipt-intake/scan-url/route.ts";
   logRouteStage("scan_url_request_started");
   try {
@@ -370,3 +371,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withCompanyRequest(handlePOST);

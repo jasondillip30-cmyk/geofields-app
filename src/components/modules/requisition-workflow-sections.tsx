@@ -1,6 +1,7 @@
 import type { Dispatch, KeyboardEvent, ReactNode, SetStateAction } from "react";
 
 import { DataTable } from "@/components/ui/table";
+import { ListPager, type ListPagerProps } from "@/components/ui/list-pager";
 import { formatCurrency } from "@/lib/utils";
 import { SelectInput, TextInput, VendorTypeaheadInput } from "./requisition-workflow-inputs";
 import {
@@ -1012,6 +1013,7 @@ export function RequisitionWizardFooterActions({
 
 interface RequisitionHistorySectionProps {
   loading: boolean;
+  pager: Omit<ListPagerProps, "noun">;
   rowsCount: number;
   pendingCount: number;
   approvedReadyCount: number;
@@ -1023,6 +1025,7 @@ interface RequisitionHistorySectionProps {
 
 export function RequisitionHistorySection({
   loading,
+  pager,
   rowsCount,
   pendingCount,
   approvedReadyCount,
@@ -1070,7 +1073,7 @@ export function RequisitionHistorySection({
           <p className="text-sm text-slate-600">Loading requisitions...</p>
         ) : rowsCount === 0 ? (
           <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-3 text-sm text-slate-700">
-            No requisitions found for the selected filters.
+            No loaded requisitions match the selected filters.
           </p>
         ) : (
           <DataTable
@@ -1078,6 +1081,7 @@ export function RequisitionHistorySection({
             rows={requisitionRows}
           />
         )}
+        <ListPager {...pager} noun="requisitions" />
       </div>
     </details>
   );

@@ -2,10 +2,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { EntryApprovalStatus, Prisma } from "@prisma/client";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { withPayVisibility } from "@/lib/pay-visibility-server";
 import { withFinancialExpenseApproval } from "@/lib/financial-approval-policy";
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
 import { buildRecognizedSpendContext } from "@/lib/recognized-spend-context";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 interface AggregateBucket {
   id?: string;
@@ -15,7 +17,7 @@ interface AggregateBucket {
 
 type ExpenseStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
 
-export async function GET(request: NextRequest) {
+async function getHandler(request: NextRequest) {
   const auth = await requireApiPermission(request, "expenses:manual");
   if (!auth.ok) {
     return auth.response;
@@ -270,3 +272,6 @@ function formatBucketLabel(bucketStart: string, granularity: "day" | "month") {
     timeZone: "UTC"
   }).format(date);
 }
+
+// Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
+export const GET = withCompanyRequest(withPayVisibility(getHandler));

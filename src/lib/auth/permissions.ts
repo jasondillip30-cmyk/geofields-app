@@ -28,7 +28,8 @@ export type Permission =
   | "inventory:approve"
   | "inventory:manage"
   | "employees:view"
-  | "employees:manage";
+  | "employees:manage"
+  | "settings:manage";
 
 const permissionMap: Record<UserRole, Permission[]> = {
   ADMIN: [
@@ -56,7 +57,9 @@ const permissionMap: Record<UserRole, Permission[]> = {
     "inventory:view",
     "inventory:manage",
     "employees:view",
-    "employees:manage"
+    "employees:manage",
+    // GF-6: Admin Settings (workflow switches) is Admin only.
+    "settings:manage"
   ],
   MANAGER: [
     "dashboard:view",

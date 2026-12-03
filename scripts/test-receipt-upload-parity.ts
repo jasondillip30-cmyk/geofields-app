@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import sharp from "sharp";
 
@@ -6,6 +7,7 @@ import { evaluateRequisitionComparison } from "@/components/inventory/receipt-in
 import { buildReviewStateFromPayload } from "@/components/inventory/receipt-intake-review-state";
 import type { ReceiptIntakePanelProps } from "@/components/inventory/receipt-intake-panel-types";
 import { resolveReceiptUploadIngestion } from "@/app/api/inventory/receipt-intake/extract/extract-route-helpers";
+import { resolveReceiptUploadIngestion as resolveServiceIngestion } from "../services/receipt-extractor/src/extraction/ingestion";
 import { extractReceiptData } from "@/lib/inventory-receipt-intake";
 
 type AsyncTest = () => Promise<void>;
@@ -128,6 +130,41 @@ async function main() {
     assert.equal(result.stage, "unsupported_upload");
   });
 
+  // Sentinel should-fix: the extract route uses the shared receipt check (readCheckedReceiptUpload): 4 MB at most and
+  // the first bytes decide the type; a receipt-looking name or declared type is not enough any more.
+  await run("rejects a file whose bytes are not a receipt type, whatever its name or declared type", async () => {
+    for (const [name, type] of [["receipt.jpg", ""], ["receipt.pdf", "application/octet-stream"], ["scan.png", "image/png"], ["IMG_1.HEIC", "image/heic"]] as const) {
+      const result = await resolveReceiptUploadIngestion(new File([Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>")], name, { type }));
+      assert.equal(result.ok, false, name);
+      if (result.ok) return;
+      assert.equal(result.status, 415, name);
+      assert.equal(result.stage, "unsupported_upload");
+    }
+    const html = await resolveReceiptUploadIngestion(new File([Buffer.from("%PDF-1.7 looks like a pdf")], "x.pdf", { type: "text/html" }));
+    assert.equal(html.ok, false, "declared type outside the allowed list");
+  });
+
+  await run("rejects uploads over 4 MB with 413", async () => {
+    const big = Buffer.alloc(4 * 1024 * 1024 + 1, 0);
+    big.write("%PDF-1.7", 0, "ascii");
+    const result = await resolveReceiptUploadIngestion(new File([toBlobPart(big)], "big.pdf", { type: "application/pdf" }));
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.status, 413);
+    assert.equal(result.stage, "upload_too_large");
+  });
+
+  await run("the route checks the upload before anything reads it, and the extension fallback is gone", async () => {
+    const route = readFileSync("src/app/api/inventory/receipt-intake/extract/route.ts", "utf8");
+    const helpers = readFileSync("src/app/api/inventory/receipt-intake/extract/extract-route-helpers.ts", "utf8");
+    const gate = route.indexOf("await readCheckedReceiptUpload(receiptFileEntry)");
+    assert.ok(gate > 0, "route gate");
+    assert.ok(gate < route.indexOf("await callReceiptExtractorService("), "gate before the remote extractor");
+    assert.ok(gate < route.indexOf("resolveReceiptUploadIngestion(receiptFileEntry)"), "gate before local ingestion");
+    assert.match(helpers, /await readCheckedReceiptUpload\(receipt\)/);
+    assert.doesNotMatch(helpers + route, /detectMimeTypeFromExtension|supportedFileExtensions|detectUploadKind/);
+  });
+
   await run("returns clear HEIC failure when conversion cannot proceed", async () => {
     const file = new File([toBlobPart(buildFakeHeicBuffer())], "IMG_0001.HEIC", { type: "image/heic" });
     const result = await resolveReceiptUploadIngestion(file);
@@ -183,32 +220,48 @@ async function main() {
     assert.equal(result.auditMetadata.normalization.resized, true);
     assert.ok((result.auditMetadata.normalized.width || 0) <= 3200);
     assert.ok((result.auditMetadata.normalized.height || 0) <= 3200);
+    // A PNG that gets resized is still converted to JPEG (block 8 keeps this when the dead size condition went).
+    assert.equal(result.auditMetadata.normalization.pngConvertedForStability, true);
+    assert.equal(result.imageVariants?.primary.mimeType, "image/jpeg");
   });
 
-  await run("allows practical PNG normalization for oversized artifacts", async () => {
-    const oversizedPng = await sharp({
-      create: {
-        width: 2200,
-        height: 2200,
-        channels: 3,
-        background: { r: 127, g: 127, b: 127 }
+  // Block 8 (Sentinel should-fix): OVERSIZED_IMAGE_BYTES (8 MB) is gone; a PNG is converted only when it is resized. Both copies
+  // of the ingestion (the route helper and the receipt-extractor service) behave alike.
+  await run("an unresized PNG stays PNG; a resized one becomes JPEG (route helper and service copy)", async () => {
+    const fits = await sharp({ create: { width: 2000, height: 1500, channels: 3, background: { r: 200, g: 200, b: 200 } } }).png({ compressionLevel: 6 }).toBuffer();
+    const wide = await sharp({ create: { width: 3300, height: 1200, channels: 3, background: { r: 200, g: 200, b: 200 } } }).png({ compressionLevel: 6 }).toBuffer();
+    for (const [label, resolve] of [["route", resolveReceiptUploadIngestion], ["service", resolveServiceIngestion]] as const) {
+      const a = await resolve(new File([toBlobPart(fits)], "fits.png", { type: "image/png" }));
+      assert.ok(a.ok, `${label}: fits`);
+      if (a.ok) {
+        assert.equal(a.auditMetadata.normalization.pngConvertedForStability, false, `${label}: no conversion without a resize`);
+        assert.equal(a.auditMetadata.normalization.resized, false);
+        assert.equal(a.imageVariants?.primary.mimeType, "image/png", `${label}: stays PNG`);
       }
-    })
+      const b = await resolve(new File([toBlobPart(wide)], "wide.png", { type: "image/png" }));
+      assert.ok(b.ok, `${label}: wide`);
+      if (b.ok) {
+        assert.equal(b.auditMetadata.normalization.pngConvertedForStability, true, `${label}: converted when resized`);
+        assert.equal(b.imageVariants?.primary.mimeType, "image/jpeg", `${label}: JPEG after resize`);
+      }
+    }
+    for (const path of ["src/app/api/inventory/receipt-intake/extract/extract-route-helpers.ts", "services/receipt-extractor/src/extraction/ingestion.ts"]) {
+      assert.ok(!/OVERSIZED_IMAGE_BYTES/.test(readFileSync(path, "utf8")), `${path}: no OVERSIZED_IMAGE_BYTES`);
+    }
+  });
+
+  // Block 7: receipts are 4 MB at most, so the old "oversized PNG is converted for stability" case (over 8 MB) can no longer
+  // reach ingestion; the browser shrinks photos first (src/lib/receipt-upload-prepare.ts) and the server refuses the rest.
+  await run("refuses a PNG over 4 MB with 413 (the browser shrinks photos before upload)", async () => {
+    const oversizedPng = await sharp({ create: { width: 1300, height: 1300, channels: 3, background: { r: 127, g: 127, b: 127 } } })
       .png({ compressionLevel: 0 })
       .toBuffer();
-    assert.ok(
-      oversizedPng.length > 8 * 1024 * 1024,
-      `Expected oversized PNG fixture >8MB, got ${oversizedPng.length} bytes`
-    );
-
-    const file = new File([toBlobPart(oversizedPng)], "oversized.png", { type: "image/png" });
-    const result = await resolveReceiptUploadIngestion(file);
-    assert.equal(result.ok, true);
-    if (!result.ok) {
-      return;
-    }
-    assert.equal(result.auditMetadata.normalization.pngConvertedForStability, true);
-    assert.equal(result.effectiveMimeType, "image/jpeg");
+    assert.ok(oversizedPng.length > 4 * 1024 * 1024, `Expected PNG fixture >4MB, got ${oversizedPng.length} bytes`);
+    const result = await resolveReceiptUploadIngestion(new File([toBlobPart(oversizedPng)], "oversized.png", { type: "image/png" }));
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.status, 413);
+    assert.equal(result.message, "The file is too large (4 MB maximum).");
   });
 
   await run("laptop and mobile-origin uploads produce parity review/comparison shape", async () => {

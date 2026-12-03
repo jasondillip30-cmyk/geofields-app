@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { formatCurrency, formatNumber } from "@/lib/utils";
+import { localDateInputValue } from "@/lib/local-date";
 
 interface ProjectLaborCostPanelProps {
   projectId: string;
@@ -29,7 +30,7 @@ interface ProjectLaborCostPanelProps {
 
 export function ProjectLaborCostPanel({ projectId, entries, rigOptions }: ProjectLaborCostPanelProps) {
   const router = useRouter();
-  const [workDate, setWorkDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [workDate, setWorkDate] = useState(() => localDateInputValue());
   const [rigId, setRigId] = useState("");
   const [crewRole, setCrewRole] = useState("");
   const [personLabel, setPersonLabel] = useState("");

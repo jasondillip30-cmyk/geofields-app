@@ -1,5 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { purgeDanglingSmokeArtifacts } from "./smoke-isolation";
+import { requireQaEnv } from "./lib/qa-credentials";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const prisma = new PrismaClient();
 
@@ -14,8 +16,11 @@ interface CreatedState {
   usageApproveMovementId: string | null;
   receiptSubmissionId: string | null;
   receiptExpenseId: string | null;
+  requisitionId: string | null;
+  receiptMovementIds: string[];
   inventoryItemId: string | null;
   inventoryItemOriginalStock: number | null;
+  inventoryItemOriginalUnitCost: number | null;
 }
 
 async function main() {
@@ -25,9 +30,9 @@ async function main() {
 
   const baseUrl = (process.env.SMOKE_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, "");
   const adminEmail = process.env.SMOKE_ADMIN_EMAIL || "admin@geofields.co.tz";
-  const adminPassword = process.env.SMOKE_ADMIN_PASSWORD || "Admin123!";
+  const adminPassword = requireQaEnv("SMOKE_ADMIN_PASSWORD");
   const mechanicEmail = process.env.SMOKE_MECHANIC_EMAIL || "mechanic@geofields.co.tz";
-  const mechanicPassword = process.env.SMOKE_MECHANIC_PASSWORD || "Mechanic123!";
+  const mechanicPassword = requireQaEnv("SMOKE_MECHANIC_PASSWORD");
   const runToken = `smoke-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
   const created: CreatedState = {
@@ -38,8 +43,11 @@ async function main() {
     usageApproveMovementId: null,
     receiptSubmissionId: null,
     receiptExpenseId: null,
+    requisitionId: null,
+    receiptMovementIds: [],
     inventoryItemId: null,
-    inventoryItemOriginalStock: null
+    inventoryItemOriginalStock: null,
+    inventoryItemOriginalUnitCost: null
   };
 
   try {
@@ -50,19 +58,24 @@ async function main() {
     const officeCookie = await loginAndGetCookie(
       baseUrl,
       process.env.SMOKE_OFFICE_EMAIL || "office@geofields.co.tz",
-      process.env.SMOKE_OFFICE_PASSWORD || "Office123!"
+      requireQaEnv("SMOKE_OFFICE_PASSWORD")
     );
     const mechanicCookie = await loginAndGetCookie(baseUrl, mechanicEmail, mechanicPassword);
+    const managerCookie = await loginAndGetCookie(
+      baseUrl,
+      process.env.SMOKE_MANAGER_EMAIL || "manager@geofields.co.tz",
+      requireQaEnv("SMOKE_MANAGER_PASSWORD")
+    );
 
     const [adminUser, mechanicUser, client, project, rig, inventoryItem, supplier] = await Promise.all([
-      prisma.user.findUnique({ where: { email: adminEmail.toLowerCase() }, select: { id: true, role: true } }),
-      prisma.user.findUnique({ where: { email: mechanicEmail.toLowerCase() }, select: { id: true, role: true } }),
+      prisma.user.findUnique({ where: { companyId_email: { companyId: "cmp_geofields", email: adminEmail.toLowerCase() } }, select: { id: true, role: true } }),
+      prisma.user.findUnique({ where: { companyId_email: { companyId: "cmp_geofields", email: mechanicEmail.toLowerCase() } }, select: { id: true, role: true } }),
       prisma.client.findFirst({ select: { id: true } }),
       prisma.project.findFirst({ select: { id: true, clientId: true, assignedRigId: true } }),
       prisma.rig.findFirst({ select: { id: true, rigCode: true } }),
       prisma.inventoryItem.findFirst({
         where: { quantityInStock: { gte: 5 } },
-        select: { id: true, quantityInStock: true, locationId: true }
+        select: { id: true, quantityInStock: true, locationId: true, unitCost: true }
       }),
       prisma.inventorySupplier.findFirst({ select: { id: true, name: true } })
     ]);
@@ -73,9 +86,11 @@ async function main() {
 
     created.inventoryItemId = inventoryItem.id;
     created.inventoryItemOriginalStock = inventoryItem.quantityInStock;
+    created.inventoryItemOriginalUnitCost = inventoryItem.unitCost;
 
     const drillReport = await prisma.drillReport.create({
       data: {
+        companyId: "cmp_geofields",
         date: new Date(),
         clientId: project.clientId || client.id,
         projectId: project.id,
@@ -108,6 +123,7 @@ async function main() {
 
     const expense = await prisma.expense.create({
       data: {
+        companyId: "cmp_geofields",
         date: new Date(),
         amount: 2500,
         category: "MISC",
@@ -134,6 +150,7 @@ async function main() {
 
     const usageReject = await prisma.inventoryUsageRequest.create({
       data: {
+        companyId: "cmp_geofields",
         itemId: inventoryItem.id,
         quantity: 1,
         reason: `smoke reject ${runToken}`,
@@ -163,6 +180,7 @@ async function main() {
 
     const usageApprove = await prisma.inventoryUsageRequest.create({
       data: {
+        companyId: "cmp_geofields",
         itemId: inventoryItem.id,
         quantity: 1,
         reason: `smoke approve ${runToken}`,
@@ -236,11 +254,41 @@ async function main() {
       "Duplicate usage approval should not decrement stock a second time."
     );
 
-    const receiptPayload = {
+    // A4: a receipt continues a Manager-approved purchase requisition.
+    const requisitionResult = await postJson(baseUrl, "/api/requisitions", adminCookie, {
+      type: "INVENTORY_STOCK_UP",
+      category: "Materials",
+      notes: `${runToken}-requisition`,
+      lineItems: [{ description: `${runToken} smoke receipt`, quantity: 1, estimatedUnitCost: 1450 }]
+    });
+    assert(requisitionResult.ok, `Requisition create failed (${requisitionResult.status}): ${requisitionResult.text}`);
+    const requisitionId = requisitionResult.json?.data?.id;
+    assert(typeof requisitionId === "string" && requisitionId.length > 0, "Requisition id missing.");
+    created.requisitionId = requisitionId;
+    const requisitionApproval = await postJson(baseUrl, `/api/requisitions/${requisitionId}/status`, managerCookie, {
+      action: "approve"
+    });
+    assert(requisitionApproval.ok, `Requisition approve failed (${requisitionApproval.status}): ${requisitionApproval.text}`);
+    const missingRequisitionResult = await postJson(baseUrl, "/api/inventory/receipt-intake/commit", adminCookie, {
       receiptType: "EXPENSE_ONLY",
       receiptPurpose: "BUSINESS_EXPENSE_ONLY",
       createExpense: true,
-      expenseOnlyCategory: "MISC",
+      receipt: { currency: "USD", total: 1, receiptNumber: `${runToken}-no-requisition` },
+      lines: []
+    });
+    assert(
+      missingRequisitionResult.status === 400,
+      `Receipt without a requisition should return 400, got ${missingRequisitionResult.status}: ${missingRequisitionResult.text}`
+    );
+
+    // A4: an expense-only receipt has no requisition to continue, so the smoke receipt is a stock
+    // receipt for the stock-up requisition (one unit of the smoke item, restored in cleanup).
+    const receiptPayload = {
+      requisitionId,
+      receiptType: "INVENTORY_PURCHASE",
+      receiptPurpose: "INVENTORY_PURCHASE",
+      workflowType: "STOCK_PURCHASE",
+      createExpense: false,
       receipt: {
         supplierId: supplier?.id || null,
         supplierName: supplier?.name || "Smoke Supplier",
@@ -250,11 +298,17 @@ async function main() {
         total: 1450
       },
       linkContext: {
-        clientId: client.id,
-        projectId: project.id,
-        rigId: rig.id
+        locationToId: inventoryItem.locationId || null
       },
-      lines: []
+      lines: [
+        {
+          description: `${runToken} smoke receipt`,
+          mode: "MATCH",
+          selectedItemId: inventoryItem.id,
+          quantity: 1,
+          unitPrice: 1450
+        }
+      ]
     };
 
     const submissionResult = await postJson(
@@ -287,6 +341,9 @@ async function main() {
       finalizeResult.json?.data?.submissionStatus === "FINALIZED",
       "Receipt finalization did not set FINALIZED submission status."
     );
+    for (const movement of finalizeResult.json?.data?.createdMovements || []) {
+      if (typeof movement?.id === "string") created.receiptMovementIds.push(movement.id);
+    }
 
     const submissionDetails = await getJson(
       baseUrl,
@@ -455,6 +512,20 @@ async function getJson(baseUrl: string, path: string, cookie: string) {
 }
 
 async function cleanup(created: CreatedState) {
+  if (created.receiptMovementIds.length) {
+    await prisma.inventoryMovement
+      .deleteMany({ where: { id: { in: created.receiptMovementIds } } })
+      .catch(() => null);
+  }
+
+  if (created.requisitionId) {
+    await prisma.summaryReport
+      .delete({
+        where: { id: created.requisitionId }
+      })
+      .catch(() => null);
+  }
+
   if (created.receiptSubmissionId) {
     await prisma.summaryReport
       .delete({
@@ -515,7 +586,10 @@ async function cleanup(created: CreatedState) {
     await prisma.inventoryItem
       .update({
         where: { id: created.inventoryItemId },
-        data: { quantityInStock: created.inventoryItemOriginalStock }
+        data: {
+          quantityInStock: created.inventoryItemOriginalStock,
+          ...(typeof created.inventoryItemOriginalUnitCost === "number" ? { unitCost: created.inventoryItemOriginalUnitCost } : {})
+        }
       })
       .catch(() => null);
   }
@@ -542,7 +616,7 @@ function formatError(error: unknown) {
   return String(error);
 }
 
-main().catch(async (error) => {
+runAsCompany(SINGLE_COMPANY_ID, main).catch(async (error) => {
   console.error("❌ Critical workflow smoke checks failed.");
   console.error(formatError(error));
   await prisma.$disconnect();

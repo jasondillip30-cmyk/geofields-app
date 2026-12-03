@@ -3,8 +3,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
+import { requireCompanyId, withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "inventory:view");
   if (!auth.ok) {
     return auth.response;
@@ -38,7 +39,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "inventory:manage");
   if (!auth.ok) {
     return auth.response;
@@ -51,7 +52,7 @@ export async function POST(request: NextRequest) {
   }
 
   const existing = await prisma.inventoryLocation.findUnique({
-    where: { name },
+    where: { companyId_name: { companyId: requireCompanyId("location name check"), name } },
     select: { id: true }
   });
   if (existing) {
@@ -88,3 +89,5 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ data: created }, { status: 201 });
 }
 
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

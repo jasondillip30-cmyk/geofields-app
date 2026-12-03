@@ -25,6 +25,7 @@ async function main() {
     const button = (name) => page.getByRole("button", { name, exact: true });
     const field = (name) => page.locator(`#report [name="${name}"]`);
     await page.goto("/login?next=%2Foffline-drilling.html");
+    await page.getByLabel("Company code").fill("geofields");
     await page.getByLabel("Email").fill("receipt-preview@example.invalid");
     await page.getByLabel("Password").fill(process.env.QA_PASSWORD);
     await button("Sign In").click();
@@ -86,7 +87,7 @@ async function main() {
     await page.getByText("Saved on this phone", { exact: true }).waitFor();
     assert.equal(await db.drillReport.count({ where: { holeNumber: hole } }), 0);
     await context.setOffline(false);
-    await page.getByText("Sent to GeoFields", { exact: true }).waitFor();
+    await page.getByText("Sent to Gevro", { exact: true }).waitFor();
     const rows = await db.drillReport.findMany({ where: { holeNumber: hole } });
     assert.equal(rows.length, 1);
     assert.equal(rows[0].approvalStatus, "SUBMITTED");

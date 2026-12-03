@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { useState } from "react";
 
 import { WorkflowAssistPanel, type WorkflowAssistModel } from "@/components/layout/workflow-assist-panel";
 import { Card } from "@/components/ui/card";
+import { ListPager, type ListPagerProps } from "@/components/ui/list-pager";
 import { DataTable } from "@/components/ui/table";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 
@@ -49,7 +51,12 @@ export interface ApprovalsWorkspaceCardProps {
   approvalWorkflowAssist: WorkflowAssistModel | null;
   actingRowId: string | null;
   canManageDrillingApprovals: boolean;
+  canDecideDrillingRow: (row: DrillingApprovalRow, action: "approve" | "reject") => boolean;
   canManageInventoryApprovals: boolean;
+  canDecideInventoryRow: (
+    row: InventoryUsageApprovalRow | InventoryUsageBatchApprovalRow,
+    action: "approve" | "issue" | "reject"
+  ) => boolean;
   canReviewRequisitionRow: (row: RequisitionApprovalRow) => boolean;
   focusedRowId: string | null;
   focusedSectionId: string | null;
@@ -65,6 +72,8 @@ export interface ApprovalsWorkspaceCardProps {
   sortedInventoryRows: InventoryUsageApprovalRow[];
   sortedReceiptSubmissionRows: ReceiptSubmissionApprovalRow[];
   sortedRequisitionRows: RequisitionApprovalRow[];
+  drillingPager?: Omit<ListPagerProps, "noun">;
+  requisitionPager?: Omit<ListPagerProps, "noun">;
   onDrillingNoteChange: (rowId: string, value: string) => void;
   onDrillingStatus: (rowId: string, action: "approve" | "reject") => void;
   onOpenInventoryBatchReview: (batchId: string) => void;
@@ -80,7 +89,9 @@ export function ApprovalsWorkspaceCard({
   approvalWorkflowAssist,
   actingRowId,
   canManageDrillingApprovals,
+  canDecideDrillingRow,
   canManageInventoryApprovals,
+  canDecideInventoryRow,
   canReviewRequisitionRow,
   focusedRowId,
   focusedSectionId,
@@ -96,6 +107,8 @@ export function ApprovalsWorkspaceCard({
   sortedInventoryRows,
   sortedReceiptSubmissionRows,
   sortedRequisitionRows,
+  drillingPager,
+  requisitionPager,
   onDrillingNoteChange,
   onDrillingStatus,
   onOpenInventoryBatchReview,
@@ -105,6 +118,7 @@ export function ApprovalsWorkspaceCard({
   onRequisitionStatus,
   onTabChange
 }: ApprovalsWorkspaceCardProps) {
+  const [openRejectionRows, setOpenRejectionRows] = useState<Set<string>>(() => new Set());
   const counts: Record<ApprovalTab, number> = {
     requisitions: pendingSummary.counts.requisitions,
     drilling: pendingSummary.counts.drilling,
@@ -263,7 +277,8 @@ export function ApprovalsWorkspaceCard({
         </div>
 
         ) : activeTab === "requisitions" ? (
-          loading ? (
+        <>
+          {loading ? (
             <p className="text-sm text-ink-600">Loading submitted requisitions...</p>
           ) : sortedRequisitionRows.length === 0 ? (
             <p className="text-sm text-ink-600">No submitted requisitions pending approval.</p>
@@ -297,6 +312,8 @@ export function ApprovalsWorkspaceCard({
                   rows={sortedRequisitionRows.map((row) => {
                     const pendingMeta = getPendingAgeMeta(row.submittedAt);
                     const canReview = canReviewRequisitionRow(row);
+                    const rejectionRowId = makeApprovalFocusRowId("requisition", row.id);
+                    const showRejectionReason = openRejectionRows.has(rejectionRowId);
                     return [
                       formatReceiptSubmissionDate(row.submittedAt, row.submittedAt),
                       row.requisitionCode,
@@ -308,27 +325,33 @@ export function ApprovalsWorkspaceCard({
                       </span>,
                       pendingMeta ? <StatusBadge key={`${row.id}-pending`} label={pendingMeta.label} tone={pendingMeta.badgeTone} /> : "-",
                       row.submittedBy.name || "-",
-                      canReview ? <input
+                      canReview && showRejectionReason ? <input
                         key={`${row.id}-comment`}
                         type="text"
                         value={requisitionNotes[row.id] || ""}
                         onChange={(event) => onRequisitionNoteChange(row.id, event.target.value)}
                         placeholder="Reason required to reject"
                         className="w-52 rounded-md border border-slate-200 px-2 py-1 text-xs"
-                      /> : "-",
+                      /> : "—",
                       canReview ? <div key={`${row.id}-actions`} className="flex flex-wrap gap-2">
                         <button
                           type="button"
                           disabled={actingRowId === row.id}
                           onClick={() => onRequisitionStatus(row.id, "approve")}
-                          className="rounded-md border border-emerald-200 px-2 py-1 text-xs text-emerald-700 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60"
+                          className="gf-btn-primary"
                         >
                           Approve
                         </button>
                         <button
                           type="button"
                           disabled={actingRowId === row.id}
-                          onClick={() => onRequisitionStatus(row.id, "reject")}
+                          onClick={() => {
+                            if (showRejectionReason) {
+                              onRequisitionStatus(row.id, "reject");
+                              return;
+                            }
+                            setOpenRejectionRows((current) => new Set(current).add(rejectionRowId));
+                          }}
                           className="rounded-md border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           Reject
@@ -347,9 +370,12 @@ export function ApprovalsWorkspaceCard({
                 />
               </div>
             </div>
-          )
+          )}
+          {requisitionPager ? <ListPager {...requisitionPager} noun="requisitions" /> : null}
+        </>
         ) : activeTab === "drilling" ? (
-          loading ? (
+        <>
+          {loading ? (
             <p className="text-sm text-ink-600">Loading submitted drilling reports...</p>
           ) : sortedDrillingRows.length === 0 ? (
             <p className="text-sm text-ink-600">
@@ -392,6 +418,8 @@ export function ApprovalsWorkspaceCard({
                   ]}
                   rows={sortedDrillingRows.map((row) => {
                     const pendingMeta = getPendingAgeMeta(getDrillingPendingDate(row));
+                    const rejectionRowId = makeApprovalFocusRowId("drilling", row.id);
+                    const showRejectionReason = openRejectionRows.has(rejectionRowId);
                     return [
                       new Date(row.date).toISOString().slice(0, 10),
                       row.project.name,
@@ -408,32 +436,44 @@ export function ApprovalsWorkspaceCard({
                       pendingMeta ? <StatusBadge key={`${row.id}-pending`} label={pendingMeta.label} tone={pendingMeta.badgeTone} /> : "-",
                       <StatusBadge key={`${row.id}-status`} label="Submitted" tone="blue" />,
                       row.pendingConsumables?.map((line) => `${formatNumber(line.quantity)} × ${line.itemName}`).join(", ") || "-",
-                      <input
+                      showRejectionReason ? <input
                         key={`${row.id}-comment`}
                         type="text"
                         value={drillingNotes[row.id] || ""}
                         onChange={(event) => onDrillingNoteChange(row.id, event.target.value)}
-                        placeholder="Optional rejection reason"
+                        placeholder="Rejection reason (required, min 3 characters)"
                         className="w-52 rounded-md border border-slate-200 px-2 py-1 text-xs"
-                      />,
+                      /> : "—",
+                      canDecideDrillingRow(row, "approve") || canDecideDrillingRow(row, "reject") ? (
                       <div key={`${row.id}-actions`} className="flex flex-wrap gap-2">
+                        {canDecideDrillingRow(row, "approve") ? (
                         <button
                           type="button"
-                          disabled={!canManageDrillingApprovals || actingRowId === row.id}
+                          disabled={actingRowId === row.id}
                           onClick={() => onDrillingStatus(row.id, "approve")}
-                          className="rounded-md border border-emerald-200 px-2 py-1 text-xs text-emerald-700 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60"
+                          className="gf-btn-primary"
                         >
                           Approve
                         </button>
+                        ) : null}
+                        {canDecideDrillingRow(row, "reject") ? (
                         <button
                           type="button"
-                          disabled={!canManageDrillingApprovals || actingRowId === row.id}
-                          onClick={() => onDrillingStatus(row.id, "reject")}
+                          disabled={actingRowId === row.id}
+                          onClick={() => {
+                            if (showRejectionReason) {
+                              onDrillingStatus(row.id, "reject");
+                              return;
+                            }
+                            setOpenRejectionRows((current) => new Set(current).add(rejectionRowId));
+                          }}
                           className="rounded-md border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           Reject
                         </button>
+                        ) : null}
                       </div>
+                      ) : "View only"
                     ];
                   })}
                   rowIds={sortedDrillingRows.map((row) => `ai-focus-${makeApprovalFocusRowId("drilling", row.id)}`)}
@@ -447,7 +487,9 @@ export function ApprovalsWorkspaceCard({
                 />
               </div>
             </div>
-          )
+          )}
+          {drillingPager ? <ListPager {...drillingPager} noun="drilling reports" /> : null}
+        </>
         ) : loading ? (
           <p className="text-sm text-ink-600">Loading inventory usage requests...</p>
         ) : sortedInventoryRows.length === 0 && sortedInventoryBatchRows.length === 0 ? (
@@ -533,24 +575,31 @@ export function ApprovalsWorkspaceCard({
                           placeholder="Optional note"
                           className="w-52 rounded-md border border-slate-200 px-2 py-1 text-xs"
                         />,
+                        canDecideInventoryRow(row, row.status === "READY_TO_ISSUE" ? "issue" : "approve") ||
+                        canDecideInventoryRow(row, "reject") ? (
                         <div key={`${row.id}-actions`} className="flex flex-wrap gap-2">
+                          {canDecideInventoryRow(row, row.status === "READY_TO_ISSUE" ? "issue" : "approve") ? (
                           <button
                             type="button"
-                            disabled={!canManageInventoryApprovals || actingRowId === row.id}
+                            disabled={actingRowId === row.id}
                             onClick={() => onInventoryStatus(row.id, row.status === "READY_TO_ISSUE" ? "issue" : "approve")}
                             className="rounded-md border border-emerald-200 px-2 py-1 text-xs text-emerald-700 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             {row.status === "READY_TO_ISSUE" ? "Issue item" : "Approve"}
                           </button>
+                          ) : null}
+                          {canDecideInventoryRow(row, "reject") ? (
                           <button
                             type="button"
-                            disabled={!canManageInventoryApprovals || actingRowId === row.id}
+                            disabled={actingRowId === row.id}
                             onClick={() => onInventoryStatus(row.id, "reject")}
                             className="rounded-md border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             Reject
                           </button>
+                          ) : null}
                         </div>
+                        ) : "View only"
                       ];
                     })}
                     rowIds={sortedInventoryRows.map((row) => `ai-focus-${makeApprovalFocusRowId("inventory", row.id)}`)}
@@ -615,15 +664,17 @@ export function ApprovalsWorkspaceCard({
                           label={row.status === "PENDING" ? "Pending" : "Submitted"}
                           tone={row.status === "PENDING" ? "amber" : "blue"}
                         />,
+                        canDecideInventoryRow(row, "approve") || canDecideInventoryRow(row, "reject") ? (
                         <button
                           key={`${row.id}-review`}
                           type="button"
-                          disabled={!canManageInventoryApprovals || actingRowId === row.id}
+                          disabled={actingRowId === row.id}
                           onClick={() => onOpenInventoryBatchReview(row.id)}
                           className="rounded-md border border-brand-300 bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-800 hover:bg-brand-100 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           Review batch
                         </button>
+                        ) : "View only"
                       ];
                     })}
                     rowIds={sortedInventoryBatchRows.map(

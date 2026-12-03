@@ -14,8 +14,9 @@ import {
   parseDateOrNull,
   toDateIso
 } from "@/lib/spending-transactions";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function PATCH(
+async function handlePATCH(
   request: NextRequest,
   { params }: { params: Promise<{ transactionId: string }> }
 ) {
@@ -153,3 +154,5 @@ export async function PATCH(
     }
   });
 }
+
+export const PATCH = withCompanyRequest(handlePATCH);

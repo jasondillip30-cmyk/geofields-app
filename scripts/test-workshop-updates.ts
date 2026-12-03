@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 
 import { GET, POST } from "../src/app/api/workshop-updates/route";
-import { signSessionToken } from "../src/lib/auth/session";
+import { testSessionToken } from "./lib/test-sessions";
 import type { AuthSession } from "../src/lib/auth/session-types";
 import { getPermissionForPath } from "../src/lib/auth/route-permissions";
 import { MODE_VISIBLE_NAV_LABELS } from "../src/lib/workspace-mode";
+import { unscopedPrisma } from "../src/lib/db/unscoped";
 import { prisma } from "../src/lib/prisma";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
   const url = new URL(process.env.DATABASE_URL || "http://invalid");
@@ -16,7 +18,7 @@ async function main() {
   assert.equal(url.port, "55446");
   assert.equal(url.pathname, "/geofields_workshop_test");
   assert.equal(url.search, "");
-  const [db] = await prisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
+  const [db] = await unscopedPrisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
   assert.equal(db.name, "geofields_workshop_test");
   assert.equal(await prisma.user.count(), 0, "Use an empty disposable database.");
   assert.equal(await prisma.workshopDailyUpdate.count(), 0);
@@ -44,7 +46,7 @@ async function main() {
   } });
 
   async function request(actor?: typeof mechanic, query = "", body?: object) {
-    const token = actor && await signSessionToken({ userId: actor.id, role: actor.role, email: actor.email, name: actor.fullName });
+    const token = actor && await testSessionToken(actor.id);
     return new NextRequest("http://localhost/api/workshop-updates" + query, {
       method: body ? "POST" : "GET",
       headers: { ...(token ? { cookie: "gf_session=" + token } : {}), "content-type": "application/json" },
@@ -102,4 +104,4 @@ async function main() {
   console.log("Workshop Updates passed: role policy, validation, links, persistence, pagination, and no workflow side effects.");
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());

@@ -4,13 +4,16 @@ import { notFound } from "next/navigation";
 import { AccessGate } from "@/components/layout/access-gate";
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
+import { requirePagePermission } from "@/lib/auth/page-session";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export default async function ClientWorkspacePage({
+async function ClientWorkspacePage({
   params
 }: {
   params: Promise<{ clientId: string }>;
 }) {
+  await requirePagePermission("clients:view"); // DB-checked session, role permission and company context for the scoped client
   const { clientId } = await params;
 
   const client = await prisma.client.findUnique({
@@ -102,3 +105,5 @@ export default async function ClientWorkspacePage({
     </AccessGate>
   );
 }
+
+export default withCompanyRequest(ClientWorkspacePage);

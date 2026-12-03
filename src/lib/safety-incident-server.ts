@@ -1,7 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { resolveActiveSession } from "@/lib/auth/active-session";
 import { getSessionFromRequest } from "@/lib/auth/session";
+import { enterRequestCompanyContext } from "@/lib/db/company-context";
 import { prisma } from "@/lib/prisma";
 import { isSafetyReviewerEligible } from "@/lib/safety-incident-policy";
+import { isActiveMember } from "@/lib/auth/member-rules";
 
 export const safetyResponse = (body: object, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -17,13 +20,19 @@ export function safetyFailure(error: unknown) {
 }
 
 export async function safetyActor(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session) throw new SafetyInputError("Sign in to continue.", 401);
+  enterRequestCompanyContext(); // first, synchronous statement: request company context for the caller
+  // The DB re-check binds the context to the user's company; inactive keeps its 403.
+  const active = await resolveActiveSession(await getSessionFromRequest(request));
+  if (active.status === "inactive") throw new SafetyInputError("This account is not active.", 403);
+  if (active.status === "company_inactive") throw new SafetyInputError("This company account is not active.", 403);
+  if (active.status === "needs_2fa_enrollment") throw new SafetyInputError("Set up your authenticator app to continue.", 403);
+  if (active.status !== "active") throw new SafetyInputError("Sign in to continue.", 401);
+  const session = active.session;
   const user = await prisma.user.findUnique({
     where: { id: session.userId },
-    select: { id: true, role: true, isActive: true, isSafetyReviewer: true }
+    select: { id: true, role: true, isActive: true, status: true, isSafetyReviewer: true }
   });
-  if (!user?.isActive) throw new SafetyInputError("This account is not active.", 403);
+  if (!isActiveMember(user)) throw new SafetyInputError("This account is not active.", 403);
   return {
     id: user.id,
     canCoordinate: user.role === "OFFICE",

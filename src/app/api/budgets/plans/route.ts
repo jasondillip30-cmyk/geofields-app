@@ -11,8 +11,9 @@ import {
   parseNumeric
 } from "@/lib/budget-vs-actual";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:view");
   if (!auth.ok) {
     return auth.response;
@@ -64,7 +65,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:edit");
   if (!auth.ok) {
     return auth.response;
@@ -315,3 +316,6 @@ function deprecatedJson(route: string, body: unknown, init?: ResponseInit) {
     route
   );
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

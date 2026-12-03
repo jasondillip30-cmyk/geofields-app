@@ -78,7 +78,8 @@ export function buildSpendingTransactionRecord({
     category,
     amount,
     expenseId,
-    editable: Boolean(expense),
+    // A posted service cost is corrected through the finance correction path, not edited here (GF-7).
+    editable: Boolean(expense) && payload.type !== "PROJECT_SERVICE",
     dateValue
   };
 }

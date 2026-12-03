@@ -3,8 +3,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function PUT(
+async function handlePUT(
   request: NextRequest,
   { params }: { params: Promise<{ clientId: string }> }
 ) {
@@ -59,7 +60,7 @@ export async function PUT(
   return NextResponse.json({ data: updated });
 }
 
-export async function DELETE(
+async function handleDELETE(
   request: NextRequest,
   { params }: { params: Promise<{ clientId: string }> }
 ) {
@@ -111,3 +112,6 @@ function clientAuditSnapshot(client: {
     address: client.address
   };
 }
+
+export const PUT = withCompanyRequest(handlePUT);
+export const DELETE = withCompanyRequest(handleDELETE);

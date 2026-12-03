@@ -1,3 +1,4 @@
+import { HIDDEN_PAY, isHiddenPay } from "@/lib/pay-visibility";
 import { buildClassificationAuditSummary } from "@/lib/approved-spend-classification";
 import { type BudgetClassifiedSpendRow, type BudgetVsActualRow, roundCurrency } from "@/lib/budget-vs-actual";
 import { formatPercent } from "@/lib/utils";
@@ -158,8 +159,12 @@ export function deriveOperationalBudgetStatus(
   return "Within Budget";
 }
 
-export function formatPercentUsed(value: number | null) {
+export function formatPercentUsed(value: number | string | null) {
+  if (isHiddenPay(value)) return HIDDEN_PAY;
   if (value === null) {
+    return "No Budget";
+  }
+  if (typeof value !== "number" || !Number.isFinite(value)) {
     return "No Budget";
   }
   if (value >= 1000) {

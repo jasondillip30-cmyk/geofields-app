@@ -5,10 +5,12 @@ import { requireAnyApiPermission, requireApiPermission } from "@/lib/auth/api-gu
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { parseReceiptSubmissionPayload, type ReceiptSubmissionStatus } from "@/lib/receipt-intake-submission";
+import { releasePendingServiceSubmission } from "@/app/api/inventory/receipt-intake/commit/commit-service-pending";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const RECEIPT_SUBMISSION_REPORT_TYPE = "INVENTORY_RECEIPT_SUBMISSION";
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   context: { params: Promise<{ submissionId: string }> }
 ) {
@@ -65,7 +67,7 @@ export async function GET(
   });
 }
 
-export async function PATCH(
+async function handlePATCH(
   request: NextRequest,
   context: { params: Promise<{ submissionId: string }> }
 ) {
@@ -142,6 +144,10 @@ export async function PATCH(
     }
   });
 
+  if (action === "reject") {
+    await releasePendingServiceSubmission(submissionId, parsed.draft);
+  }
+
   await recordAuditLog({
     module: "inventory",
     entityType: "receipt_intake_submission",
@@ -171,3 +177,6 @@ export async function PATCH(
     }
   });
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const PATCH = withCompanyRequest(handlePATCH);

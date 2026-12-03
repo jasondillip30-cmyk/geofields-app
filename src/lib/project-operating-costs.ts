@@ -1,11 +1,14 @@
-import type { Prisma, ProjectOperatingCostKind, ProjectOperatingCostCadence } from "@prisma/client";
+import { Prisma, type ProjectOperatingCostKind, type ProjectOperatingCostCadence } from "@prisma/client";
 
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import type { AuthSession } from "@/lib/auth/session-types";
 import { prisma } from "@/lib/prisma";
+import { rawScoped } from "@/lib/db/raw-scoped";
 import {
   nextOperatingCostDate, parseOperatingCostCents, parseOperatingCostDate, PROJECT_OPERATING_COST_SOURCE
 } from "@/lib/project-operating-cost-policy";
+import type { ScopedInput, ScopedTransactionClient } from "@/lib/db/scoped-prisma";
+import { ACTIVE_MEMBER_WHERE } from "@/lib/auth/member-rules";
 
 const kinds = ["CREW_PAY", "FOOD", "OTHER"] as const;
 const cadences = ["ONCE", "DAILY", "WEEKLY", "MONTHLY"] as const;
@@ -34,7 +37,7 @@ export async function readProjectOperatingCosts(projectId: string, month: string
       }
     }),
     prisma.user.findMany({
-      where: { isActive: true }, select: { id: true, fullName: true, title: true }, orderBy: { fullName: "asc" }
+      where: ACTIVE_MEMBER_WHERE, select: { id: true, fullName: true, title: true }, orderBy: { fullName: "asc" }
     })
   ]);
   return { plans, entries, employees };
@@ -43,9 +46,9 @@ export async function readProjectOperatingCosts(projectId: string, month: string
 export async function changeProjectOperatingCosts(projectId: string, actor: AuthSession, body: Record<string, unknown>) {
   return prisma.$transaction(async (tx) => {
     // Serialize this project's changes so generation, confirmation and correction cannot overlap.
-    const [project] = await tx.$queryRaw<Array<{ id: string; clientId: string; endDate: Date | null; closedAt: Date | null }>>`
-      SELECT "id", "clientId", "endDate", "closedAt" FROM "Project" WHERE "id" = ${projectId} FOR UPDATE
-    `;
+    const [project] = await rawScoped<Array<{ id: string; clientId: string; endDate: Date | null; closedAt: Date | null }>>(tx, "project operating cost lock", (company) => Prisma.sql`
+      SELECT "id", "clientId", "endDate", "closedAt" FROM "Project" WHERE "id" = ${projectId} AND ${company()} FOR UPDATE
+    `);
     if (!project) throw new OperatingCostError("Project not found.", 404);
     const today = new Date();
     today.setUTCHours(0, 0, 0, 0);
@@ -87,7 +90,7 @@ export async function changeProjectOperatingCosts(projectId: string, actor: Auth
             throw new OperatingCostError("Crew pay uses the first day of the month as its cost period.");
           }
           const employee = await tx.user.findFirst({
-            where: { id: readLabel(body.employeeId), isActive: true },
+            where: { id: readLabel(body.employeeId), ...ACTIVE_MEMBER_WHERE },
             select: { id: true, fullName: true }
           });
           crewJob = readLabel(body.crewJob);
@@ -204,12 +207,12 @@ export async function changeProjectOperatingCosts(projectId: string, actor: Auth
   }, { timeout: 15000 });
 }
 
-async function generateDrafts(tx: Prisma.TransactionClient, plan: {
+async function generateDrafts(tx: ScopedTransactionClient, plan: {
   id: string; projectId: string; employeeId: string | null; amountCents: number; cadence: ProjectOperatingCostCadence;
   startsOn: Date; endsOn: Date | null; nextDue: Date | null;
 }, through: Date, limit: number) {
   let date = plan.nextDue;
-  const rows: Prisma.ProjectOperatingCostDraftCreateManyInput[] = [];
+  const rows: ScopedInput<Prisma.ProjectOperatingCostDraftCreateManyInput>[] = [];
   while (date && date <= through && (!plan.endsOn || date <= plan.endsOn) && rows.length < limit) {
     rows.push({ planId: plan.id, projectId: plan.projectId, employeeId: plan.employeeId, costDate: date, amountCents: plan.amountCents });
     date = nextOperatingCostDate(date, plan.cadence, plan.startsOn.getUTCDate());

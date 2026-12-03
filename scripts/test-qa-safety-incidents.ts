@@ -3,27 +3,32 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
 import { isSafetyTaskOverdue } from "@/lib/safety-incident-policy";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
   assert.equal(process.env.GEOFIELDS_QA, "1");
   assert.equal(process.env.DATABASE_URL, "postgresql://shiftqa@127.0.0.1:55450/geofields_offline_test");
   process.env.AUTH_SECRET = randomBytes(32).toString("hex");
   const { prisma } = await import("@/lib/prisma");
-  const { signSessionToken } = await import("@/lib/auth/session");
+  const { unscopedPrisma } = await import("@/lib/db/unscoped");
+  const { testSessionToken } = await import("./lib/test-sessions");
   const list = await import("@/app/api/safety-incidents/route");
   const detail = await import("@/app/api/safety-incidents/[incidentId]/route");
   const employees = await import("@/app/api/employees/route");
   const employeeEdit = await import("@/app/api/employees/[employeeId]/route");
   try {
-    const [identity] = await prisma.$queryRaw<Array<{ db: string; account: string }>>`
+    const [identity] = await unscopedPrisma.$queryRaw<Array<{ db: string; account: string }>>`
       SELECT current_database() AS db, current_user AS account
     `;
     assert.deepEqual(identity, { db: "geofields_offline_test", account: "shiftqa" });
     assert.equal(await prisma.user.count({ where: { NOT: { email: { endsWith: "@example.invalid" } } } }), 0);
     const user = (role: "ADMIN" | "FIELD" | "MECHANIC" | "OFFICE" | "MANAGER") => prisma.user.findFirstOrThrow({ where: { role, isActive: true } });
     const [admin, reporter, owner, coordinator, manager] = await Promise.all([user("ADMIN"), user("FIELD"), user("MECHANIC"), user("OFFICE"), user("MANAGER")]);
-    const token = (row: Pick<typeof admin, "id" | "fullName" | "email" | "role">) =>
-      signSessionToken({ userId: row.id, name: row.fullName, email: row.email, role: row.role });
+    // Sign in as the stored user (API payloads do not carry companyId / sessionVersion).
+    const token = async ({ id }: { id: string }) => {
+      const row = await prisma.user.findUniqueOrThrow({ where: { id } });
+      return testSessionToken(row.id);
+    };
     const [adminToken, reporterToken, ownerToken, officeToken, managerToken] = await Promise.all(
       [admin, reporter, owner, coordinator, manager].map(token)
     );
@@ -42,23 +47,31 @@ async function main() {
     }
 
     const employeeRequest = (session: string, method: string, input?: object) => request(session, method, input);
-    const testEmployee = (role: string) => ({
-      fullName: "Synthetic QA safety reviewer", email: "safety-review-" + randomUUID() + "@example.invalid",
-      password: randomBytes(16).toString("hex"), role, isActive: true
+    const testEmployee = (role: "ADMIN" | "MANAGER" | "OFFICE") => ({
+      fullName: "Synthetic QA safety reviewer", email: "safety-review-" + randomUUID() + "@example.invalid", role, isActive: true
     });
+    // Spec 3.3: POST /api/employees is "create invite" (no User row until the person accepts), so the reviewers
+    // here are seeded as memberships directly; the route's refusals are still checked.
+    const seedMember = (input: ReturnType<typeof testEmployee>) =>
+      prisma.user.create({ data: { ...input, passwordHash: "account-login-only" }, select: { id: true, isSafetyReviewer: true } });
+    // The employee edit refuses a password (Sentinel should-fix 1): edits send the profile only.
+    const withoutPassword = <T extends object>(input: T) => { const { password: _password, ...rest } = input as T & { password?: unknown }; return rest; };
     const reviewerInput = testEmployee("ADMIN");
-    await expect(employees.POST(employeeRequest(officeToken, "POST", { ...reviewerInput, isSafetyReviewer: true })), 403, false);
+    await expect(employees.POST(employeeRequest(adminToken, "POST", { ...reviewerInput, password: randomBytes(16).toString("hex") })), 400, false);
+    await expect(employees.POST(employeeRequest(officeToken, "POST", reviewerInput)), 403, false);
     await expect(employees.POST(employeeRequest(adminToken, "POST", { ...testEmployee("OFFICE"), isSafetyReviewer: true })), 400, false);
     await expect(employees.POST(employeeRequest(adminToken, "POST", { ...testEmployee("MANAGER"), isActive: false, isSafetyReviewer: true })), 400, false);
-    const reviewer = (await expect(employees.POST(employeeRequest(adminToken, "POST", reviewerInput)), 201, false)).data;
+    assert.equal((await expect(employees.POST(employeeRequest(adminToken, "POST", reviewerInput)), 202, false)).message, "Invite sent.");
+    const reviewer = await seedMember(reviewerInput);
     assert.equal(reviewer.isSafetyReviewer, false);
-    const reviewerToken = await token(reviewer);
+    let reviewerToken = await token(reviewer);
     const updateEmployee = (actor: string, id: string, fields: object) =>
       employeeEdit.PUT(employeeRequest(actor, "PUT", fields), { params: Promise.resolve({ employeeId: id }) });
     const appointedInput = testEmployee("MANAGER");
-    const appointed = (await expect(employees.POST(employeeRequest(managerToken, "POST", { ...appointedInput, isSafetyReviewer: true })), 201, false)).data;
-    const appointedToken = await token(appointed);
-    assert.equal(appointed.isSafetyReviewer, true);
+    const appointed = await seedMember(appointedInput);
+    // GF-5 decision: a Manager may appoint another Manager as a safety reviewer (profile edit, no role change).
+    assert.equal((await expect(updateEmployee(managerToken, appointed.id, { ...appointedInput, isSafetyReviewer: true }), 200, false)).data.isSafetyReviewer, true);
+    let appointedToken = await token(appointed);
 
     await expect(list.GET(request(null)), 401);
     const payload = {
@@ -72,8 +85,11 @@ async function main() {
     const patch = (session: string, command: string, revision: number, changes: object = {}) =>
       detail.PATCH(request(session, "PATCH", { ...changes, command, revision }), ctx);
     await expect(detail.GET(request(reviewerToken), ctx), 404);
-    await expect(updateEmployee(officeToken, reviewer.id, { ...reviewerInput, isSafetyReviewer: true }), 403, false);
-    const grant = await expect(updateEmployee(managerToken, reviewer.id, { ...reviewerInput, isSafetyReviewer: true }), 200, false);
+    await expect(updateEmployee(officeToken, reviewer.id, withoutPassword({ ...reviewerInput, isSafetyReviewer: true })), 403, false);
+    // M2: a Manager may not edit or deactivate an Admin, including granting the safety-reviewer flag.
+    const reviewerProfile = reviewerInput;
+    await expect(updateEmployee(managerToken, reviewer.id, { ...reviewerProfile, isSafetyReviewer: true }), 403, false);
+    const grant = await expect(updateEmployee(adminToken, reviewer.id, { ...reviewerProfile, isSafetyReviewer: true }), 200, false);
     assert.equal(grant.data.isSafetyReviewer, true);
     const directory = await expect(employees.GET(employeeRequest(officeToken, "GET")), 200, false);
     assert.equal(directory.data.find((entry: { id: string }) => entry.id === reviewer.id).isSafetyReviewer, true);
@@ -87,10 +103,12 @@ async function main() {
     await expect(detail.GET(request(reporterToken), ctx), 404);
     assert.equal((await expect(detail.GET(request(reviewerToken), ctx), 200)).incident.description, payload.description);
     assert.equal((await expect(detail.GET(request(appointedToken), ctx), 200)).incident.description, payload.description);
-    const demoted = await expect(updateEmployee(adminToken, appointed.id, { ...appointedInput, role: "FIELD" }), 200, false);
+    const demoted = await expect(updateEmployee(adminToken, appointed.id, withoutPassword({ ...appointedInput, role: "FIELD" })), 200, false);
     assert.equal(demoted.data.isSafetyReviewer, false);
+    await expect(detail.GET(request(appointedToken), ctx), 401); // the role change ended the old session
+    appointedToken = await token(appointed); // signs in again as Field
     await expect(detail.GET(request(appointedToken), ctx), 404);
-    await expect(updateEmployee(appointedToken, reviewer.id, { ...reviewerInput, isSafetyReviewer: false }), 403, false);
+    await expect(updateEmployee(appointedToken, reviewer.id, withoutPassword({ ...reviewerInput, isSafetyReviewer: false })), 403, false);
     const officeList = await expect(list.GET(request(officeToken)), 200);
     assert.equal(officeList.canCoordinate, true);
     assert.equal(officeList.canReview, false);
@@ -138,16 +156,23 @@ async function main() {
     assert.equal(officeClosed.coordination.closeoutNote, undefined);
     assert.deepEqual(officeClosed.owners, []);
     await expect(patch(officeToken, "ADD_ACTION", 7), 409);
-    await expect(employeeEdit.DELETE(employeeRequest(managerToken, "DELETE"), { params: Promise.resolve({ employeeId: reviewer.id }) }), 409, false);
-    const disabled = await expect(updateEmployee(adminToken, reviewer.id, { ...reviewerInput, isActive: false }), 200, false);
+    // M2: a Manager can never remove an Admin account; an Admin still gets the history guard (409).
+    await expect(employeeEdit.DELETE(employeeRequest(managerToken, "DELETE"), { params: Promise.resolve({ employeeId: reviewer.id }) }), 403, false);
+    await expect(employeeEdit.DELETE(employeeRequest(adminToken, "DELETE"), { params: Promise.resolve({ employeeId: reviewer.id }) }), 409, false);
+    const disabled = await expect(updateEmployee(adminToken, reviewer.id, withoutPassword({ ...reviewerInput, isActive: false })), 200, false);
     assert.equal(disabled.data.isSafetyReviewer, false);
     await expect(detail.GET(request(reviewerToken), ctx), 403);
-    const reactivated = await expect(updateEmployee(managerToken, reviewer.id, reviewerInput), 200, false);
+    await expect(updateEmployee(managerToken, reviewer.id, withoutPassword(reviewerInput)), 403, false);
+    await expect(updateEmployee(managerToken, reviewer.id, { ...reviewerProfile, isActive: true }), 403, false);
+    const reactivated = await expect(updateEmployee(adminToken, reviewer.id, reviewerProfile), 200, false);
     assert.equal(reactivated.data.isSafetyReviewer, false);
+    await expect(detail.GET(request(reviewerToken), ctx), 401); // deactivation ended the old session for good
+    reviewerToken = await token(reviewer); // signs in again
     await expect(detail.GET(request(reviewerToken), ctx), 404);
     const audits = await prisma.auditLog.findMany({ where: { entityId: reviewer.id, module: "employees" }, orderBy: { createdAt: "asc" } });
-    assert.deepEqual(audits.map(({ action, actorId }) => [action, actorId]), [
-      ["grant_safety_reviewer", manager.id], ["revoke_safety_reviewer", admin.id]
+    // Spec 3.3 rule 5: deactivation and reactivation are audited too (same transaction as the reviewer revoke).
+    assert.deepEqual(audits.map(({ action, actorId }) => [action, actorId]).sort(), [
+      ["deactivate_member", admin.id], ["grant_safety_reviewer", admin.id], ["reactivate_member", admin.id], ["revoke_safety_reviewer", admin.id]
     ]);
     const afterMidnight = new Date("2027-01-04T21:01:00.000Z");
     assert.equal(isSafetyTaskOverdue({ state: "OPEN", dueDate: "2027-01-04" }, afterMidnight), true);
@@ -157,4 +182,4 @@ async function main() {
   } finally { await prisma.$disconnect(); }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; });

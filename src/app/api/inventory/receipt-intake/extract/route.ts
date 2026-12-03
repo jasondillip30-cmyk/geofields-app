@@ -5,7 +5,8 @@ import type { InventoryCategory } from "@prisma/client";
 import { requireAnyApiPermission } from "@/lib/auth/api-guard";
 import { receiptTraceLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
-import { savePrivateReceipt, usesPrivateBlobReceipts } from "@/lib/private-receipt-storage";
+import { ReceiptUploadRejected, readCheckedReceiptUpload, savePrivateReceipt, usesPrivateBlobReceipts } from "@/lib/private-receipt-storage";
+import { readReceiptFormData } from "@/lib/receipt-upload-request";
 import {
   isReceiptExtractorDecodeOnlyPayload,
   isReceiptExtractorFailurePayload,
@@ -19,7 +20,6 @@ import { resolveReceiptExtractorMode } from "@/lib/receipt-extractor/mode";
 import {
   apiError,
   buildSafeFailureResponse,
-  detectUploadKind,
   hydrateSupplierInExtraction,
   isDebugRequested,
   isExtractionResult,
@@ -37,6 +37,7 @@ import {
   suggestSupplier,
   truncateLogValue
 } from "@/app/api/inventory/receipt-intake/extract/extract-route-helpers";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 
@@ -324,7 +325,7 @@ function finalizeDecodeOnlyResponse({
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   let savedFile: { receiptUrl: string; receiptFileName: string } | null = null;
   const routeLabel = "src/app/api/inventory/receipt-intake/extract/route.ts";
   logRouteStage("request_started");
@@ -337,13 +338,27 @@ export async function POST(request: NextRequest) {
       return apiError(status, message);
     }
 
-    const formData = await request.formData();
+    // Scout F10: the size limit (4 MB) is enforced here (413 with the friendly message), not by Next's body cap (which cut the
+    // body and ended in a 200 "Unable to extract").
+    const read = await readReceiptFormData(request);
+    if (!read.ok) return apiError(read.status, read.message);
+    const formData = read.form;
     const debugMode = process.env.NODE_ENV !== "production" && isDebugRequested(formData.get("debug"));
     const decodeOnlyMode = isDebugRequested(formData.get("decodeOnly"));
     const qrAssistCrop = parseQrAssistCrop(formData.get("qrCrop"));
     const receiptFileEntry = formData.get("receipt");
     if (!(receiptFileEntry instanceof File)) {
       return apiError(400, "Receipt file is required.");
+    }
+    // Sentinel should-fix: checked before anything reads it (the remote extractor too), like every receipt upload:
+    // 4 MB at most, the first bytes decide the type (no extension fallback).
+    if (receiptFileEntry.size <= 0) return apiError(400, "Receipt file is empty.");
+    let checkedUploadType: string;
+    try {
+      checkedUploadType = (await readCheckedReceiptUpload(receiptFileEntry)).mimeType;
+    } catch (error) {
+      if (error instanceof ReceiptUploadRejected) return apiError(error.status, error.message);
+      throw error;
     }
     // The remote extractor currently returns its own file URLs. Hosted receipt evidence must stay private.
     const extractorMode = usesPrivateBlobReceipts() ? "local" : resolveReceiptExtractorMode();
@@ -539,7 +554,7 @@ export async function POST(request: NextRequest) {
                 receiptMimeType: remoteReceiptInfo.mimeType,
                 receiptSize: remoteReceiptInfo.size,
                 suppliers,
-                isPdfUpload: detectUploadKind(receiptFileEntry) === "pdf"
+                isPdfUpload: checkedUploadType === "application/pdf"
               });
             }
           }
@@ -809,3 +824,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withCompanyRequest(handlePOST);

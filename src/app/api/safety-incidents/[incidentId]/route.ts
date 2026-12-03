@@ -2,10 +2,12 @@ import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isIncidentImpact, safetyCloseoutProblem } from "@/lib/safety-incident-policy";
 import { SafetyInputError, safetyActor, safetyBody, safetyDate, safetyFailure, safetyResponse, safetyText } from "@/lib/safety-incident-server";
+import { withCompanyRequest } from "@/lib/db/company-context";
+import { ACTIVE_MEMBER_WHERE } from "@/lib/auth/member-rules";
 
 type RouteContext = { params: Promise<{ incidentId: string }> };
 
-export async function GET(request: NextRequest, { params }: RouteContext) {
+async function handleGET(request: NextRequest, { params }: RouteContext) {
   try {
     const actor = await safetyActor(request);
     const { incidentId } = await params;
@@ -22,7 +24,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       if (!incident) throw new SafetyInputError("Safety record not found.", 404);
       const { events, ...coordination } = incident;
       const owners = incident.state === "CLOSED" ? [] : await prisma.user.findMany({
-        where: { isActive: true }, select: { id: true, fullName: true }, orderBy: { fullName: "asc" }
+        where: ACTIVE_MEMBER_WHERE, select: { id: true, fullName: true }, orderBy: { fullName: "asc" }
       });
       return safetyResponse({ coordination: { ...coordination, brief: events[0]?.note ?? null }, owners });
     }
@@ -39,7 +41,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
           events: { include: { actor: { select: { fullName: true } } }, orderBy: { createdAt: "desc" }, take: 100 }
         }
       }),
-      prisma.user.findMany({ where: { isActive: true }, select: { id: true, fullName: true }, orderBy: { fullName: "asc" } })
+      prisma.user.findMany({ where: ACTIVE_MEMBER_WHERE, select: { id: true, fullName: true }, orderBy: { fullName: "asc" } })
     ]);
     if (!incident) throw new SafetyInputError("Safety record not found.", 404);
     const context = { ...(incident.projectId ? { projectId: incident.projectId } : {}),
@@ -57,7 +59,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
   } catch (error) { return safetyFailure(error); }
 }
 
-export async function PATCH(request: NextRequest, { params }: RouteContext) {
+async function handlePATCH(request: NextRequest, { params }: RouteContext) {
   try {
     const actor = await safetyActor(request);
     const { incidentId } = await params;
@@ -118,7 +120,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         eventNote = safetyText(input.brief, "a coordination note", 500) || null;
       } else if (command === "ADD_ACTION") {
         const ownerId = safetyText(input.ownerId, "an action owner", 100, true);
-        const owner = await tx.user.findFirst({ where: { id: ownerId, isActive: true }, select: { id: true } });
+        const owner = await tx.user.findFirst({ where: { id: ownerId, ...ACTIVE_MEMBER_WHERE }, select: { id: true } });
         if (!owner) throw new SafetyInputError("Choose an active action owner.");
         const action = await tx.safetyAction.create({ data: {
           incidentId, ownerId, task: safetyText(input.task, "a follow-up action", 300, true),
@@ -150,3 +152,6 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     return safetyResponse({ ok: true });
   } catch (error) { return safetyFailure(error); }
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const PATCH = withCompanyRequest(handlePATCH);

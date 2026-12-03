@@ -4,6 +4,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { canAccess, type Permission } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
+import { isActiveMember } from "@/lib/auth/member-rules";
 
 const PAGE_SIZE = 20;
 const TEXT_LIMIT = 2000;
@@ -22,14 +24,14 @@ async function authorize(request: NextRequest, permission: Permission) {
   const auth = await requireApiPermission(request, permission);
   if (!auth.ok) return auth;
   const user = await prisma.user.findUnique({
-    where: { id: auth.session.userId }, select: { id: true, role: true, isActive: true }
+    where: { id: auth.session.userId }, select: { id: true, role: true, isActive: true, status: true }
   });
-  return user?.isActive && canAccess(user.role, permission)
+  return isActiveMember(user) && canAccess(user.role, permission)
     ? { ok: true as const, user }
     : { ok: false as const, response: reply({ message: "Workshop update access is not available for this account." }, 403) };
 }
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await authorize(request, "workshop-updates:view");
   if (!auth.ok) return auth.response;
   const search = request.nextUrl.searchParams;
@@ -66,7 +68,7 @@ async function loadOptions() {
   return { rigs, jobs };
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await authorize(request, "workshop-updates:post");
   if (!auth.ok) return auth.response;
   const body = await request.json().catch(() => null);
@@ -120,3 +122,6 @@ function parseWorkDate(value: unknown) {
   const date = new Date(value + "T00:00:00.000Z");
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? date : null;
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

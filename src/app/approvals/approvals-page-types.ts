@@ -1,3 +1,4 @@
+import type { RequisitionType } from "@/lib/requisition-workflow";
 import type {
   ReceiptApprovalClassification,
   ReceiptPurpose,
@@ -110,7 +111,7 @@ export interface ReceiptSubmissionApprovalRow {
 export interface RequisitionApprovalRow {
   id: string;
   requisitionCode: string;
-  type: "LIVE_PROJECT_PURCHASE" | "INVENTORY_STOCK_UP" | "MAINTENANCE_PURCHASE";
+  type: RequisitionType;
   status: "SUBMITTED" | "APPROVED" | "REJECTED" | "PURCHASE_COMPLETED";
   liveProjectSpendType: "BREAKDOWN" | "NORMAL_EXPENSE" | null;
   submittedAt: string;

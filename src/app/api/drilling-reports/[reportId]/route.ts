@@ -26,6 +26,7 @@ import { parseDrillingShift } from "@/lib/drilling-shifts";
 import { prisma } from "@/lib/prisma";
 import { assertActiveProjectForDrilling, ProjectClosedForDrillingError } from "@/lib/project-drilling-guard";
 import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const reportInclude = {
   client: { select: { id: true, name: true } },
@@ -89,7 +90,7 @@ const reportInclude = {
   }
 } as const;
 
-export async function PATCH(
+async function handlePATCH(
   request: NextRequest,
   { params }: { params: Promise<{ reportId: string }> }
 ) {
@@ -445,3 +446,5 @@ function reportAuditSnapshot(report: {
     assistantCount: report.assistantCount
   };
 }
+
+export const PATCH = withCompanyRequest(handlePATCH);

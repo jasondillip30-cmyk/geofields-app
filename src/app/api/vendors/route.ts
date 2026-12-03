@@ -8,11 +8,12 @@ import {
   normalizeNameForStorage
 } from "@/lib/name-normalization";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const DEFAULT_LIMIT = 8;
 const MAX_LIMIT = 20;
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, [
     "expenses:manual",
     "inventory:view",
@@ -61,7 +62,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, [
     "expenses:manual",
     "inventory:manage",
@@ -236,3 +237,6 @@ function extractDetail(notes: string, label: string) {
   const match = notes.match(pattern);
   return match?.[1]?.trim() || null;
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

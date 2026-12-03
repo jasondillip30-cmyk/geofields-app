@@ -1,5 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { chromium, type BrowserContext, type Page } from "playwright";
+import { requireQaEnv } from "./lib/qa-credentials";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const prisma = new PrismaClient();
 
@@ -73,8 +75,10 @@ async function checkRedirect(baseUrl: string, source: string, targetPrefix: stri
   );
 }
 
+// Project-scoped pages only render project content when the URL selects project workspace mode
+// (workspace=project); a bare ?projectId= resolves to the all-projects scope and shows "Select one project".
 async function runSpendingWorkspaceFlow(page: Page, baseUrl: string, projectId: string) {
-  await page.goto(`${baseUrl}/spending?projectId=${encodeURIComponent(projectId)}`, {
+  await page.goto(`${baseUrl}/spending?workspace=project&projectId=${encodeURIComponent(projectId)}`, {
     waitUntil: "networkidle"
   });
 
@@ -97,7 +101,7 @@ async function runSpendingWorkspaceFlow(page: Page, baseUrl: string, projectId: 
   await page.waitForURL(/\/spending\/profit/);
   await page.getByText("Project profit view").first().waitFor({ state: "visible" });
 
-  await page.goto(`${baseUrl}/spending?projectId=${encodeURIComponent(projectId)}`, {
+  await page.goto(`${baseUrl}/spending?workspace=project&projectId=${encodeURIComponent(projectId)}`, {
     waitUntil: "networkidle"
   });
   await page.getByRole("button", { name: "Overview" }).click();
@@ -132,7 +136,7 @@ async function main() {
 
   const baseUrl = (process.env.SMOKE_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, "");
   const adminEmail = process.env.SMOKE_ADMIN_EMAIL || "admin@geofields.co.tz";
-  const adminPassword = process.env.SMOKE_ADMIN_PASSWORD || "Admin123!";
+  const adminPassword = requireQaEnv("SMOKE_ADMIN_PASSWORD");
 
   await ensureServerReachable(baseUrl);
 
@@ -187,7 +191,7 @@ async function main() {
   }
 }
 
-main().catch(async (error) => {
+runAsCompany(SINGLE_COMPANY_ID, main).catch(async (error) => {
   console.error(error instanceof Error ? error.message : String(error));
   await prisma.$disconnect();
   process.exitCode = 1;

@@ -5,36 +5,29 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
 import {
-  BarChart3,
   Boxes,
   ChevronDown,
   ChevronRight,
-  ClipboardList,
-  Drill,
-  Factory,
-  Gauge,
-  HardHat,
   LayoutDashboard,
   LogOut,
-  Settings,
   UserCircle,
-  Wrench,
   X,
   ChevronsUpDown
 } from "lucide-react";
 
 import { canAccess } from "@/lib/auth/permissions";
-import { inventoryNavChildren, navItems } from "@/lib/navigation";
+import { inventoryNavChildren } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/layout/role-provider";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
-import { MODE_VISIBLE_NAV_LABELS } from "@/lib/workspace-mode";
+import { labelForRole } from "@/lib/project-operations-label";
+import { iconMap, visibleSidebarNavGroups } from "@/lib/sidebar-nav";
 import {
   resolveDevRuntimeResetCommand,
   SESSION_BOOTSTRAP_LOADING_TIMEOUT_MS
 } from "@/components/layout/session-bootstrap-recovery";
+import { AppIcon, Wordmark } from "@/components/brand/brand";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -45,56 +38,6 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-
-const iconMap: Record<string, typeof LayoutDashboard> = {
-  Dashboard: LayoutDashboard,
-  Clients: Factory,
-  Projects: ClipboardList,
-  "Drilling Reports": Drill,
-  Breakdowns: Drill,
-  "Project Operations": BarChart3,
-  Approvals: ClipboardList,
-  "Purchase Requests": Gauge,
-  Inventory: Boxes,
-  Items: Boxes,
-  "Stock Movements": ClipboardList,
-  Vendors: Factory,
-  Locations: Factory,
-  "Activity Log": ClipboardList,
-  Rigs: HardHat,
-  Employees: Settings,
-  Maintenance: Wrench,
-  "Workshop Updates": ClipboardList,
-  "Safety Incidents": HardHat
-};
-
-const navGroups: Array<{ title: string; labels: string[] }> = [
-  {
-    title: "Core Workflow",
-    labels: [
-      "Dashboard",
-      "Projects",
-      "Purchase Requests",
-      "Clients",
-      "Employees",
-      "Rigs",
-      "Breakdowns",
-      "Maintenance",
-      "Workshop Updates",
-      "Safety Incidents",
-      "Inventory",
-      "Approvals"
-    ]
-  },
-  {
-    title: "Profitability",
-    labels: ["Project Operations"]
-  },
-  {
-    title: "System",
-    labels: ["Activity Log"]
-  }
-];
 
 const sidebarVariants = {
   open: { width: "15rem" },
@@ -136,6 +79,7 @@ export function SessionNavBar({
 }) {
   const pathname = usePathname();
   const { role, user, loading, bootstrapError, refreshSession, logout } = useRole();
+  const tenantName = useSessionCompanyName(user?.id ?? null);
   const { filters, scopeBootstrapped } = useAnalyticsFilters();
 
   const [inventoryExpanded, setInventoryExpanded] = useState(false);
@@ -144,25 +88,9 @@ export function SessionNavBar({
   const [isCollapsed, setIsCollapsed] = useState(true);
   const [hydrated, setHydrated] = useState(false);
 
-  const allowedNavLabels = useMemo(
-    () => new Set(MODE_VISIBLE_NAV_LABELS[filters.workspaceMode]),
-    [filters.workspaceMode]
-  );
-
-  const visibleNavItems = useMemo(
-    () =>
-      role
-        ? navItems.filter((item) => {
-            if (!allowedNavLabels.has(item.label)) {
-              return false;
-            }
-            if (item.permission && canAccess(role, item.permission)) {
-              return true;
-            }
-            return Array.isArray(item.anyOf) ? item.anyOf.some((permission) => canAccess(role, permission)) : false;
-          })
-        : [],
-    [allowedNavLabels, role]
+  const visibleNavGroups = useMemo(
+    () => visibleSidebarNavGroups(role, filters.workspaceMode),
+    [role, filters.workspaceMode]
   );
 
   const visibleInventoryChildren = useMemo(
@@ -175,10 +103,6 @@ export function SessionNavBar({
           )
         : [],
     [filters.workspaceMode, role]
-  );
-  const visibleNavByLabel = useMemo(
-    () => new Map(visibleNavItems.map((item) => [item.label, item])),
-    [visibleNavItems]
   );
 
   const inventoryRouteActive =
@@ -290,19 +214,20 @@ export function SessionNavBar({
       }}
     >
       <motion.div className="relative z-40 flex h-full shrink-0 flex-col bg-white text-slate-600" animate={sidebarState}>
-        <div className="flex h-[54px] shrink-0 items-center border-b border-slate-200 px-2">
+        {/* Bore 2: about 0.5X (9 px) of clear space around the 64 px wordmark: 60 px header, 12 px to the monogram,
+            the tenant name (data, not part of the mark) 4 px lower. */}
+        <div className="flex h-[60px] shrink-0 items-center border-b border-slate-200 px-2">
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger className="w-full" asChild>
-              <Button variant="ghost" size="sm" className={cn("flex w-full items-center gap-2 px-2", !showText && "justify-center")}>
-                <Avatar className="h-5 w-5 rounded">
-                  <AvatarFallback>G</AvatarFallback>
-                </Avatar>
+              <Button variant="ghost" size="sm" className={cn("flex h-auto w-full items-center gap-3 px-2 py-1", !showText && "justify-center")}>
+                <AppIcon size={20} className="h-5 w-5 shrink-0 rounded" />
                 <motion.div variants={motionVariants} className="flex min-w-0 flex-1 items-center gap-2">
                   {showText ? (
                     <>
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-ink-900">GeoFields</p>
-                        <p className="truncate text-[11px] text-slate-500">Drilling Profitability</p>
+                        <Wordmark width={64} className="block h-auto" />
+                        {/* Tenant name is data (the session's company), shown apart from the wordmark (guidelines 4). */}
+                        <p className="mt-1 truncate text-[11px] text-slate-500">{tenantName ?? "\u00a0"}</p>
                       </div>
                       <ChevronsUpDown className="ml-auto h-4 w-4 text-slate-400" />
                     </>
@@ -385,31 +310,24 @@ export function SessionNavBar({
                 ) : null}
 
                 {!sidebarBootstrapping && !recoveryMessage
-                  ? navGroups.map((group) => {
-                      const groupItems = group.labels
-                        .map((label) => visibleNavByLabel.get(label))
-                        .filter((item): item is NonNullable<typeof item> => Boolean(item));
-                      if (groupItems.length === 0) {
-                        return null;
-                      }
-
+                  ? visibleNavGroups.map(({ title, items: groupItems }) => {
                       return (
-                        <div key={group.title} className="space-y-1">
+                        <div key={title} className="space-y-1">
                           {showText ? (
-                            <p className="px-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{group.title}</p>
+                            <p className="px-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{title}</p>
                           ) : null}
                           <div className="space-y-0.5">
                             {groupItems.map((item, index) => {
                               const currentSegment =
-                                group.title === "Core Workflow"
+                                title === "Core Workflow"
                                   ? resolveCoreWorkflowSegment(item.label)
                                   : "secondary";
                               const previousSegment =
-                                group.title === "Core Workflow" && index > 0
+                                title === "Core Workflow" && index > 0
                                   ? resolveCoreWorkflowSegment(groupItems[index - 1]?.label || "")
                                   : currentSegment;
                               const startsSegment =
-                                group.title === "Core Workflow" && index > 0 && currentSegment !== previousSegment;
+                                title === "Core Workflow" && index > 0 && currentSegment !== previousSegment;
                               const wrapperClass = startsSegment && showText ? "mt-1.5 pt-1.5" : "";
 
                               if (item.label === "Inventory") {
@@ -506,15 +424,14 @@ export function SessionNavBar({
                                     isActive && "bg-slate-100 text-brand-700",
                                     wrapperClass
                                   )}
-                                  aria-label={showText ? undefined : item.label}
-                                  title={showText ? undefined : item.label}
+                                  aria-label={showText ? undefined : labelForRole(item.label, role)}
+                                  title={showText ? undefined : labelForRole(item.label, role)}
                                 >
                                   <Icon className="h-4 w-4 shrink-0" />
                                   <motion.div variants={motionVariants}>
                                     {showText ? (
                                       <div className="flex items-center gap-2">
-                                        <span className="text-sm font-medium">{item.label}</span>
-                                        {item.label === "Project Operations" ? <Badge tone="blue">BETA</Badge> : null}
+                                        <span className="text-sm font-medium">{labelForRole(item.label, role)}</span>
                                       </div>
                                     ) : null}
                                   </motion.div>
@@ -641,4 +558,30 @@ function isInventoryChildVisibleForMode(
     return workspaceMode !== "project";
   }
   return true;
+}
+
+/** The signed-in company's name for the nav header, from the existing memberships endpoint (DB-checked there). */
+function useSessionCompanyName(userId: string | null) {
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    if (!userId) {
+      setName(null);
+      return;
+    }
+    let cancelled = false;
+    fetch("/api/account/memberships", { credentials: "include", cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload: { currentMembershipId?: string | null; memberships?: { id: string; companyName: string }[] } | null) => {
+        if (cancelled) return;
+        const current = payload?.memberships?.find((m) => m.id === payload.currentMembershipId);
+        setName(current?.companyName ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setName(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+  return name;
 }

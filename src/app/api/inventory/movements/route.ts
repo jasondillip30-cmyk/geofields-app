@@ -16,7 +16,9 @@ import {
 import { prisma } from "@/lib/prisma";
 import { postStockCorrection } from "@/lib/inventory-stock-corrections";
 import { lockInventoryStock } from "@/lib/inventory-stock-lock";
-import { savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
+import { ReceiptUploadRejected, savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
+import { readReceiptFormData } from "@/lib/receipt-upload-request";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 
@@ -71,7 +73,7 @@ interface ParsedMovementInput {
   allowNegativeStock: boolean;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "inventory:view");
   if (!auth.ok) {
     return auth.response;
@@ -161,7 +163,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "inventory:manage");
   if (!auth.ok) {
     return auth.response;
@@ -177,6 +179,25 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ message: "Stock adjustments cannot post expenses or allow negative stock." }, { status: 400 });
     }
     return postStockCorrection({ itemId: input.itemId, quantity: input.quantity }, input.notes, auth.session);
+  }
+  // C1 (Bore P1-2): raw stock IN/OUT bypasses the controlled workflows. Stock leaves through an
+  // Office-approved usage request and arrives through receipt follow-up on an approved requisition.
+  if (input.movementType === "IN" || input.movementType === "OUT") {
+    return NextResponse.json(
+      {
+        message: input.movementType === "OUT"
+          ? "Stock is issued only through an Office-approved usage request."
+          : "Stock is received only through receipt follow-up on an approved requisition."
+      },
+      // 400, not 403: no role may post a raw IN/OUT here (Bore C1/C3), so this is an unsupported request.
+      { status: 400 }
+    );
+  }
+  if (input.createExpense || input.expenseId || input.allowNegativeStock || input.projectId) {
+    return NextResponse.json(
+      { message: "Stock transfers move stock between locations. They cannot post expenses, charge a project, or allow negative stock." },
+      { status: 400 }
+    );
   }
 
   const [item, project, rig, drillReport, maintenanceRequest, breakdownReport, expense, supplier, locationFrom, locationTo] =
@@ -459,7 +480,10 @@ async function parseMovementInput(request: NextRequest, owner: string) {
   const contentType = request.headers.get("content-type") || "";
 
   if (contentType.includes("multipart/form-data")) {
-    const formData = await request.formData();
+    // Scout F10: the size limit (4 MB) is enforced here (413), not by Next's body cap (which made this a 500).
+    const read = await readReceiptFormData(request);
+    if (!read.ok) return { ok: false as const, response: NextResponse.json({ message: read.message }, { status: read.status }) };
+    const formData = read.form;
 
     const movementType = parseMovementType(asString(formData.get("movementType")));
     const quantity = parseNumeric(asString(formData.get("quantity")));
@@ -485,7 +509,9 @@ async function parseMovementInput(request: NextRequest, owner: string) {
     if (upload instanceof File && movementType !== "ADJUSTMENT") {
       try {
         savedReceipt = await savePrivateReceiptUpload(owner, upload);
-      } catch {
+      } catch (error) {
+        // Batch C #1: size cap and type allowlist (magic bytes).
+        if (error instanceof ReceiptUploadRejected) return { ok: false as const, response: NextResponse.json({ message: error.message }, { status: error.status }) };
         return { ok: false as const, response: NextResponse.json({ message: "Receipt could not be saved." }, { status: 503 }) };
       }
     }
@@ -636,3 +662,6 @@ function nullableNumber(value: string) {
   }
   return parsed;
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

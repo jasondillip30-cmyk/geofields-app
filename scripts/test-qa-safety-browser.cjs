@@ -20,13 +20,14 @@ async function main() {
     const page = await context.newPage();
     const button = (name) => page.getByRole("button", { name, exact: true });
     await page.goto("/login?next=%2Foffline-drilling.html");
+    await page.getByLabel("Company code").fill("geofields");
     await page.getByLabel("Email").fill("receipt-preview@example.invalid");
     await page.getByLabel("Password").fill(process.env.QA_PASSWORD);
     await button("Sign In").click();
     await button("Prepare or refresh field setup").click();
     await page.getByText(/Ready for offline use/).waitFor();
     const { id, fullName, email, role, isActive, phone, title, profileImageUrl, currentAssignment } =
-      await db.user.findUniqueOrThrow({ where: { email: "receipt-preview@example.invalid" } });
+      await db.user.findUniqueOrThrow({ where: { companyId_email: { companyId: "cmp_geofields", email: "receipt-preview@example.invalid" } } });
     const designate = await page.request.put("/api/employees/" + id, { data: {
       fullName, email, role, isActive, phone, title, profileImageUrl, currentAssignment, isSafetyReviewer: true
     } });
@@ -46,7 +47,7 @@ async function main() {
     await context.setOffline(false);
     assert.equal(await db.safetyIncident.count({ where: { location: marker } }), 0);
     await button("Send saved incident reports").click();
-    await page.getByText(/Incident reports recorded in GeoFields/).waitFor();
+    await page.getByText(/Incident reports recorded in Gevro/).waitFor();
     assert.equal(await db.safetyIncident.count({ where: { location: marker } }), 1);
     await page.goto("/safety-incidents");
     const item = page.getByRole("listitem").filter({ hasText: marker });

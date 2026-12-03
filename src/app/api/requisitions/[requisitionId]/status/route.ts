@@ -1,6 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { canManageRequisitionApprovalActions, canReviewRequisition } from "@/lib/auth/approval-policy";
+import { loadWorkflowSettingsForDecision } from "@/lib/app-settings/read";
+import {
+  canManageRequisitionApprovalActions,
+  canReviewRequisition,
+  isOwnRequisition
+} from "@/lib/auth/approval-policy";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { isRequisitionTypeAllowedForRole } from "@/lib/auth/requisition-access";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
@@ -10,12 +15,13 @@ import {
   type PurchaseRequisitionPayload
 } from "@/lib/requisition-workflow";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 type RequisitionStatusAction = "approve" | "reject" | "reopen";
 
 export const runtime = "nodejs";
 
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   { params }: { params: Promise<{ requisitionId: string }> }
 ) {
@@ -59,9 +65,25 @@ export async function POST(
   if (!isRequisitionTypeAllowedForRole(auth.session.role, parsed.payload.type)) {
     return NextResponse.json({ message: "Requisition not found." }, { status: 404 });
   }
-  if (!canReviewRequisition(auth.session.role, auth.session.userId, parsed.payload)) {
+  // GF-6 S4 (A2 FINAL, default OFF): only read when a Manager reviews their own restock request.
+  let managerMayApproveOwn = false;
+  const ownRestock =
+    parsed.payload.type === "INVENTORY_STOCK_UP" &&
+    auth.session.role === "MANAGER" &&
+    isOwnRequisition(auth.session.userId, parsed.payload);
+  if (ownRestock) {
+    const loaded = await loadWorkflowSettingsForDecision();
+    if (!loaded.ok) return loaded.response;
+    managerMayApproveOwn = loaded.settings["workshop.manager_can_approve_own_restock"];
+  }
+  if (!canReviewRequisition(auth.session.role, auth.session.userId, parsed.payload, { managerMayApproveOwn })) {
     return NextResponse.json(
-      { message: "Workshop replenishment must be reviewed by a Manager other than the requester." },
+      {
+        message:
+          parsed.payload.type === "PROJECT_SERVICE"
+            ? "A service request must be approved by a Manager or Admin other than the person who raised it."
+            : "Workshop replenishment must be reviewed by a Manager other than the requester."
+      },
       { status: 403 }
     );
   }
@@ -133,7 +155,10 @@ export async function POST(
         },
         after: {
           status: transition.payload.status,
-          rejectionReason: transition.payload.approval.rejectionReason
+          rejectionReason: transition.payload.approval.rejectionReason,
+          ...(ownRestock
+            ? { [action === "approve" ? "selfApproved" : "selfReviewed"]: true, rule: "workshop.manager_can_approve_own_restock" }
+            : {})
         },
         actor: auditActorFromSession(auth.session)
       });
@@ -263,3 +288,5 @@ function buildAuditDescription(
   }
   return `${actorName} reopened requisition ${requisitionCode}.`;
 }
+
+export const POST = withCompanyRequest(handlePOST);

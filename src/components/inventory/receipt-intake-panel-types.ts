@@ -1,3 +1,4 @@
+import type { RequisitionType } from "@/lib/requisition-workflow";
 import type { FocusedLinkedRecord } from "@/components/inventory/receipt-intake-panel-fields";
 
 export type FieldConfidence = "HIGH" | "MEDIUM" | "LOW" | "NONE";
@@ -84,7 +85,7 @@ export interface ReceiptIntakePanelProps {
   initialRequisition?: {
     id: string;
     requisitionCode: string;
-    type: "LIVE_PROJECT_PURCHASE" | "INVENTORY_STOCK_UP" | "MAINTENANCE_PURCHASE";
+    type: RequisitionType;
     liveProjectSpendType?: "BREAKDOWN" | "NORMAL_EXPENSE" | null;
     category?: string | null;
     subcategory?: string | null;
@@ -267,7 +268,7 @@ export interface ScanDiagnosticsState {
 export interface ReviewState {
   requisitionId: string;
   requisitionCode: string;
-  requisitionType: "LIVE_PROJECT_PURCHASE" | "INVENTORY_STOCK_UP" | "MAINTENANCE_PURCHASE" | "";
+  requisitionType: RequisitionType | "";
   receiptUrl: string;
   receiptFileName: string;
   supplierId: string;

@@ -4,8 +4,9 @@ import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { prisma } from "@/lib/prisma";
 import { canCloseProject, resolveProjectOperationalStatus, unclosedProjectWhere } from "@/lib/project-status-policy";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function POST(request: NextRequest, { params }: { params: Promise<{ projectId: string }> }) {
+async function handlePOST(request: NextRequest, { params }: { params: Promise<{ projectId: string }> }) {
   const auth = await requireApiPermission(request, "projects:manage");
   if (!auth.ok) return auth.response;
   if (!canCloseProject(auth.session.role)) {
@@ -43,3 +44,5 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ data: { id: project.id, status: "COMPLETED", closedAt: now } });
   });
 }
+
+export const POST = withCompanyRequest(handlePOST);

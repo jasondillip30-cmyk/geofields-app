@@ -1,5 +1,7 @@
 "use client";
 
+import { BREAKDOWN_RESOLVE_PERMISSION } from "@/app/breakdowns/breakdown-resolve-ui";
+import { AccessGate } from "@/components/layout/access-gate";
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import {
@@ -242,14 +244,16 @@ export function BreakdownsRecordDetailModal(props: BreakdownsRecordDetailModalPr
                 ? "Open linked maintenance"
                 : "Create maintenance case"}
             </button>
-            <button
-              type="button"
-              onClick={() => props.onResolve(selectedRecord)}
-              disabled={!props.selectedRecordIsOpen || props.resolvingId === selectedRecord.id}
-              className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {props.resolvingId === selectedRecord.id ? "Resolving..." : "Mark breakdown resolved"}
-            </button>
+            <AccessGate permission={BREAKDOWN_RESOLVE_PERMISSION}>
+              <button
+                type="button"
+                onClick={() => props.onResolve(selectedRecord)}
+                disabled={!props.selectedRecordIsOpen || props.resolvingId === selectedRecord.id}
+                className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {props.resolvingId === selectedRecord.id ? "Resolving..." : "Mark breakdown resolved"}
+              </button>
+            </AccessGate>
           </div>
           {!props.selectedRecordIsOpen && (
             <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
@@ -285,7 +289,7 @@ export function BreakdownsRecordDetailModal(props: BreakdownsRecordDetailModalPr
 
               <Card title="Linked Inventory Usage Requests">
                 {props.linkedUsageRows.length === 0 ? (
-                  <p className="text-sm text-slate-600">No linked inventory usage requests yet.</p>
+                  <p className="text-sm text-slate-600">No parts requested yet</p>
                 ) : (
                   <DataTable
                     columns={["Requested", "Item", "Qty", "Status", "Requester"]}
@@ -317,7 +321,7 @@ export function BreakdownsRecordDetailModal(props: BreakdownsRecordDetailModalPr
 
               <Card title="Case Update History">
                 {props.auditRows.length === 0 ? (
-                  <p className="text-sm text-slate-600">No update history available for this record.</p>
+                  <p className="text-sm text-slate-600">No updates yet</p>
                 ) : (
                   <div className="space-y-2">
                     {props.auditRows.map((entry) => (

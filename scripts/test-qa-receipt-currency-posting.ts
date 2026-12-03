@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import type { AuthSession } from "@/lib/auth/session-types";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
   const target = new URL(process.env.DATABASE_URL || "postgresql://invalid");
@@ -12,39 +13,76 @@ async function main() {
   ], "Refusing to write outside the explicitly designated QA database.");
   process.env.AUTH_SECRET = randomBytes(32).toString("hex");
   const { prisma } = await import("@/lib/prisma");
-  const { signSessionToken } = await import("@/lib/auth/session");
+  const { unscopedPrisma } = await import("@/lib/db/unscoped");
+  const { testSessionToken } = await import("./lib/test-sessions");
   const { POST } = await import("@/app/api/inventory/receipt-intake/commit/route");
-  const [identity] = await prisma.$queryRaw<Array<{ db: string; account: string }>>`
+  const requisitions = await import("@/app/api/requisitions/route");
+  const requisitionStatus = await import("@/app/api/requisitions/[requisitionId]/status/route");
+  const [identity] = await unscopedPrisma.$queryRaw<Array<{ db: string; account: string }>>`
     SELECT current_database() AS db, current_user AS account
   `;
   assert.deepEqual(identity, { db: "geofields_offline_test", account: "shiftqa" });
-  const [admin, mechanic, project, location] = await Promise.all([
+  const [admin, mechanic, manager, project, location] = await Promise.all([
     prisma.user.findFirstOrThrow({ where: { role: "ADMIN", email: { endsWith: "@example.invalid" } } }),
     prisma.user.findFirstOrThrow({ where: { role: "MECHANIC", email: { endsWith: "@example.invalid" } } }),
+    prisma.user.findFirstOrThrow({ where: { role: "MANAGER", isActive: true, email: { endsWith: "@example.invalid" } } }),
     prisma.project.findFirstOrThrow({ where: { name: "Offline QA Project" } }),
     prisma.inventoryLocation.findFirstOrThrow({ where: { name: { startsWith: "QA-Shortage-" } } })
   ]);
-  async function commit(body: object, actor: typeof admin, expected = 200) {
-    const token = await signSessionToken({ userId: actor.id, name: actor.fullName, email: actor.email, role: actor.role as AuthSession["role"] });
-    const response = await POST(new NextRequest("http://localhost/api/inventory/receipt-intake/commit", {
-      method: "POST",
+  async function routeRequest(path: string, actor: typeof admin, body?: object) {
+    const token = await testSessionToken(actor.id);
+    return new NextRequest("http://localhost" + path, {
+      method: body ? "POST" : "GET",
       headers: { "Content-Type": "application/json", cookie: `${SESSION_COOKIE_NAME}=${token}` },
-      body: JSON.stringify(body)
-    }));
+      ...(body ? { body: JSON.stringify(body) } : {})
+    });
+  }
+  async function commit(body: object, actor: typeof admin, expected = 200) {
+    const response = await POST(await routeRequest("/api/inventory/receipt-intake/commit", actor, body));
     const json = await response.json();
     assert.equal(response.status, expected, json.message);
     return json.data;
   }
-
+  // A4: every receipt continues a Manager-approved requisition.
+  async function approvedRequisition(note: string) {
+    const created = await requisitions.POST(await routeRequest("/api/requisitions", admin, {
+      type: "INVENTORY_STOCK_UP", category: "Materials", stockLocationId: location.id, notes: note,
+      lineItems: [{ description: note, quantity: 1, estimatedUnitCost: 100 }]
+    }));
+    const createdJson = await created.json();
+    assert.equal(created.status, 201, createdJson.message);
+    const requisitionId: string = createdJson.data.id;
+    const approved = await requisitionStatus.POST(
+      await routeRequest(`/api/requisitions/${requisitionId}/status`, manager, { action: "approve" }),
+      { params: Promise.resolve({ requisitionId }) }
+    );
+    assert.equal(approved.status, 200, (await approved.json()).message);
+    return requisitionId;
+  }
   try {
     const tag = `QA-FX-${randomUUID().slice(0, 8)}`;
     const receiptDate = "2026-10-04";
     const fx = { source: "MANUAL", receiptDate, rateDate: receiptDate, tzsPerUsd: 2500, reason: "Synthetic QA settlement rate" };
     const receipt = { supplierName: tag, receiptNumber: tag, receiptDate, currency: "TZS", total: 250000 };
-    const direct = {
+    // A4: an expense-only receipt has no requisition to continue (new requisitions are workshop
+    // stock-up and expect a stock receipt), so it is refused with or without a requisition.
+    const expenseOnly = {
       receiptType: "EXPENSE_ONLY", receiptPurpose: "BUSINESS_EXPENSE_ONLY", createExpense: true, expenseOnlyCategory: "MISC",
       workflowType: "PROJECT_PURCHASE",
       linkContext: { projectId: project.id, clientId: project.clientId }, lines: []
+    };
+    await commit({ ...expenseOnly, receipt }, admin, 400);
+    await commit({ ...expenseOnly, receipt }, mechanic, 400);
+    await commit({ ...expenseOnly, requisitionId: await approvedRequisition(tag + "-expense-only"), receipt }, admin, 400);
+    assert.equal(await prisma.expense.count({ where: { receiptNumber: tag } }), 0);
+
+    // Currency rules on a stock receipt that continues an approved requisition.
+    const stockLine = (suffix: string, unitPrice = 250000) => [{ id: "synthetic-line-" + suffix, description: tag + suffix, quantity: 1, unitPrice, mode: "NEW",
+      selectedCategory: "CONSUMABLES", newItem: { name: tag + suffix, sku: tag + suffix, category: "CONSUMABLES" } }];
+    const direct = {
+      requisitionId: await approvedRequisition(tag + "-direct"),
+      receiptType: "INVENTORY_PURCHASE", receiptPurpose: "INVENTORY_PURCHASE", workflowType: "STOCK_PURCHASE",
+      createExpense: false, linkContext: { locationToId: location.id }, lines: stockLine("-direct")
     };
     await commit({ ...direct, receipt: { ...receipt, currency: "" } }, admin, 400);
     await commit({ ...direct, receipt: { ...receipt, currency: "KES" } }, admin, 400);
@@ -52,17 +90,17 @@ async function main() {
     await commit({ ...direct, receipt: { ...receipt, fx } }, mechanic, 400);
     const pending = await commit({ ...direct, receipt }, mechanic);
     assert.equal(pending.submissionStatus, "PENDING_REVIEW");
-    assert.equal(await prisma.expense.count({ where: { receiptNumber: tag } }), 0);
+    const movementsBefore = await prisma.inventoryMovement.count();
     const finalized = await commit({ ...direct, receipt: { ...receipt, fx }, submissionId: pending.submissionId }, admin);
     assert.equal(finalized.postedUsdTotal, 100);
-    const expense = await prisma.expense.findUniqueOrThrow({ where: { id: finalized.expenseId } });
-    assert.equal(expense.amount, 100);
-    assert.equal(expense.projectId, project.id);
-    assert.equal(expense.approvalStatus, "APPROVED");
+    assert.equal(await prisma.inventoryMovement.count(), movementsBefore + 1);
+    const directMovement = await prisma.inventoryMovement.findUniqueOrThrow({ where: { id: finalized.createdMovements[0].id } });
+    assert.equal(directMovement.totalCost, 100);
     await commit({ ...direct, receipt: { ...receipt, fx }, submissionId: pending.submissionId }, admin, 409);
-    assert.equal(await prisma.expense.count({ where: { receiptNumber: tag } }), 1);
+    assert.equal(await prisma.inventoryMovement.count(), movementsBefore + 1);
 
     const stock = await commit({
+      requisitionId: await approvedRequisition(tag + "-stock"),
       receiptType: "INVENTORY_PURCHASE", receiptPurpose: "INVENTORY_PURCHASE", workflowType: "STOCK_PURCHASE",
       createExpense: false, linkContext: { locationToId: location.id },
       receipt: { ...receipt, receiptNumber: tag + "-stock", fx },
@@ -87,12 +125,14 @@ async function main() {
       assert.equal(draftReceipt.postedUsdTotal, 100);
       assert.deepEqual(draftReceipt.fx, fx);
     }
-    const usd = await commit({ ...direct, receipt: { ...receipt, receiptNumber: tag + "-usd", currency: "USD", total: 75 } }, admin);
-    assert.equal((await prisma.expense.findUniqueOrThrow({ where: { id: usd.expenseId } })).amount, 75);
-    console.log("Isolated QA receipt posting passed: pending, USD expense, TZS expense, TZS stock intake, stored rate, and duplicate retry.");
+    const usd = await commit({ ...direct, requisitionId: await approvedRequisition(tag + "-usd"), lines: stockLine("-usd", 75),
+      receipt: { ...receipt, receiptNumber: tag + "-usd", currency: "USD", total: 75 } }, admin);
+    const usdMovement = await prisma.inventoryMovement.findUniqueOrThrow({ where: { id: usd.createdMovements[0].id } });
+    assert.equal(usdMovement.totalCost, 75);
+    console.log("Isolated QA receipt posting passed: expense-only refused (A4), pending, USD stock, TZS stock intake, stored rate, and duplicate retry.");
   } finally {
     await prisma.$disconnect();
   }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; });

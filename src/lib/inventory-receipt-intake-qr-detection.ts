@@ -122,7 +122,18 @@ function invertRgbaImageData(data: Uint8ClampedArray) {
   return inverted;
 }
 
-export async function buildQrDetectionVariants({
+export type QrDetectionVariant = { label: string; data: Uint8ClampedArray; width: number; height: number };
+
+/** One planned variant: its label is known up front, its pixels are rendered only when asked for (and can then be dropped). */
+export type QrDetectionVariantPlan = { label: string; render: () => Promise<QrDetectionVariant | null> };
+
+/**
+ * Block 8 (Scout N1): the variants used to be rendered ALL up front as raw RGBA arrays (hundreds of MB to ~1 GB for one
+ * ordinary photo, tens of seconds before the first decode, and the second pass was rendered even when the first one found
+ * the QR). This plans them instead: same variants, same order, same labels; the caller renders one, decodes it, and lets
+ * it go, so only one variant's pixels are alive at a time and a pass that is never reached is never rendered.
+ */
+export function planQrDetectionVariants({
   image,
   width,
   height,
@@ -209,7 +220,7 @@ export async function buildQrDetectionVariants({
     selectedEnhancementLabels.includes(variant.label)
   );
 
-  const variants: Array<{ label: string; data: Uint8ClampedArray; width: number; height: number }> = [];
+  const variants: QrDetectionVariantPlan[] = [];
   for (const regionVariant of regionVariants) {
     const baseWidth = regionVariant.extractArea?.width || width;
     const baseHeight = regionVariant.extractArea?.height || height;
@@ -220,63 +231,84 @@ export async function buildQrDetectionVariants({
       regionVariant.key.includes("manual-qr-assist") ||
       regionVariant.key.includes("qr-crop");
     const paddingOptions = shouldAddPadding ? [0, 16, 32] : [0];
+    const seenTargetWidths = new Set<number>();
     for (const factor of upscaleFactors) {
+      // Block 8: widths are capped at 3000, so on a wide image the 2x and 3x renders are the same picture; render it once.
+      const plannedWidth =
+        factor === 1 ? Math.min(baseWidth, 2200) : Math.min(Math.max(Math.round(baseWidth * factor), 700), 3000);
+      if (seenTargetWidths.has(plannedWidth)) continue;
+      seenTargetWidths.add(plannedWidth);
       for (const enhancementVariant of enhancementVariants) {
         for (const padding of paddingOptions) {
-          try {
-            let pipeline = image.clone();
-            if (regionVariant.extractArea) {
-              pipeline = pipeline.extract(regionVariant.extractArea);
-            }
-
-            const targetWidth =
-              factor === 1
-                ? Math.min(baseWidth, 2200)
-                : Math.min(Math.max(Math.round(baseWidth * factor), 700), 3000);
-            if (targetWidth > 0 && targetWidth !== baseWidth) {
-              pipeline = pipeline.resize({
-                width: targetWidth,
-                withoutEnlargement: false,
-                kernel: sharp.kernel.nearest
-              });
-            }
-
-            let rendered = enhancementVariant.apply(pipeline).ensureAlpha();
-            if (padding > 0) {
-              rendered = rendered.extend({
-                top: padding,
-                bottom: padding,
-                left: padding,
-                right: padding,
-                background: {
-                  r: 255,
-                  g: 255,
-                  b: 255,
-                  alpha: 1
+          variants.push({
+            label: `${labelPrefix ? `${labelPrefix}-` : ""}${regionVariant.key}-${enhancementVariant.label}-${factor}x-pad${padding}`,
+            render: async () => {
+              try {
+                let pipeline = image.clone();
+                if (regionVariant.extractArea) {
+                  pipeline = pipeline.extract(regionVariant.extractArea);
                 }
-              });
-            }
 
-            const variantMeta = await rendered.metadata();
-            const raw = await rendered.raw().toBuffer();
-            if (!variantMeta.width || !variantMeta.height) {
-              continue;
+                const targetWidth =
+                  factor === 1
+                    ? Math.min(baseWidth, 2200)
+                    : Math.min(Math.max(Math.round(baseWidth * factor), 700), 3000);
+                if (targetWidth > 0 && targetWidth !== baseWidth) {
+                  pipeline = pipeline.resize({
+                    width: targetWidth,
+                    withoutEnlargement: false,
+                    kernel: sharp.kernel.nearest
+                  });
+                }
+
+                let rendered = enhancementVariant.apply(pipeline).ensureAlpha();
+                if (padding > 0) {
+                  rendered = rendered.extend({
+                    top: padding,
+                    bottom: padding,
+                    left: padding,
+                    right: padding,
+                    background: {
+                      r: 255,
+                      g: 255,
+                      b: 255,
+                      alpha: 1
+                    }
+                  });
+                }
+
+                const variantMeta = await rendered.metadata();
+                const raw = await rendered.raw().toBuffer();
+                if (!variantMeta.width || !variantMeta.height) {
+                  return null;
+                }
+                return {
+                  label: `${labelPrefix ? `${labelPrefix}-` : ""}${regionVariant.key}-${enhancementVariant.label}-${factor}x-pad${padding}`,
+                  data: new Uint8ClampedArray(raw.buffer, raw.byteOffset, raw.byteLength),
+                  width: variantMeta.width,
+                  height: variantMeta.height
+                };
+              } catch {
+                return null; // ignore variant failure and continue
+              }
             }
-            variants.push({
-              label: `${labelPrefix ? `${labelPrefix}-` : ""}${regionVariant.key}-${enhancementVariant.label}-${factor}x-pad${padding}`,
-              data: new Uint8ClampedArray(raw),
-              width: variantMeta.width,
-              height: variantMeta.height
-            });
-          } catch {
-            // ignore variant failure and continue
-          }
+          });
         }
       }
     }
   }
 
   return variants;
+}
+
+/** Renders every planned variant at once (tests and small callers only; the pipeline renders one at a time). */
+export async function buildQrDetectionVariants(options: Parameters<typeof planQrDetectionVariants>[0]) {
+  const rendered: QrDetectionVariant[] = [];
+  for (const plan of planQrDetectionVariants(options)) {
+    const variant = await plan.render();
+    if (variant) rendered.push(variant);
+  }
+  return rendered;
 }
 
 function buildQrRegionVariants({

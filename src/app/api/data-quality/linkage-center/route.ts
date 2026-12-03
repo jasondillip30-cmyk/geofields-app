@@ -2,12 +2,14 @@ import type { MaintenanceStatus, Prisma, UserRole } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { withPayVisibility } from "@/lib/pay-visibility-server";
 import type { AuthSession } from "@/lib/auth/session-types";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { withFinancialExpenseApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
 import { PROJECT_OPERATING_COST_SOURCE } from "@/lib/project-operating-cost-policy";
 import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 type LinkageType = "RIG" | "PROJECT" | "MAINTENANCE";
 type SourceRecordType = "EXPENSE" | "INVENTORY_MOVEMENT";
@@ -37,7 +39,7 @@ const ACTIVE_MAINTENANCE_STATUSES: MaintenanceStatus[] = [
   "COMPLETED"
 ];
 
-export async function GET(request: NextRequest) {
+async function getHandler(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:view");
   if (!auth.ok) {
     return auth.response;
@@ -285,7 +287,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function PATCH(request: NextRequest) {
+async function handlePATCH(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:edit");
   if (!auth.ok) {
     return auth.response;
@@ -630,3 +632,8 @@ function endOfUtcDay(date: Date) {
   next.setUTCHours(23, 59, 59, 999);
   return next;
 }
+
+// Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
+export const GET = withCompanyRequest(withPayVisibility(getHandler));
+
+export const PATCH = withCompanyRequest(handlePATCH);

@@ -4,13 +4,14 @@ import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { standardizeInventoryItemName } from "@/lib/inventory-intelligence";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 interface NamingFixInput {
   itemId: string;
   suggestedName?: string;
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "inventory:manage");
   if (!auth.ok) {
     return auth.response;
@@ -114,3 +115,5 @@ export async function POST(request: NextRequest) {
     }
   });
 }
+
+export const POST = withCompanyRequest(handlePOST);

@@ -20,8 +20,18 @@ import type { PurchaseRequisitionSetupPayload } from "../src/lib/requisition-mas
 import { PURCHASE_REQUISITION_SETUP_REPORT_TYPE } from "../src/lib/requisition-master-data";
 import { calculateDrillReportBillableAmount } from "../src/lib/drill-report-billable-amount";
 import { buildRecognizedSpendContext } from "../src/lib/recognized-spend-context";
+import {
+  assertNoForeignUsers,
+  assertSafePreviewSeedTarget,
+  assertSafeSeedTarget,
+  PREVIEW_SEED_OK_ENV,
+  requireSeedPassword
+} from "../scripts/lib/seed-safety";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const prisma = new PrismaClient();
+// Multi-company: the synthetic seed fills company #1; every row names it (there is no column default).
+const SEED_COMPANY_ID = SINGLE_COMPANY_ID;
 const SEED_PROFILE_ID = "project_first_operational_v3_clean";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -40,7 +50,6 @@ const USER_SEEDS = [
     id: "usr-admin-001",
     fullName: "Admin User",
     email: "admin@geofields.co.tz",
-    password: "Admin123!",
     role: UserRole.ADMIN,
     title: "Operations Admin",
     phone: "+255700100001",
@@ -50,7 +59,6 @@ const USER_SEEDS = [
     id: "usr-manager-001",
     fullName: "Manager User",
     email: "manager@geofields.co.tz",
-    password: "Manager123!",
     role: UserRole.MANAGER,
     title: "Finance Manager",
     phone: "+255700100002",
@@ -60,7 +68,6 @@ const USER_SEEDS = [
     id: "usr-office-001",
     fullName: "Office User",
     email: "office@geofields.co.tz",
-    password: "Office123!",
     role: UserRole.OFFICE,
     title: "Office Coordinator",
     phone: "+255700100003",
@@ -70,7 +77,6 @@ const USER_SEEDS = [
     id: "usr-mechanic-001",
     fullName: "Mechanic User",
     email: "mechanic@geofields.co.tz",
-    password: "Mechanic123!",
     role: UserRole.MECHANIC,
     title: "Lead Mechanic",
     phone: "+255700100004",
@@ -80,7 +86,6 @@ const USER_SEEDS = [
     id: "usr-field-001",
     fullName: "Field User",
     email: "field@geofields.co.tz",
-    password: "Field123!",
     role: UserRole.FIELD,
     title: "Field Supervisor",
     phone: "+255700100005",
@@ -1683,15 +1688,27 @@ async function resetDatabase() {
   await prisma.rig.deleteMany();
 }
 
-async function seedRolesAndUsers() {
+async function seedRolesAndUsers(seedPassword: string) {
   await prisma.role.createMany({ data: ROLE_SEEDS.map((entry) => ({ ...entry })), skipDuplicates: true });
 
   const roleByName = new Map(ROLE_SEEDS.map((entry) => [entry.name, entry.id]));
 
   for (const user of USER_SEEDS) {
-    const passwordHash = await hash(user.password, 10);
+    const passwordHash = await hash(seedPassword, 10);
+    // Spec multi-company 3.1/3.2: the login and 2FA belong to a personal Account; the User row is the membership.
+    // Local seed only (seed-safety refuses remote databases). Admins and Managers set up 2FA at first sign-in.
+    const [firstName, ...rest] = user.fullName.trim().split(/\s+/);
+    const email = user.email.trim().toLowerCase();
+    const account = await prisma.account.upsert({
+      where: { email },
+      update: { passwordHash, sessionVersion: { increment: 1 } },
+      create: { email, firstName, surname: rest.join(" ") || firstName, passwordHash, emailVerifiedAt: new Date() },
+      select: { id: true }
+    });
     await prisma.user.create({
       data: {
+        companyId: SEED_COMPANY_ID,
+        accountId: account.id,
         id: user.id,
         fullName: user.fullName,
         email: user.email,
@@ -1708,10 +1725,11 @@ async function seedRolesAndUsers() {
 }
 
 async function seedCoreReferences() {
-  await prisma.client.createMany({ data: CLIENTS.map((entry) => ({ ...entry })), skipDuplicates: true });
+  await prisma.client.createMany({ data: CLIENTS.map((entry) => ({ ...entry, companyId: SEED_COMPANY_ID })), skipDuplicates: true });
 
   await prisma.rig.createMany({
     data: RIGS.map((entry) => ({
+      companyId: SEED_COMPANY_ID,
       id: entry.id,
       rigCode: entry.rigCode,
       model: entry.model,
@@ -1730,6 +1748,7 @@ async function seedCoreReferences() {
   for (const project of PROJECTS) {
     await prisma.project.create({
       data: {
+        companyId: SEED_COMPANY_ID,
         id: project.id,
         clientId: project.clientId,
         name: project.name,
@@ -1747,6 +1766,7 @@ async function seedCoreReferences() {
 
   await prisma.projectBillingRateItem.createMany({
     data: PROJECT_BILLING_RATE_ITEMS.map((item) => ({
+      companyId: SEED_COMPANY_ID,
       projectId: item.projectId,
       itemCode: item.itemCode,
       label: item.label,
@@ -1763,6 +1783,7 @@ async function seedCoreReferences() {
 
   await prisma.rigUsage.createMany({
     data: RIG_USAGE.map((entry) => ({
+      companyId: SEED_COMPANY_ID,
       id: entry.id,
       rigId: entry.rigId,
       projectId: entry.projectId,
@@ -1776,7 +1797,7 @@ async function seedCoreReferences() {
   });
 
   await prisma.mechanic.createMany({
-    data: MECHANICS.map((entry) => ({ ...entry })),
+    data: MECHANICS.map((entry) => ({ ...entry, companyId: SEED_COMPANY_ID })),
     skipDuplicates: true
   });
 }
@@ -1784,6 +1805,7 @@ async function seedCoreReferences() {
 async function seedOperationalCases() {
   await prisma.breakdownReport.createMany({
     data: BREAKDOWNS.map((entry) => ({
+      companyId: SEED_COMPANY_ID,
       id: entry.id,
       reportDate: entry.reportDate,
       reportedById: entry.reportedById,
@@ -1801,6 +1823,7 @@ async function seedOperationalCases() {
 
   await prisma.maintenanceRequest.createMany({
     data: MAINTENANCE_REQUESTS.map((entry) => ({
+      companyId: SEED_COMPANY_ID,
       id: entry.id,
       requestCode: entry.requestCode,
       requestDate: entry.requestDate,
@@ -1822,7 +1845,7 @@ async function seedOperationalCases() {
   });
 
   await prisma.maintenanceUpdate.createMany({
-    data: MAINTENANCE_UPDATES.map((entry) => ({ ...entry })),
+    data: MAINTENANCE_UPDATES.map((entry) => ({ ...entry, companyId: SEED_COMPANY_ID })),
     skipDuplicates: true
   });
 }
@@ -1830,6 +1853,7 @@ async function seedOperationalCases() {
 async function seedFinanceAndInventory() {
   await prisma.inventorySupplier.createMany({
     data: INVENTORY_SUPPLIERS.map((entry) => ({
+      companyId: SEED_COMPANY_ID,
       id: entry.id,
       name: entry.name,
       contactPerson: entry.contactPerson,
@@ -1843,6 +1867,7 @@ async function seedFinanceAndInventory() {
 
   await prisma.inventoryLocation.createMany({
     data: INVENTORY_LOCATIONS.map((entry) => ({
+      companyId: SEED_COMPANY_ID,
       id: entry.id,
       name: entry.name,
       description: entry.description,
@@ -1853,6 +1878,7 @@ async function seedFinanceAndInventory() {
 
   await prisma.inventoryItem.createMany({
     data: INVENTORY_ITEMS.map((entry) => ({
+      companyId: SEED_COMPANY_ID,
       id: entry.id,
       name: entry.name,
       sku: entry.sku,
@@ -1901,7 +1927,7 @@ async function seedFinanceAndInventory() {
   }
 
   for (const report of DRILL_REPORTS) {
-    await prisma.drillReport.create({ data: report });
+    await prisma.drillReport.create({ data: { ...report, companyId: SEED_COMPANY_ID } });
 
     const activeRateItems = activeRateItemsByProjectId.get(report.projectId) || [];
     const shouldSeedBillableLines = report.approvalStatus === EntryApprovalStatus.APPROVED;
@@ -1912,6 +1938,7 @@ async function seedFinanceAndInventory() {
     if (billableLines.length > 0) {
       await prisma.drillReportBillableLine.createMany({
         data: billableLines.map((line) => ({
+          companyId: SEED_COMPANY_ID,
           drillReportId: report.id,
           itemCode: line.itemCode,
           unit: line.unit,
@@ -1953,21 +1980,22 @@ async function seedFinanceAndInventory() {
   }
 
   for (const expense of EXPENSES) {
-    await prisma.expense.create({ data: expense });
+    await prisma.expense.create({ data: { ...expense, companyId: SEED_COMPANY_ID } });
   }
 
   await prisma.inventoryMovement.createMany({
-    data: INVENTORY_MOVEMENTS.map((entry) => ({ ...entry })),
+    data: INVENTORY_MOVEMENTS.map((entry) => ({ ...entry, companyId: SEED_COMPANY_ID })),
     skipDuplicates: true
   });
 
   await prisma.inventoryUsageRequest.createMany({
-    data: INVENTORY_USAGE_REQUESTS.map((entry) => ({ ...entry })),
+    data: INVENTORY_USAGE_REQUESTS.map((entry) => ({ ...entry, companyId: SEED_COMPANY_ID })),
     skipDuplicates: true
   });
 
   await prisma.budgetPlan.createMany({
     data: BUDGET_PLANS.map((entry) => ({
+      companyId: SEED_COMPANY_ID,
       id: entry.id,
       scopeType: entry.scopeType,
       name: entry.name,
@@ -1990,6 +2018,7 @@ async function seedFinanceAndInventory() {
 async function seedSummaryReports() {
   await prisma.summaryReport.create({
     data: {
+      companyId: SEED_COMPANY_ID,
       id: "sum-requisition-setup-001",
       reportDate: daysAgo(90),
       reportType: PURCHASE_REQUISITION_SETUP_REPORT_TYPE,
@@ -2002,6 +2031,7 @@ async function seedSummaryReports() {
   for (const requisition of PURCHASE_REQUISITIONS) {
     await prisma.summaryReport.create({
       data: {
+        companyId: SEED_COMPANY_ID,
         id: requisition.id,
         reportDate: requisition.reportDate,
         reportType: PURCHASE_REQUISITION_REPORT_TYPE,
@@ -2014,7 +2044,7 @@ async function seedSummaryReports() {
   }
 
   await prisma.summaryReport.createMany({
-    data: SUMMARY_REPORTS.map((entry) => ({ ...entry })),
+    data: SUMMARY_REPORTS.map((entry) => ({ ...entry, companyId: SEED_COMPANY_ID })),
     skipDuplicates: true
   });
 }
@@ -2475,8 +2505,17 @@ function iso(date: Date) {
 }
 
 async function main() {
+  // The seed deletes users, projects, inventory, expenses and reports. Verify the target first.
+  // Only the Vercel Preview setup step sets the approval variable, and that path has its own stricter check.
+  const target = process.env[PREVIEW_SEED_OK_ENV] ? assertSafePreviewSeedTarget() : assertSafeSeedTarget();
+  const seedPassword = requireSeedPassword();
+  assertNoForeignUsers(
+    (await prisma.user.findMany({ select: { id: true } })).map((user) => user.id),
+    USER_SEEDS.map((user) => user.id)
+  );
+  console.info(`[seed] target ${target.host}/${target.database} (isolated/synthetic only)`);
   await resetDatabase();
-  await seedRolesAndUsers();
+  await seedRolesAndUsers(seedPassword);
   await seedCoreReferences();
   await seedOperationalCases();
   await seedFinanceAndInventory();
@@ -2485,7 +2524,7 @@ async function main() {
   await printSeedSummary();
 }
 
-main()
+runAsCompany(SINGLE_COMPANY_ID, main)
   .catch((error) => {
     console.error(error);
     process.exit(1);

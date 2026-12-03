@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { breakdownResolveFailureMessage } from "@/app/breakdowns/breakdown-resolve-ui";
 import { useRegisterCopilotContext } from "@/components/layout/ai-copilot-context";
+import { usePagedList } from "@/components/ui/use-paged-list";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
 import {
   scrollToFocusElement,
@@ -32,14 +34,22 @@ import type { CopilotPageContext } from "@/lib/ai/contextual-copilot";
 import { isBreakdownOpenStatus, normalizeBreakdownStatus } from "@/lib/breakdown-lifecycle";
 import { buildScopedHref } from "@/lib/drilldown";
 import { buildBreakdownMaintenanceHref } from "@/lib/maintenance-workflow";
+import { applyListPaging, readListCounts, readListPaging, type ListPagingOptions } from "@/lib/paged-list-client";
+
+type BreakdownListCounts = {
+  total?: number;
+  open?: number;
+  criticalOpen?: number;
+  blockedProjects?: number;
+  downtimeHours?: number;
+  byRig?: Record<string, { total: number; open: number; critical: number; downtimeHours: number }>;
+};
 
 export default function BreakdownsPage() {
   const router = useRouter();
   const { filters } = useAnalyticsFilters();
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [rigs, setRigs] = useState<RigOption[]>([]);
-  const [records, setRecords] = useState<BreakdownRecord[]>([]);
-  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -66,47 +76,52 @@ export default function BreakdownsPage() {
   const [rigDetailCases, setRigDetailCases] = useState<BreakdownRecord[]>([]);
   const scopeProjectId = filters.projectId !== "all" ? filters.projectId : "";
   const isSingleProjectScope = scopeProjectId.length > 0;
+  const hasLogDateRange = Boolean(logFilters.from || logFilters.to);
+
+  const loadReferences = useCallback(async () => {
+    const [projectsRes, rigsRes] = await Promise.all([
+      fetch("/api/projects", { cache: "no-store" }),
+      fetch("/api/rigs", { cache: "no-store" })
+    ]);
+
+    const [projectsData, rigsData] = await Promise.all([projectsRes.json(), rigsRes.json()]);
+    setProjects(projectsData.data || []);
+    setRigs(rigsData.data || []);
+  }, []);
+
+  const loadBreakdownsPage = useCallback(async (options: ListPagingOptions) => {
+    // The log filters by report date. The API's range filters by creation date.
+    const query = applyListPaging(new URLSearchParams(), { ...options, widen: options.widen || hasLogDateRange });
+    if (scopeProjectId) query.set("projectId", scopeProjectId);
+    const response = await fetch(`/api/breakdowns?${query.toString()}`, { cache: "no-store" });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload?.message || "Failed to load breakdown records.");
+    return {
+      rows: Array.isArray(payload.data)
+        ? payload.data.map((entry: BreakdownRecord) => ({
+            ...entry,
+            status: normalizeBreakdownStatus(entry.status)
+          }))
+        : [],
+      paging: readListPaging(payload),
+      counts: readListCounts(payload) as BreakdownListCounts | undefined
+    };
+  }, [hasLogDateRange, scopeProjectId]);
+
+  const { rows: records, counts: listCounts, loading, pager, error: listError, refresh: refreshBreakdowns } =
+    usePagedList<BreakdownRecord, never, BreakdownListCounts>(
+      loadBreakdownsPage,
+      "Failed to load breakdown records.",
+      JSON.stringify({ ...logFilters, projectId: scopeProjectId || logFilters.projectId })
+    );
 
   const loadAll = useCallback(async () => {
-    setLoading(true);
-    try {
-      const breakdownsQuery = new URLSearchParams();
-      if (isSingleProjectScope) {
-        breakdownsQuery.set("projectId", scopeProjectId);
-      }
-      const breakdownsUrl = breakdownsQuery.size
-        ? `/api/breakdowns?${breakdownsQuery.toString()}`
-        : "/api/breakdowns";
-      const [projectsRes, rigsRes, recordsRes] = await Promise.all([
-        fetch("/api/projects", { cache: "no-store" }),
-        fetch("/api/rigs", { cache: "no-store" }),
-        fetch(breakdownsUrl, { cache: "no-store" })
-      ]);
-
-      const [projectsData, rigsData, recordsData] = await Promise.all([
-        projectsRes.json(),
-        rigsRes.json(),
-        recordsRes.json()
-      ]);
-
-      setProjects(projectsData.data || []);
-      setRigs(rigsData.data || []);
-      setRecords(
-        Array.isArray(recordsData.data)
-          ? recordsData.data.map((entry: BreakdownRecord) => ({
-              ...entry,
-              status: normalizeBreakdownStatus(entry.status)
-            }))
-          : []
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [isSingleProjectScope, scopeProjectId]);
+    await Promise.all([loadReferences(), refreshBreakdowns()]);
+  }, [loadReferences, refreshBreakdowns]);
 
   useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+    void loadReferences().catch(() => setErrorMessage("Failed to load breakdown projects and rigs."));
+  }, [loadReferences, scopeProjectId]);
 
   useEffect(() => {
     if (!notice) {
@@ -286,7 +301,7 @@ export default function BreakdownsPage() {
         return {
           ...entry,
           cases,
-          caseCount: cases.length,
+          caseCount: (entry.resolvedRigId && listCounts?.byRig?.[entry.resolvedRigId]?.total) || cases.length,
           latestBreakdownDate: cases[0]?.reportDate || "",
           currentStatus: hasOpenCase ? "OPEN" : "RESOLVED"
         };
@@ -298,7 +313,7 @@ export default function BreakdownsPage() {
         }
         return a.rigCode.localeCompare(b.rigCode);
       });
-  }, [filteredRecords, rigs]);
+  }, [filteredRecords, listCounts, rigs]);
   const rigDetailSelectedRig = useMemo(
     () => rigHistoryRows.find((entry) => entry.rigId === selectedRigHistoryId) || null,
     [rigHistoryRows, selectedRigHistoryId]
@@ -376,11 +391,11 @@ export default function BreakdownsPage() {
         to: filters.to || null
       },
       summaryMetrics: [
-        { key: "breakdownsLogged", label: "Breakdowns Logged", value: records.length },
-        { key: "criticalBreakdowns", label: "Critical Open", value: criticalCount },
-        { key: "openBreakdowns", label: "Open Breakdowns", value: openRecords.length },
-        { key: "blockedProjects", label: "Blocked Projects", value: blockedProjectCount },
-        { key: "downtimeHours", label: "Estimated Downtime Hours", value: totalDowntime }
+        { key: "breakdownsLogged", label: "Breakdowns Logged", value: listCounts?.total ?? records.length },
+        { key: "criticalBreakdowns", label: "Critical Open", value: listCounts?.criticalOpen ?? criticalCount },
+        { key: "openBreakdowns", label: "Open Breakdowns", value: listCounts?.open ?? openRecords.length },
+        { key: "blockedProjects", label: "Blocked Projects", value: listCounts?.blockedProjects ?? blockedProjectCount },
+        { key: "downtimeHours", label: "Estimated Downtime Hours", value: listCounts?.downtimeHours ?? totalDowntime }
       ],
       tablePreviews: [
         {
@@ -442,6 +457,7 @@ export default function BreakdownsPage() {
       blockedProjectCount,
       buildHref,
       criticalCount,
+      listCounts,
       filters.clientId,
       filters.from,
       filters.rigId,
@@ -578,7 +594,8 @@ export default function BreakdownsPage() {
         | { message?: string }
         | null;
       if (!response.ok) {
-        throw new Error(payload?.message || "Failed to resolve breakdown.");
+        setErrorMessage(breakdownResolveFailureMessage(response.status, payload?.message));
+        return;
       }
       setNotice(
         "Breakdown marked as resolved. Project and rig statuses were refreshed."
@@ -736,7 +753,7 @@ export default function BreakdownsPage() {
   return (
     <BreakdownsPageView
       notice={notice}
-      errorMessage={errorMessage}
+      errorMessage={errorMessage || listError}
       isSingleProjectScope={isSingleProjectScope}
       scopeProjectId={scopeProjectId}
       scopedProject={scopedProject}
@@ -750,10 +767,10 @@ export default function BreakdownsPage() {
       submitBreakdown={submitBreakdown}
       submitting={submitting}
       focusedSectionId={focusedSectionId}
-      openRecordsCount={openRecords.length}
-      criticalCount={criticalCount}
-      blockedProjectCount={blockedProjectCount}
-      totalDowntime={totalDowntime}
+      openRecordsCount={listCounts?.open ?? openRecords.length}
+      criticalCount={listCounts?.criticalOpen ?? criticalCount}
+      blockedProjectCount={listCounts?.blockedProjects ?? blockedProjectCount}
+      totalDowntime={listCounts?.downtimeHours ?? totalDowntime}
       logOpen={logOpen}
       setLogOpen={setLogOpen}
       logFilters={logFilters}
@@ -761,6 +778,7 @@ export default function BreakdownsPage() {
       projects={projects}
       rigFilterOptions={rigFilterOptions}
       loading={loading}
+      pager={pager}
       rigHistoryRows={rigHistoryRows}
       selectedRigHistoryId={selectedRigHistoryId}
       openRigDetail={openRigDetail}

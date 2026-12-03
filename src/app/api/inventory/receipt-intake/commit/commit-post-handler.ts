@@ -36,6 +36,8 @@ import {
   resolveReceiptWorkflowType,
   sanitizeSubmissionLines
 } from "./commit-utils";
+import { createPendingRequisitionSubmission, createPendingServiceSubmission } from "./commit-service-pending";
+import { validateServiceReceiptPost, type ServiceExpenseDescriptor } from "./commit-service-guard";
 import {
   runReceiptCommitTransaction,
   type ReceiptCommitTransactionResult
@@ -50,8 +52,9 @@ import {
   parseLinkContext,
   parseReceiptSnapshot
 } from "./commit-request-parsing";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, ["inventory:view", "requisitions:view"]);
   if (!auth.ok) {
     return auth.response;
@@ -62,6 +65,14 @@ export async function POST(request: NextRequest) {
   const { requisitionId, submissionId } = parseEntityIdentifiers(body);
   const lines = Array.isArray(body?.lines) ? body.lines : [];
   const receiptType = resolveReceiptType(body?.receiptType);
+  // A4: a receipt can only be posted or queued against a purchase requisition, for every role.
+  // Internal transfers move existing stock between locations and are not purchase receipts.
+  if (!requisitionId && receiptType !== "INTERNAL_TRANSFER") {
+    return NextResponse.json(
+      { message: "Link this receipt to its approved purchase requisition before saving it." },
+      { status: 400 }
+    );
+  }
   const currency = (typeof body?.receipt?.currency === "string" ? body.receipt.currency.trim().toUpperCase() : "") ||
     (receiptType === "INTERNAL_TRANSFER" ? "USD" : "");
   if (currency !== "USD" && currency !== "TZS") {
@@ -163,9 +174,6 @@ export async function POST(request: NextRequest) {
   }));
   let allocationStatus = resolveIntakeAllocationStatus({ clientId, projectId, workflowType });
 
-  if (receiptType === "EXPENSE_ONLY" && !expenseOnlyCategory) {
-    return NextResponse.json({ message: "Expense-only receipts require an expense category (Travel, Food, Fuel, or Misc)." }, { status: 400 });
-  }
   if (receiptType === "INTERNAL_TRANSFER" && !locationToId) {
     return NextResponse.json({ message: "Internal transfer receipts require a destination stock location." }, { status: 400 });
   }
@@ -431,6 +439,12 @@ export async function POST(request: NextRequest) {
     workflowType = expectedWorkflowType;
   }
 
+  const isServiceReceipt = parsedRequisition?.payload.type === "PROJECT_SERVICE";
+  // A service request fixes its own expense category from the service type (no client-picked category).
+  if (receiptType === "EXPENSE_ONLY" && !expenseOnlyCategory && !isServiceReceipt) {
+    return NextResponse.json({ message: "Expense-only receipts require an expense category (Travel, Food, Fuel, or Misc)." }, { status: 400 });
+  }
+
   if (workflowType === "PROJECT_PURCHASE") {
     maintenanceRequestId = null;
     breakdownReportId = null;
@@ -481,6 +495,25 @@ export async function POST(request: NextRequest) {
     normalizedLines.reduce((sum, line) => sum + line.lineTotal, 0)
   );
   const originalTotal = roundCurrency(receiptTotal && receiptTotal > 0 ? receiptTotal : computedLinesTotal);
+  let serviceExpense: ServiceExpenseDescriptor | null = null;
+  if (isServiceReceipt && parsedRequisition) {
+    const serviceCheck = await validateServiceReceiptPost({
+      role: auth.session.role,
+      requisition: parsedRequisition.payload,
+      receiptPurpose,
+      rawLines: lines,
+      projectId,
+      rigId,
+      receiptUrl,
+      receiptDate: body?.receipt?.receiptDate,
+      supplierName: existingSupplier?.name || supplierNameRaw,
+      originalTotal
+    });
+    if (!serviceCheck.ok) {
+      return serviceCheck.response;
+    }
+    serviceExpense = serviceCheck.expense;
+  }
   if (fx?.source === "BOT") {
     const official = await lookupBotUsdQuote(fx.receiptDate).catch(() => null);
     if (!official) {
@@ -679,19 +712,22 @@ export async function POST(request: NextRequest) {
       draft: submissionDraft
     };
 
-    const submission = await prisma.summaryReport.create({
-      data: {
-        reportDate: submittedAt,
-        reportType: RECEIPT_SUBMISSION_REPORT_TYPE,
-        clientId,
-        projectId,
-        payloadJson: JSON.stringify(pendingPayload),
-        generatedById: auth.session.userId
-      },
-      select: {
-        id: true
-      }
-    });
+    const data = {
+      reportDate: submittedAt,
+      reportType: RECEIPT_SUBMISSION_REPORT_TYPE,
+      clientId,
+      projectId,
+      payloadJson: JSON.stringify(pendingPayload),
+      generatedById: auth.session.userId
+    };
+    const submission = isServiceReceipt && requisitionId
+      ? await createPendingServiceSubmission(requisitionId, data)
+      : requisitionId
+        ? await createPendingRequisitionSubmission(requisitionId, data)
+        : await prisma.summaryReport.create({ data, select: { id: true } });
+    if ("message" in submission) {
+      return NextResponse.json({ message: submission.message }, { status: 409 });
+    }
 
     await recordAuditLog({
       module: "inventory",
@@ -794,6 +830,7 @@ export async function POST(request: NextRequest) {
       createExpense,
       receiptPurpose,
       expenseOnlyCategory,
+      serviceExpense,
       workflowType,
       receiptTotal: fx ? postedTotal : receiptTotal ?? 0,
       computedLinesTotal: convertReceiptAmount(computedLinesTotal, fx),
@@ -824,6 +861,12 @@ export async function POST(request: NextRequest) {
           message:
             "Receipt submission is already being finalized in another session. Refresh and retry."
         },
+        { status: 409 }
+      );
+    }
+    if (error instanceof Error && error.message === "ServiceRequisitionNotApproved") {
+      return NextResponse.json(
+        { message: "This service request was already posted or is no longer approved. Refresh and check its status." },
         { status: 409 }
       );
     }
@@ -911,3 +954,5 @@ export async function POST(request: NextRequest) {
     }
   });
 }
+
+export const POST = withCompanyRequest(handlePOST);

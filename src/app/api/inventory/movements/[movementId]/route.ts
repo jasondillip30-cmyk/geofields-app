@@ -4,6 +4,7 @@ import { requireApiPermission } from "@/lib/auth/api-guard";
 import { deriveInventoryUsageReasonType } from "@/lib/inventory-usage-context";
 import { prisma } from "@/lib/prisma";
 import { postStockCorrection } from "@/lib/inventory-stock-corrections";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const movementInclude = {
   reversal: { select: { id: true } },
@@ -51,7 +52,7 @@ const movementInclude = {
   locationTo: { select: { id: true, name: true } }
 } as const;
 
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   { params }: { params: Promise<{ movementId: string }> }
 ) {
@@ -62,7 +63,7 @@ export async function POST(
   return postStockCorrection({ reversalOfId: movementId }, body?.reason, auth.session);
 }
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ movementId: string }> }
 ) {
@@ -234,3 +235,6 @@ function serializeLinkedUsageRequest(
     drillReport: requestRow.drillReport
   };
 }
+
+export const POST = withCompanyRequest(handlePOST);
+export const GET = withCompanyRequest(handleGET);

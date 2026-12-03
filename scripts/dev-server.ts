@@ -11,7 +11,9 @@ const GRACEFUL_KILL_TIMEOUT_MS = 4_000;
 const PORT_RELEASE_TIMEOUT_MS = 6_000;
 const PORT_RELEASE_POLL_INTERVAL_MS = 140;
 const HEALTH_PROBE_TIMEOUT_MS = 1_800;
-const APP_IDENTITY_MARKER = "GeoFields Sign In";
+// Must match the attribute on the /login page <main> (src/app/login/page.tsx); a mismatch makes this script kill a
+// healthy server. A markup attribute, not product text, so copy edits to the heading cannot break it.
+const APP_IDENTITY_MARKER = 'data-app="gevro"';
 const LOGIN_STYLE_MARKER = "bg-app-gradient";
 
 async function main() {
@@ -38,11 +40,11 @@ async function main() {
 
     if (healthy && matchesAppIdentity && !hasHealthyStyles) {
       console.warn(
-        `[dev] existing listener on :${port} matches GeoFields but is serving broken/missing login CSS. Cleaning up and restarting...`
+        `[dev] existing listener on :${port} matches this app but is serving broken/missing login CSS. Cleaning up and restarting...`
       );
     } else if (healthy && !matchesAppIdentity) {
       console.warn(
-        `[dev] existing listener on :${port} is healthy but does not match this GeoFields app. Cleaning up and starting the correct server...`
+        `[dev] existing listener on :${port} is healthy but does not match this app. Cleaning up and starting the correct server...`
       );
     } else {
       console.warn(`[dev] existing listener on :${port} is unresponsive. Attempting cleanup...`);

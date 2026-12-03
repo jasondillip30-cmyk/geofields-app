@@ -98,7 +98,7 @@ export function mountOfflineSafety({ owner, ready, database, linkedContext }) {
         if (!response.ok) throw new Error("A report could not be sent. It is still on this phone. Contact your safety reviewer for help.");
         await database("readwrite", (store) => store.delete(prefix(account) + report.submissionKey));
       }
-      status("Incident reports recorded in GeoFields. This did not send an emergency alert.");
+      status("Incident reports recorded in Gevro. This did not send an emergency alert.");
     } catch (error) { status(error.message || "Could not confirm sending. Retry when connected."); }
     finally {
       busy = false;

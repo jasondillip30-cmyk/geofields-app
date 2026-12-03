@@ -2,12 +2,13 @@ import { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
-import { requireApiPermission } from "@/lib/auth/api-guard";
+import { authorizeStockUsageDecision, requireStockUsageDecider } from "@/lib/app-settings/stock-usage-guard";
 import {
   deriveInventoryUsageContextType,
   deriveInventoryUsageReasonType
 } from "@/lib/inventory-usage-context";
 import { roundCurrency } from "@/lib/inventory-server";
+import { crossCompanyNotFound } from "@/lib/db/tenant-errors";
 import { prisma } from "@/lib/prisma";
 import { lockInventoryStock } from "@/lib/inventory-stock-lock";
 
@@ -15,6 +16,7 @@ import {
   serializeUsageRequestBatchForClient,
   usageRequestBatchInclude
 } from "../../shared";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 type BatchDecisionAction = "approve" | "reject";
 
@@ -24,11 +26,11 @@ type BatchLineDecision = {
   note: string;
 };
 
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   context: { params: Promise<{ batchId: string }> }
 ) {
-  const auth = await requireApiPermission(request, "inventory:approve");
+  const auth = await requireStockUsageDecider(request);
   if (!auth.ok) {
     return auth.response;
   }
@@ -104,6 +106,14 @@ export async function POST(
       { status: 409 }
     );
   }
+
+  // GF-6 S5: an own batch with any approved line is checked against the current setting.
+  const decision = await authorizeStockUsageDecision({
+    session: auth.session,
+    requestedById: existing.requestedById,
+    action: decisions.some((entry) => entry.action === "approve") ? "approve" : "reject"
+  });
+  if (!decision.ok) return decision.response;
 
   const decisionByLineId = new Map<string, BatchLineDecision>();
   for (const decision of decisions) {
@@ -374,7 +384,8 @@ export async function POST(
           status: updatedBatch.status,
           approvedLines: approvedCount,
           rejectedLines: rejectedCount,
-          decidedAt: updatedBatch.decidedAt
+          decidedAt: updatedBatch.decidedAt,
+          ...(decision.selfApprovedRule ? { selfApproved: true, rule: decision.selfApprovedRule } : {})
         },
         actor: auditActorFromSession(auth.session)
       });
@@ -443,9 +454,14 @@ export async function POST(
       );
     }
 
+    const notFound = crossCompanyNotFound(error, "Usage batch not found.");
+    if (notFound) return notFound;
+
     return NextResponse.json(
       { message: "Failed to submit usage batch decision." },
       { status: 500 }
     );
   }
 }
+
+export const POST = withCompanyRequest(handlePOST);

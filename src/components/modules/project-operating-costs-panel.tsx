@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Card } from "@/components/ui/card";
+import { localDateInputValue } from "@/lib/local-date";
 
 type Kind = "CREW_PAY" | "FOOD" | "OTHER";
 type Entry = {
@@ -25,7 +26,7 @@ const costFormatter = new Intl.NumberFormat("en-US", { style: "currency", curren
 const currency = (cents: number) => costFormatter.format(cents / 100);
 
 export function ProjectOperatingCostsPanel({ projectId, onPosted }: { projectId: string; onPosted: () => void }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDateInputValue();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [kind, setKind] = useState<Kind>("CREW_PAY");
   const [cadence, setCadence] = useState("MONTHLY");

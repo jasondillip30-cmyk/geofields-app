@@ -11,6 +11,8 @@ import { AnalyticsEmptyState } from "@/components/layout/analytics-empty-state";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
 import { Card, MetricCard } from "@/components/ui/card";
 import { formatCurrency, formatPercent } from "@/lib/utils";
+import { useRole } from "@/components/layout/role-provider";
+import { projectOperationsLabel } from "@/lib/project-operations-label";
 
 const LineTrendChart = dynamic(
   () => import("@/components/charts/line-trend-chart").then((module) => module.LineTrendChart),
@@ -69,6 +71,7 @@ const emptySummary: SpendingProfitSummaryPayload = {
 };
 
 export default function SpendingProfitPage() {
+  const areaLabel = projectOperationsLabel(useRole().role);
   const { filters, resetFilters, setFilters } = useAnalyticsFilters();
   const scopeProjectId = filters.projectId !== "all" ? filters.projectId : "";
   const isSingleProjectScope = scopeProjectId.length > 0;
@@ -208,7 +211,7 @@ export default function SpendingProfitPage() {
             Profit view is available to finance roles only.
           </p>
           <Link href={drillingWorkspaceHref} className="gf-btn-subtle mt-3 inline-flex">
-            Open drilling reports in Project Operations
+            Open drilling reports in {areaLabel}
           </Link>
         </Card>
       }
@@ -217,7 +220,7 @@ export default function SpendingProfitPage() {
         {!isSingleProjectScope ? (
           <Card title="Select one project to continue">
             <p className="text-sm text-ink-700">
-              Project Operations profit is project-first. Choose one project in the top bar to view project profit and margin.
+              {areaLabel} profit is project-first. Choose one project in the top bar to view project profit and margin.
             </p>
           </Card>
         ) : (
@@ -227,11 +230,13 @@ export default function SpendingProfitPage() {
               subtitle="Operational finance view for the locked project."
               action={
                 <Link href={spendingHref} className="gf-btn-subtle">
-                  Back to Project Operations
+                  Back to {areaLabel}
                 </Link>
               }
             >
               <div className="gf-kpi-grid-primary">
+                <MetricCard label="Revenue" value={formatCurrency(summary.totals.totalRevenue)} />
+                <MetricCard label="Expenses" value={formatCurrency(summary.totals.totalExpenses)} />
                 <MetricCard label="Profit" value={formatCurrency(summary.totals.totalProfit)} tone={profitTone} />
                 <MetricCard label="Margin" value={formatPercent(margin)} tone={marginTone} />
               </div>

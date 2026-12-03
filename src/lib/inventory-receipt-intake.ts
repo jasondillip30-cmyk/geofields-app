@@ -1,3 +1,4 @@
+import { runReceiptExtractionExclusively } from "@/lib/receipt-extraction-queue";
 import { inferCategorySuggestion } from "@/lib/inventory-intelligence";
 import { suggestInventoryMatch } from "@/lib/inventory-receipt-intake-match";
 import { extractHeaderFields, extractLineCandidates } from "@/lib/inventory-receipt-intake-ocr";
@@ -146,7 +147,12 @@ function mapLineCandidatesToExtractionLines({
   });
 }
 
-export async function extractReceiptData({
+/** Block 8 (Scout N1): one receipt scan at a time per instance (src/lib/receipt-extraction-queue.ts). */
+export function extractReceiptData(input: Parameters<typeof extractReceiptDataNow>[0]): ReturnType<typeof extractReceiptDataNow> {
+  return runReceiptExtractionExclusively(() => extractReceiptDataNow(input));
+}
+
+async function extractReceiptDataNow({
   fileBuffer,
   mimeType,
   fileName,
@@ -463,7 +469,12 @@ export async function extractReceiptDataFromRawPayload({
   };
 }
 
-export async function extractQrDataOnly({
+/** Block 8 (Scout N1): queued like extractReceiptData. */
+export function extractQrDataOnly(input: Parameters<typeof extractQrDataNow>[0]): ReturnType<typeof extractQrDataNow> {
+  return runReceiptExtractionExclusively(() => extractQrDataNow(input));
+}
+
+async function extractQrDataNow({
   fileBuffer,
   mimeType,
   qrAssistCrop = null,

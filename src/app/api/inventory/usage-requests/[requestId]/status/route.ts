@@ -2,14 +2,16 @@ import { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
-import { requireApiPermission } from "@/lib/auth/api-guard";
+import { authorizeStockUsageDecision, requireStockUsageDecider } from "@/lib/app-settings/stock-usage-guard";
 import {
   deriveInventoryUsageContextType,
   deriveInventoryUsageReasonType
 } from "@/lib/inventory-usage-context";
 import { roundCurrency } from "@/lib/inventory-server";
 import { lockInventoryStock } from "@/lib/inventory-stock-lock";
+import { crossCompanyNotFound, isCrossCompanyReferenceError } from "@/lib/db/tenant-errors";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const includeRequest = {
   item: {
@@ -51,11 +53,11 @@ const includeRequest = {
   }
 } as const;
 
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   context: { params: Promise<{ requestId: string }> }
 ) {
-  const auth = await requireApiPermission(request, "inventory:approve");
+  const auth = await requireStockUsageDecider(request);
   if (!auth.ok) {
     return auth.response;
   }
@@ -72,10 +74,20 @@ export async function POST(
     return NextResponse.json({ message: "Action must be approve, issue, or reject." }, { status: 400 });
   }
 
-  const existing = await prisma.inventoryUsageRequest.findUnique({
+  let existing = await prisma.inventoryUsageRequest.findUnique({
     where: { id: requestId },
     include: includeRequest
   });
+  // Q11 F-7: stock that arrived later (even from an unlinked delivery) makes a waiting request issuable.
+  if (existing?.status === "WAITING_FOR_STOCK" && existing.item.quantityInStock >= existing.quantity) {
+    const promoted = await prisma.inventoryUsageRequest.updateMany({
+      where: { id: existing.id, status: "WAITING_FOR_STOCK" },
+      data: { status: "READY_TO_ISSUE" }
+    });
+    if (promoted.count > 0) {
+      existing = await prisma.inventoryUsageRequest.findUnique({ where: { id: requestId }, include: includeRequest });
+    }
+  }
 
   if (!existing) {
     return NextResponse.json({ message: "Usage request not found." }, { status: 404 });
@@ -94,6 +106,17 @@ export async function POST(
   if (action === "reject" && note.length < 3) {
     return NextResponse.json({ message: "Rejection reason must be at least 3 characters." }, { status: 400 });
   }
+
+  // GF-6 S5: decided at action time against the current setting.
+  const decision = await authorizeStockUsageDecision({
+    session: auth.session,
+    requestedById: existing.requestedById,
+    action
+  });
+  if (!decision.ok) return decision.response;
+  const selfApprovedExtra = decision.selfApprovedRule
+    ? { selfApproved: true, rule: decision.selfApprovedRule }
+    : {};
 
   if (action === "reject") {
     const rejected = await prisma.$transaction(async (tx) => {
@@ -120,7 +143,13 @@ export async function POST(
         actor: auditActorFromSession(auth.session)
       });
       return next;
+    }).catch((error: unknown) => {
+      if (isCrossCompanyReferenceError(error)) return "not_found" as const;
+      throw error;
     });
+    if (rejected === "not_found") {
+      return NextResponse.json({ message: "Usage request not found." }, { status: 404 });
+    }
     if (!rejected) {
       return NextResponse.json({ message: "Usage request has already changed. Refresh and try again." }, { status: 409 });
     }
@@ -181,7 +210,8 @@ export async function POST(
             status: next.status,
             contextType,
             approvedMovementId: next.approvedMovementId,
-            effect: "authorization_only"
+            effect: "authorization_only",
+            ...selfApprovedExtra
           },
           actor: auditActorFromSession(auth.session)
         });
@@ -201,6 +231,8 @@ export async function POST(
           { status: 409 }
         );
       }
+      const notFound = crossCompanyNotFound(error, "Usage request not found.");
+      if (notFound) return notFound;
       console.error("[inventory/usage-requests:status]", {
         errorName: error instanceof Error ? error.name : "UnknownError",
         message: error instanceof Error ? error.message : String(error),
@@ -342,7 +374,8 @@ export async function POST(
           approvedMovementId: approved.approvedMovementId,
           movementBreakdownReportId,
           recognizedExpenseId: expense.id,
-          stock: nextStock
+          stock: nextStock,
+          ...selfApprovedExtra
         },
         actor: auditActorFromSession(auth.session)
       });
@@ -382,6 +415,8 @@ export async function POST(
         { status: 500 }
       );
     }
+    const notFound = crossCompanyNotFound(error, "Usage request not found.");
+    if (notFound) return notFound;
     console.error("[inventory/usage-requests:status]", {
       errorName: error instanceof Error ? error.name : "UnknownError",
       message: error instanceof Error ? error.message : String(error),
@@ -413,3 +448,5 @@ function isBreakdownLinkageSchemaMismatch(error: unknown) {
     (message.includes("does not exist") || message.includes("unknown"))
   );
 }
+
+export const POST = withCompanyRequest(handlePOST);

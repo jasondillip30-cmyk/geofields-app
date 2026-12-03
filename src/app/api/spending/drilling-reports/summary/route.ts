@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireAnyApiPermission } from "@/lib/auth/api-guard";
+import { withPayVisibility } from "@/lib/pay-visibility-server";
 import { canAccess } from "@/lib/auth/permissions";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
@@ -11,6 +12,7 @@ import {
   normalizeSpendingStageBands,
   type SpendingStageBandInput
 } from "@/lib/spending-stage-progress";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 interface DrillingTimePeriodBucket {
   bucketKey: string;
@@ -20,7 +22,7 @@ interface DrillingTimePeriodBucket {
   totalWorkHours: number;
 }
 
-export async function GET(request: NextRequest) {
+async function getHandler(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, ["finance:view", "drilling:view"]);
   if (!auth.ok) {
     return auth.response;
@@ -292,3 +294,6 @@ function formatMonthlyLabel(bucketKey: string) {
   const year = date.toISOString().slice(2, 4);
   return `${month}'${year}`;
 }
+
+// Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
+export const GET = withCompanyRequest(withPayVisibility(getHandler));

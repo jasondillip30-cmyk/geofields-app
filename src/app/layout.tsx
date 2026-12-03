@@ -1,14 +1,17 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Manrope, Space_Grotesk } from "next/font/google";
 import type { ReactNode } from "react";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
 
 import "@/app/globals.css";
 import { RootFrame } from "@/components/layout/root-frame";
 import { RoleProvider } from "@/components/layout/role-provider";
 import { AuthConfigurationError } from "@/lib/auth/secret";
-import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
-import { verifySessionToken } from "@/lib/auth/session";
+import { layoutSessionRedirect } from "@/lib/auth/page-gate";
+import { PROTECTED_PAGE_HEADER, SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
+import { resolveActiveSessionToken } from "@/lib/auth/active-session";
+import { BRAND } from "@/lib/brand";
 import type { UserRole } from "@/lib/types";
 
 const manrope = Manrope({
@@ -23,10 +26,16 @@ const spaceGrotesk = Space_Grotesk({
   display: "swap"
 });
 
+// Brand guidelines section 11: default title "Gevro", pages "Page | Gevro"; icons come from src/app/icon.svg,
+// favicon.ico and apple-icon.png (Next file conventions); the manifest from src/app/manifest.ts.
 export const metadata: Metadata = {
-  title: "GeoFields Operations Dashboard",
-  description:
-    "Internal operations intelligence platform for drilling activities, finance tracking, rig performance, and maintenance workflows."
+  title: { default: BRAND.name, template: `%s | ${BRAND.name}` },
+  description: BRAND.description,
+  applicationName: BRAND.name
+};
+
+export const viewport: Viewport = {
+  themeColor: BRAND.themeColor
 };
 
 export default async function RootLayout({
@@ -37,8 +46,14 @@ export default async function RootLayout({
   const initialUser = await resolveInitialRoleUser();
 
   return (
-    <html lang="en">
-      <body suppressHydrationWarning className={`${manrope.variable} ${spaceGrotesk.variable} antialiased`}>
+    <html lang="en" className={`${manrope.variable} ${spaceGrotesk.variable}`}>
+      {/* Scout F1: Next 15.5 streams metadata tags into <body> on these dynamic pages, where Chrome ignores a
+          manifest link, so the main app was not installable. The manifest link is placed in <head> here (same
+          /manifest.webmanifest from src/app/manifest.ts; its id and start_url are unchanged). */}
+      <head>
+        <link rel="manifest" href="/manifest.webmanifest" />
+      </head>
+      <body suppressHydrationWarning className="antialiased">
         <RoleProvider initialUser={initialUser}>
           <RootFrame>{children}</RootFrame>
         </RoleProvider>
@@ -60,10 +75,16 @@ async function resolveInitialRoleUser(): Promise<{
   }
 
   try {
-    const session = await verifySessionToken(token);
-    if (!session) {
+    const active = await resolveActiveSessionToken(token);
+    if (active.status !== "active") {
+      // A cookie the database no longer accepts: send protected pages to /login (Scout P2 F5); an enrollment-only
+      // session (spec 3.1) goes to the authenticator setup page.
+      const enrollmentOnly = active.status === "needs_2fa_enrollment";
+      const target = layoutSessionRedirect({ hasToken: true, active: false, enrollmentOnly, protectedPath: (await headers()).get(PROTECTED_PAGE_HEADER) });
+      if (target) redirect(target);
       return null;
     }
+    const session = active.session;
 
     return {
       id: session.userId,

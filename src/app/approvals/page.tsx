@@ -13,16 +13,14 @@ import {
   type CopilotFocusTarget
 } from "@/components/layout/copilot-focus-target";
 import { useRole } from "@/components/layout/role-provider";
+import { useWorkflowCapabilities } from "@/components/settings/use-workflow-capabilities";
 import type { WorkflowAssistModel } from "@/components/layout/workflow-assist-panel";
-import {
-  canManageDrillingApprovalActions,
-  canManageRequisitionApprovalActions,
-  canReviewRequisition,
-  canManageInventoryApprovalActions
-} from "@/lib/auth/approval-policy";
-import { REQUISITION_APPROVAL_QUEUE_STATUS } from "@/lib/requisition-lifecycle";
+import { canManageRequisitionApprovalActions } from "@/lib/auth/approval-policy";
+import { canActOnDrillingReport, canActOnRequisition, canActOnStockUsage } from "@/lib/auth/approval-ui";
+import { addPendingAgeCounts, pendingAgeCounts, readPendingAgeCounts } from "@/lib/pending-age";
 import { formatCurrency } from "@/lib/utils";
 import { ApprovalsWorkspaceCard } from "./approvals-workspace-card";
+import { useApprovalsQueuePaging } from "./use-approvals-queue-paging";
 import { InventoryUsageBatchReviewModal } from "./inventory-usage-batch-review-modal";
 import { buildApprovalWorkflowAssist } from "./approvals-page-assist";
 import {
@@ -66,6 +64,13 @@ export default function ApprovalsPage() {
   );
 }
 
+function scrollActionErrorIntoView() {
+  if (typeof window === "undefined") return;
+  window.requestAnimationFrame(() => {
+    document.querySelector("[data-action-error]")?.scrollIntoView({ block: "center" });
+  });
+}
+
 function ApprovalsPageContent() {
   const { user } = useRole();
   const { filters } = useAnalyticsFilters();
@@ -80,16 +85,30 @@ function ApprovalsPageContent() {
   };
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [drillingRows, setDrillingRows] = useState<DrillingApprovalRow[]>([]);
-  const [requisitionRows, setRequisitionRows] = useState<RequisitionApprovalRow[]>([]);
+  const [actionError, setActionErrorState] = useState<string | null>(null);
+  // F-C: a blocked action (for example Reject without a reason) must be seen even when the row is
+  // far below the banner on a long list, at 390px included. Every non-null error scrolls the banner
+  // into view, and repeating the same message scrolls again.
+  const setActionError = useCallback((message: string | null) => {
+    setActionErrorState(message);
+    if (message) scrollActionErrorIntoView();
+  }, []);
+  const { drilling: drillingQueue, requisitions: requisitionQueue } = useApprovalsQueuePaging(filters);
+  const drillingRows = drillingQueue.rows;
+  const requisitionRows = requisitionQueue.rows;
+  const drillingRefresh = drillingQueue.refresh;
+  const requisitionRefresh = requisitionQueue.refresh;
   const [inventoryRows, setInventoryRows] = useState<InventoryUsageApprovalRow[]>([]);
   const [inventoryBatchRows, setInventoryBatchRows] = useState<InventoryUsageBatchApprovalRow[]>([]);
   const [receiptSubmissionRows, setReceiptSubmissionRows] = useState<ReceiptSubmissionApprovalRow[]>([]);
   const [drillingNotes, setDrillingNotes] = useState<Record<string, string>>({});
   const [requisitionNotes, setRequisitionNotes] = useState<Record<string, string>>({});
   const [inventoryNotes, setInventoryNotes] = useState<Record<string, string>>({});
-  const [inventoryActionError, setInventoryActionError] = useState<string | null>(null);
+  const [inventoryActionError, setInventoryActionErrorState] = useState<string | null>(null);
+  const setInventoryActionError = useCallback((message: string | null) => {
+    setInventoryActionErrorState(message);
+    if (message) scrollActionErrorIntoView();
+  }, []);
   const [inventoryRowWarnings, setInventoryRowWarnings] = useState<Record<string, string>>({});
   const [inventoryActionToast, setInventoryActionToast] = useState<{
     tone: "success" | "error";
@@ -103,44 +122,40 @@ function ApprovalsPageContent() {
   const [focusedRowId, setFocusedRowId] = useState<string | null>(null);
   const [focusedSectionId, setFocusedSectionId] = useState<string | null>(null);
   const [assistTarget, setAssistTarget] = useState<CopilotFocusTarget | null>(null);
-  const canManageDrillingApprovals = canManageDrillingApprovalActions(user?.role);
+  const capabilities = useWorkflowCapabilities(user?.id); // GF-6 Settings; same rules as the API.
+  const canDecideDrillingRow = useCallback(
+    (row: DrillingApprovalRow, action: "approve" | "reject") =>
+      canActOnDrillingReport({ role: user?.role, actorId: user?.id, submittedById: row.submittedBy?.id, action, capabilities }),
+    [user?.role, user?.id, capabilities]
+  );
+  const canManageDrillingApprovals =
+    user?.role === "ADMIN" ||
+    user?.role === "MANAGER" ||
+    (user?.role === "OFFICE" && capabilities?.canDecideDrillingReports !== false);
   const canManageRequisitionApprovals = canManageRequisitionApprovalActions(user?.role);
   const canReviewRequisitionRow = useCallback(
-    (row: RequisitionApprovalRow) => canReviewRequisition(user?.role, user?.id, row),
-    [user?.role, user?.id]
+    (row: RequisitionApprovalRow) =>
+      canActOnRequisition({ role: user?.role, actorId: user?.id, requisition: row, capabilities }),
+    [user?.role, user?.id, capabilities]
   );
-  const canManageInventoryApprovals = canManageInventoryApprovalActions(user?.role);
+  const canDecideInventoryRow = useCallback(
+    (row: { requestedBy: { id: string; role: string } | null }, action: "approve" | "issue" | "reject") =>
+      canActOnStockUsage({
+        role: user?.role,
+        actorId: user?.id,
+        requestedById: row.requestedBy?.id,
+        requesterRole: row.requestedBy?.role,
+        action,
+        capabilities
+      }),
+    [user?.role, user?.id, capabilities]
+  );
+  const canManageInventoryApprovals =
+    user?.role === "OFFICE" || (user?.role === "MANAGER" && capabilities?.canDecideOfficeStockUse === true);
   const isApprovalWorkspaceViewOnly =
     !canManageDrillingApprovals &&
     !canManageRequisitionApprovals &&
     !canManageInventoryApprovals;
-
-  const loadDrillingApprovals = useCallback(async () => {
-    const search = new URLSearchParams();
-    if (filters.from) search.set("from", filters.from);
-    if (filters.to) search.set("to", filters.to);
-    if (filters.clientId !== "all") search.set("clientId", filters.clientId);
-    if (filters.rigId !== "all") search.set("rigId", filters.rigId);
-    search.set("approvalStatus", "SUBMITTED");
-
-    const response = await fetch(`/api/drilling-reports?${search.toString()}`, { cache: "no-store" });
-    const payload = response.ok ? await response.json() : { data: [] };
-    setDrillingRows(payload.data || []);
-  }, [filters.clientId, filters.from, filters.rigId, filters.to]);
-
-  const loadRequisitionApprovals = useCallback(async () => {
-    const search = new URLSearchParams();
-    search.set("status", REQUISITION_APPROVAL_QUEUE_STATUS);
-
-    const response = await fetch(`/api/requisitions?${search.toString()}`, { cache: "no-store" });
-    if (!response.ok) {
-      throw new Error(
-        await readApiError(response, "Failed to load submitted purchase requisitions.")
-      );
-    }
-    const payload = await response.json();
-    setRequisitionRows(payload.data || []);
-  }, []);
 
   const loadInventoryApprovals = useCallback(async () => {
     const search = new URLSearchParams();
@@ -188,13 +203,12 @@ function ApprovalsPageContent() {
     );
   }, [filters.clientId, filters.from, filters.rigId, filters.to]);
 
-  const refreshApprovalsWorkspace = useCallback(async () => {
+  const refreshApprovalsWorkspace = useCallback(async (queues = true) => {
     setLoading(true);
     setActionError(null);
     try {
       const results = await Promise.allSettled([
-        loadRequisitionApprovals(),
-        loadDrillingApprovals(),
+        ...(queues ? [requisitionRefresh(), drillingRefresh()] : []),
         loadInventoryApprovals(),
         loadInventoryBatchApprovals(),
         loadReceiptSubmissionApprovals()
@@ -213,15 +227,15 @@ function ApprovalsPageContent() {
       setLoading(false);
     }
   }, [
-    loadDrillingApprovals,
+    drillingRefresh,
     loadInventoryApprovals,
     loadInventoryBatchApprovals,
     loadReceiptSubmissionApprovals,
-    loadRequisitionApprovals
+    requisitionRefresh
   ]);
 
   useEffect(() => {
-    void refreshApprovalsWorkspace();
+    void refreshApprovalsWorkspace(false);
   }, [refreshApprovalsWorkspace]);
 
   useEffect(() => {
@@ -231,7 +245,7 @@ function ApprovalsPageContent() {
   }, [activeTab, inventoryActionError]);
 
   useEffect(() => {
-    setActionError((current) => (current ? null : current));
+    setActionErrorState((current) => (current ? null : current));
   }, [activeTab]);
 
   const selectedClientName = useMemo(() => {
@@ -312,8 +326,9 @@ function ApprovalsPageContent() {
 
   const updateDrillingStatus = useCallback(
     async (reportId: string, action: "approve" | "reject") => {
-      if (!canManageDrillingApprovals) {
-        setActionError("You do not have permission to approve or reject drilling reports.");
+      const report = drillingRows.find((entry) => entry.id === reportId);
+      if (!report || !canDecideDrillingRow(report, action)) {
+        setActionError("You do not have permission to approve or reject this drilling report.");
         return;
       }
       const reason = drillingNotes[reportId]?.trim() || "";
@@ -349,13 +364,14 @@ function ApprovalsPageContent() {
         setActingRowId(null);
       }
     },
-    [canManageDrillingApprovals, drillingNotes, refreshApprovalsWorkspace]
+    [canDecideDrillingRow, drillingNotes, drillingRows, refreshApprovalsWorkspace]
   );
 
   const updateInventoryStatus = useCallback(
     async (requestId: string, action: "approve" | "issue" | "reject") => {
-      if (!canManageInventoryApprovals) {
-        const message = "You do not have permission to approve or reject inventory usage requests.";
+      const usageRow = inventoryRows.find((entry) => entry.id === requestId);
+      if (!usageRow || !canDecideInventoryRow(usageRow, action)) {
+        const message = "You do not have permission to approve or reject this inventory usage request.";
         setInventoryActionError(message);
         setInventoryActionToast({ tone: "error", message });
         return;
@@ -438,7 +454,7 @@ function ApprovalsPageContent() {
         setActingRowId(null);
       }
     },
-    [canManageInventoryApprovals, inventoryNotes, refreshApprovalsWorkspace]
+    [canDecideInventoryRow, inventoryNotes, inventoryRows, refreshApprovalsWorkspace]
   );
 
   const openInventoryBatchReview = useCallback((batchId: string) => {
@@ -512,9 +528,11 @@ function ApprovalsPageContent() {
         note?: string;
       }>
     ) => {
-      if (!canManageInventoryApprovals) {
+      const batchRow = selectedInventoryBatch;
+      const batchAction = decisions.some((entry) => entry.action === "approve") ? "approve" : "reject";
+      if (!batchRow || !canDecideInventoryRow(batchRow, batchAction)) {
         const message =
-          "You do not have permission to approve or reject inventory usage batches.";
+          "You do not have permission to approve or reject this inventory usage batch.";
         setInventoryActionError(message);
         setInventoryActionToast({ tone: "error", message });
         return;
@@ -566,7 +584,7 @@ function ApprovalsPageContent() {
         setActingRowId(null);
       }
     },
-    [canManageInventoryApprovals, refreshApprovalsWorkspace, selectedInventoryBatchId]
+    [canDecideInventoryRow, refreshApprovalsWorkspace, selectedInventoryBatch, selectedInventoryBatchId]
   );
 
   const sortedDrillingRows = useMemo(
@@ -604,38 +622,28 @@ function ApprovalsPageContent() {
   const pendingSummary = useMemo(() => {
     const counts = {
       receiptSubmissions: receiptSubmissionRows.length,
-      requisitions: requisitionRows.length,
+      requisitions: Number(requisitionQueue.counts?.total ?? requisitionRows.length),
       inventoryUsage: inventoryRows.length + inventoryBatchRows.length,
-      drilling: drillingRows.length
+      drilling: Number(drillingQueue.counts?.total ?? drillingRows.length)
     };
     const total =
       counts.receiptSubmissions +
       counts.requisitions +
       counts.inventoryUsage +
       counts.drilling;
-    const buckets = {
-      under24: 0,
-      over24: 0,
-      over3d: 0
-    };
-    const pendingDates = [
-      ...drillingRows.map(getDrillingPendingDate),
-      ...requisitionRows.map((row) => row.submittedAt),
+    const buckets = pendingAgeCounts([
       ...inventoryRows.map(getInventoryPendingDate),
       ...inventoryBatchRows.map(getInventoryBatchPendingDate),
       ...receiptSubmissionRows.map(getReceiptSubmissionPendingDate)
-    ];
-    for (const pendingAt of pendingDates) {
-      const meta = getPendingAgeMeta(pendingAt);
-      if (!meta) continue;
-      if (meta.bucket === "OVER_3_DAYS") {
-        buckets.over3d += 1;
-      } else if (meta.bucket === "OVER_24_HOURS") {
-        buckets.over24 += 1;
-      } else {
-        buckets.under24 += 1;
-      }
-    }
+    ]);
+    addPendingAgeCounts(
+      buckets,
+      readPendingAgeCounts(drillingQueue.counts) ?? pendingAgeCounts(drillingRows.map(getDrillingPendingDate))
+    );
+    addPendingAgeCounts(
+      buckets,
+      readPendingAgeCounts(requisitionQueue.counts) ?? pendingAgeCounts(requisitionRows.map((row) => row.submittedAt))
+    );
 
     return {
       counts,
@@ -643,10 +651,12 @@ function ApprovalsPageContent() {
       buckets
     };
   }, [
+    drillingQueue.counts,
     drillingRows,
     inventoryBatchRows,
     inventoryRows,
     receiptSubmissionRows,
+    requisitionQueue.counts,
     requisitionRows
   ]);
 
@@ -1053,12 +1063,12 @@ function ApprovalsPageContent() {
           </div>
         )}
         {actionError && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          <div role="alert" data-action-error className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
             {actionError}
           </div>
         )}
         {inventoryActionError && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          <div role="alert" data-action-error className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
             {inventoryActionError}
           </div>
         )}
@@ -1109,7 +1119,9 @@ function ApprovalsPageContent() {
           approvalWorkflowAssist={approvalWorkflowAssist}
           actingRowId={actingRowId}
           canManageDrillingApprovals={canManageDrillingApprovals}
+          canDecideDrillingRow={canDecideDrillingRow}
           canManageInventoryApprovals={canManageInventoryApprovals}
+          canDecideInventoryRow={canDecideInventoryRow}
           canReviewRequisitionRow={canReviewRequisitionRow}
           focusedRowId={focusedRowId}
           focusedSectionId={focusedSectionId}
@@ -1125,6 +1137,8 @@ function ApprovalsPageContent() {
           sortedInventoryRows={sortedInventoryRows}
           sortedReceiptSubmissionRows={sortedReceiptSubmissionRows}
           sortedRequisitionRows={sortedRequisitionRows}
+          drillingPager={drillingQueue.pager}
+          requisitionPager={requisitionQueue.pager}
           onDrillingNoteChange={(rowId, value) =>
             setDrillingNotes((current) => ({
               ...current,
@@ -1156,6 +1170,8 @@ function ApprovalsPageContent() {
           onClose={closeInventoryBatchReview}
           batch={selectedInventoryBatch}
           canManageInventoryApprovals={canManageInventoryApprovals}
+          canApproveBatch={Boolean(selectedInventoryBatch && canDecideInventoryRow(selectedInventoryBatch, "approve"))}
+          canRejectBatch={Boolean(selectedInventoryBatch && canDecideInventoryRow(selectedInventoryBatch, "reject"))}
           submitting={Boolean(
             actingRowId && selectedInventoryBatchId && actingRowId === selectedInventoryBatchId
           )}

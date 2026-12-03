@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { getSessionFromRequest } from "@/lib/auth/session";
+import { getActiveSessionFromRequest } from "@/lib/auth/active-session";
 import {
   normalizeScopeMode,
   toMessageDto,
@@ -8,12 +8,13 @@ import {
   mapScopeToDb
 } from "@/lib/ai/copilot-chat";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ threadId: string }> }
 ) {
-  const session = await getSessionFromRequest(request);
+  const session = await getActiveSessionFromRequest(request);
   if (!session) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
@@ -54,11 +55,11 @@ export async function GET(
   });
 }
 
-export async function PATCH(
+async function handlePATCH(
   request: NextRequest,
   { params }: { params: Promise<{ threadId: string }> }
 ) {
-  const session = await getSessionFromRequest(request);
+  const session = await getActiveSessionFromRequest(request);
   if (!session) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
@@ -131,11 +132,11 @@ export async function PATCH(
   });
 }
 
-export async function DELETE(
+async function handleDELETE(
   request: NextRequest,
   { params }: { params: Promise<{ threadId: string }> }
 ) {
-  const session = await getSessionFromRequest(request);
+  const session = await getActiveSessionFromRequest(request);
   if (!session) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
@@ -160,3 +161,7 @@ export async function DELETE(
   await prisma.copilotChatThread.delete({ where: { id: threadId } });
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const PATCH = withCompanyRequest(handlePATCH);
+export const DELETE = withCompanyRequest(handleDELETE);

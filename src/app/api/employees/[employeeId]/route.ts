@@ -1,23 +1,27 @@
-import { hash } from "bcryptjs";
-import { UserRole } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
-import { auditSafetyReviewerChange, EmployeeAccessError, employeeAccessFailure, lockEmployeeAccess, resolveSafetyReviewerFlag } from "@/lib/employee-reviewer-access";
+import { sessionVersionBump } from "@/lib/auth/session-version";
+import { parseMemberRole, roleOfferedInCompany } from "@/lib/auth/member-rules";
+import { assertEmployeeChangeAllowed, assertLastAdminKept, auditMembershipChange, auditSafetyReviewerChange, EmployeeAccessError, employeeAccessFailure, lockEmployeeAccess, resolveSafetyReviewerFlag } from "@/lib/employee-reviewer-access";
+import { denyMembership, removeMembership } from "@/lib/members";
 import { prisma } from "@/lib/prisma";
+import { requireCompanyId, withCompanyRequest } from "@/lib/db/company-context";
 
-function parseRole(value: unknown): UserRole {
-  if (typeof value !== "string") {
-    return UserRole.FIELD;
-  }
-  const upper = value.toUpperCase();
-  if (upper in UserRole) {
-    return UserRole[upper as keyof typeof UserRole];
-  }
-  return UserRole.FIELD;
+// Spec 3.3 rules 2-5 and section 10 item 6: no password or email edits here (sign-in uses the person's own
+// account); role and active changes follow rule 2, nobody changes their own (rule 3), the last ACTIVE Admin stays
+// (rule 4, rows locked in lockEmployeeAccess), and changes bump the membership sessionVersion and are audited (rule 5).
+
+type ProfileKey = "phone" | "title" | "profileImageUrl" | "currentAssignment";
+
+/** Left out: unchanged. A string: trimmed. Anything else (null): cleared. */
+function profileField(body: Record<string, unknown> | null, key: ProfileKey): Partial<Record<ProfileKey, string | null>> {
+  if (!body || body[key] === undefined) return {};
+  const value = body[key];
+  return { [key]: typeof value === "string" ? value.trim() : null };
 }
 
-export async function PUT(
+async function handlePUT(
   request: NextRequest,
   { params }: { params: Promise<{ employeeId: string }> }
 ) {
@@ -29,37 +33,49 @@ export async function PUT(
   const { employeeId } = await params;
   const body = await request.json().catch(() => null);
   const fullName = typeof body?.fullName === "string" ? body.fullName.trim() : "";
-  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
 
-  if (!fullName || !email) {
-    return NextResponse.json({ message: "fullName and email are required." }, { status: 400 });
+  if (!fullName) {
+    return NextResponse.json({ message: "fullName is required." }, { status: 400 });
   }
 
-  const role = parseRole(body?.role);
+  // Sentinel should-fix 1 (finding 4): sign-in checks the person's Account password, so writing User.passwordHash
+  // here would look like a reset while the old password still worked. Refused until account password reset exists.
+  if (body?.password !== undefined && body?.password !== null && body?.password !== "") {
+    return NextResponse.json({ message: "Passwords cannot be changed here. The person resets their own password from the sign-in page." }, { status: 400 });
+  }
+
+  const role = body?.role === undefined ? null : parseMemberRole(body.role);
+  if (body?.role !== undefined && (!role || !roleOfferedInCompany(role, requireCompanyId("employee edit")))) {
+    return NextResponse.json({ message: "Choose a role." }, { status: 400 });
+  }
   try {
-    const [roleRef, passwordHash] = await Promise.all([
-      prisma.role.findUnique({ where: { name: role } }),
-      typeof body?.password === "string" && body.password.length >= 8 ? hash(body.password, 10) : undefined
-    ]);
     const updated = await prisma.$transaction(async (tx) => {
-      const { actor, target } = await lockEmployeeAccess(tx, auth.session.userId, employeeId);
+      const { actor, target, activeAdminIds } = await lockEmployeeAccess(tx, auth.session.userId, employeeId);
       if (!target) throw new EmployeeAccessError("Employee not found.", 404);
-      const isActive = body?.isActive !== false;
-      const isSafetyReviewer = resolveSafetyReviewerFlag(body?.isSafetyReviewer, role, isActive, target.isSafetyReviewer);
+      // Sentinel B2-02: a PENDING (or REMOVED) membership is changed by approval, not here (an edit would flip
+      // isActive back on and put a not-yet-approved person into pickers).
+      if (target.status !== "ACTIVE") throw new EmployeeAccessError("This person has not been approved yet. Approve them first.", 409);
+      const nextRole = role ?? target.role;
+      // Sentinel B2-10: a field the request leaves out keeps its current value (a partial PUT never deactivates
+      // someone or blanks their profile by omission).
+      const isActive = body?.isActive === undefined ? target.isActive : body.isActive !== false;
+      const isSafetyReviewer = resolveSafetyReviewerFlag(body?.isSafetyReviewer, nextRole, isActive, target.isSafetyReviewer);
+      assertEmployeeChangeAllowed(actor, target, { role: nextRole, isActive, isSafetyReviewer, passwordChanged: false });
+      assertLastAdminKept(activeAdminIds, target, { role: nextRole, isActive });
+      const roleRef = nextRole === target.role ? undefined : await tx.role.findUnique({ where: { name: nextRole } });
       const employee = await tx.user.update({
         where: { id: employeeId },
         data: {
           fullName,
-          email,
-          role,
-          roleId: roleRef?.id ?? null,
-          phone: typeof body?.phone === "string" ? body.phone.trim() : null,
-          title: typeof body?.title === "string" ? body.title.trim() : null,
-          profileImageUrl: typeof body?.profileImageUrl === "string" ? body.profileImageUrl.trim() : null,
-          currentAssignment: typeof body?.currentAssignment === "string" ? body.currentAssignment.trim() : null,
+          ...(roleRef === undefined ? {} : { role: nextRole, roleId: roleRef?.id ?? null }),
+          ...profileField(body, "phone"),
+          ...profileField(body, "title"),
+          ...profileField(body, "profileImageUrl"),
+          ...profileField(body, "currentAssignment"),
           isActive,
           isSafetyReviewer,
-          ...(passwordHash ? { passwordHash } : {})
+          // Spec 3.2/3.3: role change and (de)activation end that user's sessions.
+          ...sessionVersionBump({ roleChanged: nextRole !== target.role, activeChanged: isActive !== target.isActive })
         },
         select: {
           id: true,
@@ -74,6 +90,7 @@ export async function PUT(
           currentAssignment: true
         }
       });
+      await auditMembershipChange(tx, actor, target, { role: nextRole, isActive });
       await auditSafetyReviewerChange(tx, actor, employeeId, target.isSafetyReviewer, employee.isSafetyReviewer);
       return employee;
     });
@@ -81,7 +98,7 @@ export async function PUT(
   } catch (error) { return employeeAccessFailure(error); }
 }
 
-export async function DELETE(
+async function handleDELETE(
   request: NextRequest,
   { params }: { params: Promise<{ employeeId: string }> }
 ) {
@@ -92,12 +109,14 @@ export async function DELETE(
 
   const { employeeId } = await params;
   try {
-    await prisma.$transaction(async (tx) => {
-      const { target } = await lockEmployeeAccess(tx, auth.session.userId, employeeId);
-      if (!target) throw new EmployeeAccessError("Employee not found.", 404);
-      if (target.isSafetyReviewer) throw new EmployeeAccessError("Remove safety reviewer access before deleting this employee.", 409);
-      await tx.user.delete({ where: { id: employeeId } });
-    });
+    // Sentinel B2-12: no hard delete. A PENDING person is denied, anyone else removed (spec 3.3 item 6); the row
+    // stays, so invites, links and business rows that point to it keep working.
+    const status = await prisma.user.findFirst({ where: { id: employeeId }, select: { status: true } });
+    if (status?.status === "PENDING") await denyMembership(auth.session.userId, employeeId);
+    else await removeMembership(auth.session.userId, employeeId);
     return NextResponse.json({ ok: true });
   } catch (error) { return employeeAccessFailure(error); }
 }
+
+export const PUT = withCompanyRequest(handlePUT);
+export const DELETE = withCompanyRequest(handleDELETE);

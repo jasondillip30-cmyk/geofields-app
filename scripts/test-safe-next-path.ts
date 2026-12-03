@@ -33,4 +33,25 @@ assert.equal(safeNextPath("/..//evil.example", "https://app.example"), null);
 const login = readFileSync("src/app/login/page.tsx", "utf8");
 assert.match(login, /from "@\/lib\/auth\/safe-next-path"/);
 assert.doesNotMatch(login, /function sanitizeNextPath/);
+// Multi-company: the server-chosen next (picker, 2FA setup, verification) goes through the helper too, and an invite or
+// join link comes back only as the bare page (the token waits in the tab's sessionStorage, Sentinel S3).
+// (Since F4 the logic lives in src/lib/auth/post-login.ts, which the login page calls.)
+const postLogin = readFileSync("src/lib/auth/post-login.ts", "utf8");
+assert.match(login, /postLoginTarget\(\{ requested: nextPath, serverNext: payload\?\.next/);
+assert.match(postLogin, /safeNextPath\(input\.serverNext\)|safeNextPath\(serverNext\)/);
+assert.match(postLogin, /\/\^\\\/\(invite\|join\)\$\//);
+// Sentinel should-fix (defence in depth): every other page that follows a server-chosen `next` uses the helper too.
+for (const file of ["src/app/invite/join-shared.tsx", "src/app/verify-email/page.tsx", "src/app/verify-email/link/page.tsx", "src/app/verify-email/verify-shared.tsx", "src/app/signup/page.tsx", "src/app/reset-password/page.tsx", "src/app/choose-company/page.tsx", "src/app/account/security/page.tsx"]) {
+  const src = readFileSync(file, "utf8");
+  assert.doesNotMatch(src, /router\.(push|replace)\((next|payload\.next|r\.payload\.next)\)/, `${file}: raw next pushed`);
+  assert.doesNotMatch(src, /router\.(push|replace)\(typeof (r\.)?payload\.next/, `${file}: raw next pushed`);
+  assert.doesNotMatch(src, /onDone\(typeof payload\.next/, `${file}: raw next handed on`);
+  assert.doesNotMatch(src, /onDone=\{\(next\) => router\.push\(next\)\}/, `${file}: SetPasswordForm next pushed raw`);
+  assert.match(src, /safeNextPath\(|postLoginTarget\(|safeAuthPush\(/, `${file} uses the helper`);
+}
+assert.match(readFileSync("src/app/verify-email/page.tsx", "utf8"), /router\.push\(safeAuthPush\(next\)\)/);
+assert.match(readFileSync("src/app/verify-email/verify-shared.tsx", "utf8"), /onDone\(safeNextPath\(payload\.next\) \?\? loginPageFor\(pendingTokenPage\(\)\)\)/);
+// Sentinel leftover: the join card's "Continue" (after "already a member") used a startsWith("/") check.
+assert.doesNotMatch(readFileSync("src/app/invite/join-shared.tsx", "utf8"), /startsWith\(/, "join-shared: no hand-rolled path check");
+assert.match(readFileSync("src/app/invite/join-shared.tsx", "utf8"), /safeNextPath\(next\) \?\? "\/"/);
 console.log(`safe next path passed: ${refused.length} attack values refused, ${allowed.length} same-origin paths kept`);

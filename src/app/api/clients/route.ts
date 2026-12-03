@@ -4,8 +4,9 @@ import { requireAnyApiPermission, requireApiPermission } from "@/lib/auth/api-gu
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, ["clients:view", "inventory:view"]);
   if (!auth.ok) {
     return auth.response;
@@ -141,7 +142,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "clients:manage");
   if (!auth.ok) {
     return auth.response;
@@ -225,3 +226,6 @@ function parseDateOrNull(value: string | null, endOfDay = false) {
 function nullableFilter(value: string | null) {
   return value && value !== "all" ? value : null;
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

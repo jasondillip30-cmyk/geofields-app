@@ -5,8 +5,9 @@ import { requireAnyApiPermission, requireApiPermission } from "@/lib/auth/api-gu
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { deriveInvoiceCollectionStatus } from "@/lib/project-revenue-realization";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string; invoiceId: string }> }
 ) {
@@ -35,7 +36,7 @@ export async function GET(
   return NextResponse.json({ data: payments });
 }
 
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string; invoiceId: string }> }
 ) {
@@ -187,3 +188,6 @@ function normalizeText(value: unknown) {
 function roundCurrency(value: number) {
   return Math.round(value * 100) / 100;
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

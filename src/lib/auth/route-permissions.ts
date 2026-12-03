@@ -15,12 +15,14 @@ const routePermissionMap: Array<{ prefix: string; permission: Permission }> = [
   { prefix: "/spending", permission: "drilling:view" },
   { prefix: "/revenue", permission: "finance:view" },
   { prefix: "/expenses", permission: "requisitions:view" },
+  { prefix: "/services", permission: "requisitions:view" },
   { prefix: "/purchasing/receipt-follow-up", permission: "requisitions:view" },
   { prefix: "/cost-tracking", permission: "finance:view" },
   { prefix: "/inventory", permission: "inventory:view" },
   { prefix: "/profit", permission: "finance:view" },
   { prefix: "/forecasting", permission: "finance:view" },
   { prefix: "/activity-log", permission: "reports:view" },
+  { prefix: "/settings", permission: "settings:manage" },
   { prefix: "/rigs", permission: "rigs:view" },
   { prefix: "/maintenance", permission: "maintenance:view" },
   { prefix: "/workshop-updates", permission: "workshop-updates:view" },
@@ -31,7 +33,11 @@ const routePermissionMap: Array<{ prefix: string; permission: Permission }> = [
   { prefix: "/", permission: "dashboard:view" }
 ];
 
+/** The signed-in person's own account pages (2FA setup, spec 3.1): any role, no company permission. */
+const ACCOUNT_PAGES = "/account";
+
 export function getPermissionForPath(pathname: string): Permission | null {
+  if (pathname === ACCOUNT_PAGES || pathname.startsWith(`${ACCOUNT_PAGES}/`)) return null;
   const sorted = [...routePermissionMap].sort((a, b) => b.prefix.length - a.prefix.length);
   const match = sorted.find((entry) => pathname === entry.prefix || pathname.startsWith(`${entry.prefix}/`));
   return match?.permission ?? null;

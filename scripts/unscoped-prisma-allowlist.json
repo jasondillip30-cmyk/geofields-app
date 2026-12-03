@@ -1,0 +1,25 @@
+{
+  "_comment": "Files allowed to import the unscoped Prisma client (src/lib/db/unscoped.ts). Everything else uses the company-scoped `prisma` from src/lib/prisma.ts (spec multi-company.md 2.2). Enforced by ESLint no-restricted-imports (eslint.config.mjs) and arch:guard (scripts/lib/prisma-client-guard.ts). Adding a file needs a reason and a Sentinel review.",
+  "files": {
+    "src/lib/auth/accounts/accounts.ts": "accounts (spec 3.1): global Account rows, read and written only from src/lib/auth/accounts/",
+    "src/lib/auth/accounts/email-verification.ts": "accounts (spec 3.1): email verification tokens on the global AccountToken table",
+    "src/lib/auth/accounts/events.ts": "accounts: global AccountEvent log",
+    "src/lib/auth/accounts/google.ts": "accounts (spec 3.1): Google identities and account linking (global tables)",
+    "src/lib/auth/accounts/login-sessions.ts": "accounts (spec 3.2): global LoginSession rows",
+    "src/lib/auth/accounts/memberships.ts": "accounts (spec 3.1 step 3): an account's own memberships across companies (no company context yet)",
+    "src/lib/auth/accounts/recovery-codes.ts": "accounts (spec 3.1): global AccountRecoveryCode rows",
+    "src/lib/auth/accounts/two-factor.ts": "accounts (spec 3.1): TOTP enrolment and second factor on the global Account row",
+    "src/lib/db/auth-throttle.ts": "permanent 2FA attempt throttle (spec 3.1 t:/ti:/tc:, Sentinel must-fix 1): the global AuthThrottle table, written before any company context exists",
+    "src/lib/prisma.ts": "wraps the unscoped client in the company scope; the only app-wide export",
+    "src/lib/db/login-throttle.ts": "login throttle (droppable M3 commit): the global LoginThrottle table has no company and is written before any company context exists",
+    "scripts/lib/gf5-route-test-harness.ts": "test harness: checks current_database() of the disposable DB with raw SQL, and offers tests only a DDL-only ddl() helper (no client is returned)",
+    "scripts/lib/gf7-route-test-harness.ts": "test harness: checks current_database() of the disposable DB with raw SQL, and offers tests only a DDL-only ddl() helper (no client is returned)",
+    "scripts/test-qa-receipt-currency-posting.ts": "test on a disposable DB: checks the database identity with raw SQL before running",
+    "scripts/test-qa-safety-incidents.ts": "test on a disposable DB: checks the database identity with raw SQL before running",
+    "scripts/test-workshop-updates.ts": "test on a disposable DB: checks the database identity with raw SQL before running",
+    "scripts/test-offline-drilling.ts": "test on a disposable DB: checks the database identity with raw SQL before running",
+    "scripts/test-project-operating-costs.ts": "test on a disposable DB: checks the database identity with raw SQL before running",
+    "src/lib/auth/accounts/password-reset.ts": "accounts (spec 3.1): password reset tokens on the global AccountToken table and the new password on the global Account",
+    "src/lib/auth/accounts/joining.ts": "accounts (spec 3.3): invite / join-link token lookup by its global unique hash and the joining Account row; the membership write runs in runAsCompany with the scoped client"
+  }
+}

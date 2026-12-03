@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const base = "http://localhost:3011";
 const url = new URL(process.env.DATABASE_URL || "postgresql://invalid");
@@ -134,10 +135,12 @@ async function main() {
   }, 201);
   assert.equal(drill.data.approvalStatus, "SUBMITTED");
   await totals(0, 0, 0);
-  await post(`/api/drilling-reports/${drill.data.id}/status`, office, { action: "approve" }, 403);
-  await post(`/api/drilling-reports/${drill.data.id}/status`, manager, { action: "approve" }, 200);
+  await post(`/api/drilling-reports/${drill.data.id}/status`, field, { action: "approve" }, 403);
+  await totals(0, 0, 0);
+  // A1: Office may approve drilling reports.
+  await post(`/api/drilling-reports/${drill.data.id}/status`, office, { action: "approve" }, 200);
   await totals(2400, 0, 20);
-  console.log(`Drilling report ${drill.data.id}: 20 m posted $2,400 only after Manager approval.`);
+  console.log(`Drilling report ${drill.data.id}: 20 m posted $2,400 only after Office approval.`);
 
   const maintenance = await post("/api/maintenance-requests", mechanic, {
     rigId: maintenanceRig.id, projectId, issueDescription: `${tag} replace seals on backup rig`, status: "OPEN"
@@ -170,7 +173,7 @@ async function main() {
   console.log(`Usage request ${usage.data.id}: 3 units issued, 7 remain, project expense $75. Profit $2,325; cost per meter $3.75.`);
 }
 
-main().finally(() => db.$disconnect()).catch((error) => {
+runAsCompany(SINGLE_COMPANY_ID, main).finally(() => db.$disconnect()).catch((error) => {
   console.error(error instanceof Error ? error.message : "QA pilot flow failed.");
   process.exitCode = 1;
 });

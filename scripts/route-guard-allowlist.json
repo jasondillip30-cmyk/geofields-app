@@ -1,0 +1,16 @@
+{
+  "_comment": "Routes that may run without a company guard (scripts/lib/route-entry-guard.ts, arch:guard). They are still wrapped in withCompanyRequest, so their context is fresh and unbound: any scoped query in them throws. Adding a route needs a reason and a Sentinel review.",
+  "routes": {
+    "src/app/api/auth/2fa/route.ts": "public login step 2 (spec 3.1): signed 5-minute challenge + TOTP or recovery code on the global Account; issues the session; no tenant data",
+    "src/app/api/auth/login/route.ts": "public sign-in (spec 3.1): email + password on the global Account (src/lib/auth/accounts/), then the company choice in src/lib/auth/sign-in.ts; no company code, no tenant data",
+    "src/app/api/auth/signup/route.ts": "public signup (spec 3.1): creates an unverified global Account (src/lib/auth/accounts/) and sends the verification; same 202 for every valid request; no tenant data",
+    "src/app/api/auth/logout/route.ts": "public: clears the session cookie and revokes that token's LoginSession row (src/lib/auth/accounts/); no tenant data",
+    "src/app/api/auth/verify-email/link/route.ts": "public email verification by link (spec 3.1): the token names a global AccountToken row (src/lib/auth/accounts/); no tenant data",
+    "src/app/api/auth/verify-email/password/route.ts": "public set-password step after a verification that cleared the password (spec 3.1): 10-minute signed `verify` cookie, global Account only; no tenant data",
+    "src/app/api/auth/verify-email/resend/route.ts": "public re-send of the verification code (spec 3.1): same 202 for every request; global Account/AccountToken only; no tenant data",
+    "src/app/api/auth/verify-email/route.ts": "public email verification by code (spec 3.1): signed-in account or typed address, global Account/AccountToken only; no tenant data",
+    "src/app/api/health/db-host/route.ts": "public Preview-isolation check: returns the database host name from env (404 in production); no database query",
+    "src/app/api/auth/password-reset/confirm/route.ts": "public password reset step 2 (spec 3.1): emailed token (global AccountToken) + new password on the global Account (src/lib/auth/accounts/); same 400 for every token failure; no tenant data",
+    "src/app/api/auth/password-reset/request/route.ts": "public password reset request (spec 3.1): same 202 for every address; global Account/AccountToken only (src/lib/auth/accounts/); no tenant data"
+  }
+}

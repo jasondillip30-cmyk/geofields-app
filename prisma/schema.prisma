@@ -181,43 +181,143 @@ enum CopilotChatIntent {
   WHOLE_APP_SUMMARY
 }
 
+enum CompanyStatus {
+  PENDING_PAYMENT
+  ACTIVE
+  LOCKED_UNPAID
+  SUSPENDED
+  OFFBOARDING
+  DELETED
+}
+
+enum CompanyLockReason {
+  PENDING_PAYMENT
+  NON_PAYMENT
+  MANUAL
+}
+
+/// Global (no companyId). One row per customer company. Company #1 is id "cmp_geofields", code "geofields".
+/// `code` is the login company code: stored normalised lowercase, unique, immutable after creation
+/// (spec multi-company.md section 3.7). Format is also enforced by a CHECK constraint in the migration.
+model Company {
+  id           String             @id @default(cuid())
+  name         String
+  code         String             @unique
+  status       CompanyStatus      @default(PENDING_PAYMENT)
+  lockedAt     DateTime?
+  lockedReason CompanyLockReason?
+  dataRegion   String?
+  blobPrefix   String             @unique
+  settingsJson String             @default("{}")
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  users                           User[]
+  userInvites                     UserInvite[]
+  joinLinks                       JoinLink[]
+  clients                         Client[]
+  projects                        Project[]
+  projectBillingRateItems         ProjectBillingRateItem[]
+  projectChangeOrders             ProjectChangeOrder[]
+  projectInvoices                 ProjectInvoice[]
+  projectInvoicePayments          ProjectInvoicePayment[]
+  rigs                            Rig[]
+  projectLaborEntrys              ProjectLaborEntry[]
+  rigUsages                       RigUsage[]
+  drillReports                    DrillReport[]
+  offlineDrillingSubmissions      OfflineDrillingSubmission[]
+  drillReportBillableLines        DrillReportBillableLine[]
+  revenues                        Revenue[]
+  expenses                        Expense[]
+  projectOperatingCostPlans       ProjectOperatingCostPlan[]
+  projectOperatingCostDrafts      ProjectOperatingCostDraft[]
+  projectOperatingCostCorrections ProjectOperatingCostCorrection[]
+  auditLogs                       AuditLog[]
+  mechanics                       Mechanic[]
+  maintenanceRequests             MaintenanceRequest[]
+  workshopDailyUpdates            WorkshopDailyUpdate[]
+  inventorySuppliers              InventorySupplier[]
+  inventoryLocations              InventoryLocation[]
+  inventoryItems                  InventoryItem[]
+  inventoryMovements              InventoryMovement[]
+  inventoryUsageRequests          InventoryUsageRequest[]
+  inventoryUsageRequestBatchs     InventoryUsageRequestBatch[]
+  inventoryUsageRequestBatchLines InventoryUsageRequestBatchLine[]
+  maintenanceUpdates              MaintenanceUpdate[]
+  inspections                     Inspection[]
+  approvals                       Approval[]
+  summaryReports                  SummaryReport[]
+  breakdownReports                BreakdownReport[]
+  safetyIncidents                 SafetyIncident[]
+  safetyActions                   SafetyAction[]
+  safetyIncidentEvents            SafetyIncidentEvent[]
+  budgetPlans                     BudgetPlan[]
+  alertCenterStates               AlertCenterState[]
+  copilotChatThreads              CopilotChatThread[]
+  copilotChatMessages             CopilotChatMessage[]
+  appSettings                     AppSetting[]
+}
+
 model User {
-  id                  String              @id @default(cuid())
-  fullName            String
-  email               String              @unique
-  passwordHash        String
-  role                UserRole
-  roleId              String?
-  phone               String?
-  title               String?
-  profileImageUrl     String?
-  currentAssignment   String?
-  isActive            Boolean             @default(true)
-  isSafetyReviewer    Boolean             @default(false)
-  createdAt           DateTime            @default(now())
-  updatedAt           DateTime            @updatedAt
-  roleRef             Role?               @relation(fields: [roleId], references: [id])
-  submittedReports    DrillReport[]       @relation("reportSubmitter")
-  maintenanceLogs     MaintenanceUpdate[] @relation("maintenanceActor")
-  workshopUpdates     WorkshopDailyUpdate[]
-  safetyReports       SafetyIncident[] @relation("SafetyReporter")
-  ownedSafetyActions  SafetyAction[] @relation("SafetyActionOwner")
-  safetyEvents        SafetyIncidentEvent[]
-  approvals           Approval[]
-  enteredExpenses     Expense[]           @relation("expenseEnteredBy")
-  approvedExpenses    Expense[]           @relation("expenseApprover")
-  approvedReports     DrillReport[]       @relation("reportApprover")
-  submittedBreakdowns BreakdownReport[]   @relation("breakdownReporter")
-  auditLogs           AuditLog[]          @relation("auditActor")
-  inventoryMovements  InventoryMovement[] @relation("inventoryPerformedBy")
-  inventoryUsageRequests InventoryUsageRequest[] @relation("inventoryUsageRequester")
-  inventoryUsageDecisions InventoryUsageRequest[] @relation("inventoryUsageDecider")
+  id                                    String                       @id @default(cuid())
+  companyId                             String
+  company                               Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  fullName                              String
+  email                                 String
+  passwordHash                          String
+  role                                  UserRole
+  roleId                                String?
+  phone                                 String?
+  title                                 String?
+  profileImageUrl                       String?
+  currentAssignment                     String?
+  isActive                              Boolean                      @default(true)
+  isSafetyReviewer                      Boolean                      @default(false)
+  /// Bumped on role change, deactivation/reactivation and password change; the session token must carry the current value.
+  sessionVersion                        Int                          @default(1)
+  createdAt                             DateTime                     @default(now())
+  updatedAt                             DateTime                     @updatedAt
+  roleRef                               Role?                        @relation(fields: [roleId], references: [id])
+  submittedReports                      DrillReport[]                @relation("reportSubmitter")
+  maintenanceLogs                       MaintenanceUpdate[]          @relation("maintenanceActor")
+  workshopUpdates                       WorkshopDailyUpdate[]
+  safetyReports                         SafetyIncident[]             @relation("SafetyReporter")
+  ownedSafetyActions                    SafetyAction[]               @relation("SafetyActionOwner")
+  safetyEvents                          SafetyIncidentEvent[]
+  approvals                             Approval[]
+  enteredExpenses                       Expense[]                    @relation("expenseEnteredBy")
+  approvedExpenses                      Expense[]                    @relation("expenseApprover")
+  approvedReports                       DrillReport[]                @relation("reportApprover")
+  submittedBreakdowns                   BreakdownReport[]            @relation("breakdownReporter")
+  auditLogs                             AuditLog[]                   @relation("auditActor")
+  inventoryMovements                    InventoryMovement[]          @relation("inventoryPerformedBy")
+  inventoryUsageRequests                InventoryUsageRequest[]      @relation("inventoryUsageRequester")
+  inventoryUsageDecisions               InventoryUsageRequest[]      @relation("inventoryUsageDecider")
   inventoryUsageRequestBatchesRequested InventoryUsageRequestBatch[] @relation("inventoryUsageBatchRequester")
-  inventoryUsageRequestBatchesDecided InventoryUsageRequestBatch[] @relation("inventoryUsageBatchDecider")
-  createdBudgetPlans  BudgetPlan[]        @relation("budgetPlanCreator")
-  updatedBudgetPlans  BudgetPlan[]        @relation("budgetPlanUpdater")
-  copilotChatThreads  CopilotChatThread[]
-  createdProjectLaborEntries ProjectLaborEntry[] @relation("projectLaborEntryCreator")
+  inventoryUsageRequestBatchesDecided   InventoryUsageRequestBatch[] @relation("inventoryUsageBatchDecider")
+  createdBudgetPlans                    BudgetPlan[]                 @relation("budgetPlanCreator")
+  updatedBudgetPlans                    BudgetPlan[]                 @relation("budgetPlanUpdater")
+  copilotChatThreads                    CopilotChatThread[]
+  createdProjectLaborEntries            ProjectLaborEntry[]          @relation("projectLaborEntryCreator")
+  /// Accounts and memberships (spec multi-company.md section 1, 3.2, 3.3; Jason Dec 2 10:18 PM): this row is the
+  /// membership of `account` in `company`. Expand phase: nullable until the backfill and the contract migration.
+  accountId                             String?
+  account                               Account?                     @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  status                                MembershipStatus             @default(ACTIVE)
+  removedAt                             DateTime?
+  inviteId                              String?
+  invite                                UserInvite?                  @relation("membershipInvite", fields: [inviteId], references: [id], onDelete: Restrict)
+  joinLinkId                            String?
+  joinLink                              JoinLink?                    @relation("membershipJoinLink", fields: [joinLinkId], references: [id], onDelete: Restrict)
+  createdInvites                        UserInvite[]                 @relation("userInviteCreator")
+  createdJoinLinks                      JoinLink[]                   @relation("joinLinkCreator")
+  loginSessions                         LoginSession[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, email])
+  @@unique([companyId, accountId])
+  @@index([companyId, role, isActive])
+  @@index([accountId])
 }
 
 model Role {
@@ -229,7 +329,9 @@ model Role {
 
 model Client {
   id                 String               @id @default(cuid())
-  name               String               @unique
+  companyId          String
+  company            Company              @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name               String
   contactPerson      String?
   email              String?
   phone              String?
@@ -248,73 +350,92 @@ model Client {
   breakdownReports   BreakdownReport[]
   inventoryMovements InventoryMovement[]
   budgetPlans        BudgetPlan[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, name])
 }
 
 model Project {
-  id                 String               @id @default(cuid())
-  clientId           String
-  name               String
-  location           String
-  description        String?
-  photoUrl           String?
-  startDate          DateTime
-  endDate            DateTime?
-  closedAt           DateTime?
-  status             ProjectStatus        @default(PLANNED)
-  contractType       ProjectContractType  @default(PER_METER)
-  contractRatePerM   Float                @default(0)
-  contractDayRate    Float                @default(0)
-  contractLumpSumValue Float              @default(0)
-  estimatedMeters    Float                @default(0)
-  estimatedDays      Float                @default(0)
-  assignedRigId      String?
-  backupRigId        String?
-  createdAt          DateTime             @default(now())
-  updatedAt          DateTime             @updatedAt
-  client             Client               @relation(fields: [clientId], references: [id])
-  assignedRig        Rig?                 @relation("assignedRig", fields: [assignedRigId], references: [id])
-  backupRig          Rig?                 @relation("backupRig", fields: [backupRigId], references: [id])
-  rigUsage           RigUsage[]
-  drillReports       DrillReport[]
-  revenues           Revenue[]
-  expenses           Expense[]
-  maintenance        MaintenanceRequest[]
-  summaryReports     SummaryReport[]
-  breakdownReports   BreakdownReport[]
-  inventoryMovements InventoryMovement[]
-  inventoryUsageRequests InventoryUsageRequest[]
+  id                           String                       @id @default(cuid())
+  companyId                    String
+  company                      Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  clientId                     String
+  name                         String
+  location                     String
+  description                  String?
+  photoUrl                     String?
+  startDate                    DateTime
+  endDate                      DateTime?
+  closedAt                     DateTime?
+  status                       ProjectStatus                @default(PLANNED)
+  contractType                 ProjectContractType          @default(PER_METER)
+  contractRatePerM             Float                        @default(0)
+  contractDayRate              Float                        @default(0)
+  contractLumpSumValue         Float                        @default(0)
+  estimatedMeters              Float                        @default(0)
+  estimatedDays                Float                        @default(0)
+  assignedRigId                String?
+  backupRigId                  String?
+  createdAt                    DateTime                     @default(now())
+  updatedAt                    DateTime                     @updatedAt
+  client                       Client                       @relation(fields: [clientId], references: [id])
+  assignedRig                  Rig?                         @relation("assignedRig", fields: [assignedRigId], references: [id])
+  backupRig                    Rig?                         @relation("backupRig", fields: [backupRigId], references: [id])
+  rigUsage                     RigUsage[]
+  drillReports                 DrillReport[]
+  revenues                     Revenue[]
+  expenses                     Expense[]
+  maintenance                  MaintenanceRequest[]
+  summaryReports               SummaryReport[]
+  breakdownReports             BreakdownReport[]
+  inventoryMovements           InventoryMovement[]
+  inventoryUsageRequests       InventoryUsageRequest[]
   inventoryUsageRequestBatches InventoryUsageRequestBatch[]
-  budgetPlans        BudgetPlan[]
-  changeOrders       ProjectChangeOrder[]
-  laborEntries       ProjectLaborEntry[]
-  operatingCostPlans ProjectOperatingCostPlan[]
-  invoices           ProjectInvoice[]
-  billingRateItems   ProjectBillingRateItem[]
-  safetyIncidents    SafetyIncident[]
+  budgetPlans                  BudgetPlan[]
+  changeOrders                 ProjectChangeOrder[]
+  laborEntries                 ProjectLaborEntry[]
+  operatingCostPlans           ProjectOperatingCostPlan[]
+  invoices                     ProjectInvoice[]
+  billingRateItems             ProjectBillingRateItem[]
+  safetyIncidents              SafetyIncident[]
+
+  @@unique([companyId, id])
+  @@index([clientId])
+  @@index([createdAt])
+  @@index([assignedRigId])
+  @@index([backupRigId])
+  @@index([companyId, status])
+  @@index([companyId, clientId])
 }
 
 model ProjectBillingRateItem {
-  id        String   @id @default(cuid())
-  projectId String
-  itemCode  String
-  label     String
-  unit      String
-  unitRate  Float
+  id                 String   @id @default(cuid())
+  companyId          String
+  company            Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  projectId          String
+  itemCode           String
+  label              String
+  unit               String
+  unitRate           Float
   drillingStageLabel String?
-  depthBandStartM Float?
-  depthBandEndM Float?
-  sortOrder Int      @default(0)
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  depthBandStartM    Float?
+  depthBandEndM      Float?
+  sortOrder          Int      @default(0)
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  project            Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, itemCode])
+  @@unique([companyId, id])
   @@index([projectId, sortOrder, createdAt])
+  @@index([companyId, projectId])
 }
 
 model ProjectChangeOrder {
   id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   projectId   String
   description String
   addedValue  Float
@@ -324,29 +445,38 @@ model ProjectChangeOrder {
   updatedAt   DateTime @updatedAt
   project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
+  @@unique([companyId, id])
   @@index([projectId, createdAt])
+  @@index([companyId, projectId, createdAt])
 }
 
 model ProjectInvoice {
-  id            String               @id @default(cuid())
+  id            String                  @id @default(cuid())
+  companyId     String
+  company       Company                 @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   projectId     String
-  invoiceNumber String               @unique
+  invoiceNumber String
   issueDate     DateTime
   dueDate       DateTime?
   amount        Float
-  status        ProjectInvoiceStatus @default(DRAFT)
+  status        ProjectInvoiceStatus    @default(DRAFT)
   notes         String?
-  createdAt     DateTime             @default(now())
-  updatedAt     DateTime             @updatedAt
-  project       Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+  project       Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
   payments      ProjectInvoicePayment[]
 
+  @@unique([companyId, id])
+  @@unique([companyId, invoiceNumber])
   @@index([projectId, issueDate])
   @@index([projectId, status, issueDate])
+  @@index([companyId, status, issueDate])
 }
 
 model ProjectInvoicePayment {
   id               String         @id @default(cuid())
+  companyId        String
+  company          Company        @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   invoiceId        String
   paymentDate      DateTime
   amount           Float
@@ -357,48 +487,61 @@ model ProjectInvoicePayment {
   updatedAt        DateTime       @updatedAt
   invoice          ProjectInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 
+  @@unique([companyId, id])
   @@index([invoiceId, paymentDate])
+  @@index([companyId, invoiceId, paymentDate])
 }
 
 model Rig {
-  id                       String               @id @default(cuid())
-  rigCode                  String               @unique
-  model                    String
-  serialNumber             String               @unique
-  photoUrl                 String?
-  acquisitionDate          DateTime?
-  status                   RigStatus            @default(IDLE)
-  condition                RigCondition         @default(GOOD)
-  conditionScore           Int                  @default(80)
-  totalHoursWorked         Float                @default(0)
-  totalMetersDrilled       Float                @default(0)
-  totalLifetimeDays        Int                  @default(0)
-  costAllocationBasis      RigCostAllocationBasis @default(DAY)
-  costRatePerDay           Float                @default(0)
-  costRatePerHour          Float                @default(0)
-  createdAt                DateTime             @default(now())
-  updatedAt                DateTime             @updatedAt
-  assignedProjects         Project[]            @relation("assignedRig")
-  backupProjects           Project[]            @relation("backupRig")
-  rigUsage                 RigUsage[]
-  drillReports             DrillReport[]
-  revenues                 Revenue[]
-  expenses                 Expense[]
-  maintenance              MaintenanceRequest[]
-  workshopUpdates          WorkshopDailyUpdate[]
-  safetyIncidents          SafetyIncident[]
-  inspections              Inspection[]
-  breakdownReports         BreakdownReport[]
-  inventoryMovements       InventoryMovement[]
-  compatibleInventoryItems InventoryItem[]      @relation("itemCompatibleRig")
-  inventoryUsageRequests   InventoryUsageRequest[]
+  id                           String                       @id @default(cuid())
+  companyId                    String
+  company                      Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  rigCode                      String
+  model                        String
+  serialNumber                 String
+  photoUrl                     String?
+  acquisitionDate              DateTime?
+  status                       RigStatus                    @default(IDLE)
+  condition                    RigCondition                 @default(GOOD)
+  conditionScore               Int                          @default(80)
+  totalHoursWorked             Float                        @default(0)
+  totalMetersDrilled           Float                        @default(0)
+  totalLifetimeDays            Int                          @default(0)
+  costAllocationBasis          RigCostAllocationBasis       @default(DAY)
+  costRatePerDay               Float                        @default(0)
+  costRatePerHour              Float                        @default(0)
+  createdAt                    DateTime                     @default(now())
+  updatedAt                    DateTime                     @updatedAt
+  assignedProjects             Project[]                    @relation("assignedRig")
+  backupProjects               Project[]                    @relation("backupRig")
+  rigUsage                     RigUsage[]
+  drillReports                 DrillReport[]
+  revenues                     Revenue[]
+  expenses                     Expense[]
+  maintenance                  MaintenanceRequest[]
+  workshopUpdates              WorkshopDailyUpdate[]
+  safetyIncidents              SafetyIncident[]
+  inspections                  Inspection[]
+  breakdownReports             BreakdownReport[]
+  inventoryMovements           InventoryMovement[]
+  compatibleInventoryItems     InventoryItem[]              @relation("itemCompatibleRig")
+  inventoryUsageRequests       InventoryUsageRequest[]
   inventoryUsageRequestBatches InventoryUsageRequestBatch[]
-  budgetPlans              BudgetPlan[]
-  projectLaborEntries      ProjectLaborEntry[]
+  budgetPlans                  BudgetPlan[]
+  projectLaborEntries          ProjectLaborEntry[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, serialNumber])
+  @@unique([companyId, rigCode])
+  @@index([status, createdAt])
+  @@index([createdAt])
+  @@index([companyId, status])
 }
 
 model ProjectLaborEntry {
   id              String   @id @default(cuid())
+  companyId       String
+  company         Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   projectId       String
   rigId           String?
   workDate        DateTime
@@ -415,12 +558,16 @@ model ProjectLaborEntry {
   rig             Rig?     @relation(fields: [rigId], references: [id])
   createdBy       User?    @relation("projectLaborEntryCreator", fields: [createdByUserId], references: [id])
 
+  @@unique([companyId, id])
   @@index([projectId, workDate])
   @@index([rigId, workDate])
+  @@index([companyId, projectId, workDate])
 }
 
 model RigUsage {
   id         String    @id @default(cuid())
+  companyId  String
+  company    Company   @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   rigId      String
   projectId  String
   clientId   String
@@ -433,6 +580,10 @@ model RigUsage {
   rig        Rig       @relation(fields: [rigId], references: [id])
   project    Project   @relation(fields: [projectId], references: [id])
   client     Client    @relation(fields: [clientId], references: [id])
+
+  @@unique([companyId, id])
+  @@index([rigId, startDate])
+  @@index([companyId, rigId, startDate])
 }
 
 enum DrillingShift {
@@ -441,47 +592,58 @@ enum DrillingShift {
 }
 
 model DrillReport {
-  id                 String              @id @default(cuid())
-  date               DateTime
-  shift              DrillingShift?
-  clientId           String
-  projectId          String
-  rigId              String
-  submittedById      String?
-  submittedAt        DateTime?
-  approvedById       String?
-  approvalStatus     EntryApprovalStatus @default(SUBMITTED)
-  approvedAt         DateTime?
-  rejectionReason    String?
-  pendingConsumables Json?
-  holeNumber         String
-  areaLocation       String
-  fromMeter          Float
-  toMeter            Float
-  totalMetersDrilled Float
-  workHours          Float
-  rigMoves           Int                 @default(0)
-  standbyHours       Float               @default(0)
-  delayHours         Float               @default(0)
-  delayReasonCategory DrillDelayReasonCategory?
-  delayReasonNote    String?
+  id                           String                       @id @default(cuid())
+  companyId                    String
+  company                      Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  date                         DateTime
+  shift                        DrillingShift?
+  clientId                     String
+  projectId                    String
+  rigId                        String
+  submittedById                String?
+  submittedAt                  DateTime?
+  approvedById                 String?
+  approvalStatus               EntryApprovalStatus          @default(SUBMITTED)
+  approvedAt                   DateTime?
+  rejectionReason              String?
+  pendingConsumables           Json?
+  holeNumber                   String
+  areaLocation                 String
+  fromMeter                    Float
+  toMeter                      Float
+  totalMetersDrilled           Float
+  workHours                    Float
+  rigMoves                     Int                          @default(0)
+  standbyHours                 Float                        @default(0)
+  delayHours                   Float                        @default(0)
+  delayReasonCategory          DrillDelayReasonCategory?
+  delayReasonNote              String?
   holeContinuityOverrideReason String?
-  comments           String?
-  operatorCrew       String?
-  leadOperatorName   String?
-  assistantCount     Int                 @default(0)
-  billableAmount     Float               @default(0)
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
-  client             Client              @relation(fields: [clientId], references: [id])
-  project            Project             @relation(fields: [projectId], references: [id])
-  rig                Rig                 @relation(fields: [rigId], references: [id])
-  submittedBy        User?               @relation("reportSubmitter", fields: [submittedById], references: [id])
-  approvedBy         User?               @relation("reportApprover", fields: [approvedById], references: [id])
-  billableLines      DrillReportBillableLine[]
-  inventoryUsageRequests InventoryUsageRequest[] @relation("drillReportUsageRequests")
+  comments                     String?
+  operatorCrew                 String?
+  leadOperatorName             String?
+  assistantCount               Int                          @default(0)
+  billableAmount               Float                        @default(0)
+  createdAt                    DateTime                     @default(now())
+  updatedAt                    DateTime                     @updatedAt
+  client                       Client                       @relation(fields: [clientId], references: [id])
+  project                      Project                      @relation(fields: [projectId], references: [id])
+  rig                          Rig                          @relation(fields: [rigId], references: [id])
+  submittedBy                  User?                        @relation("reportSubmitter", fields: [submittedById], references: [id])
+  approvedBy                   User?                        @relation("reportApprover", fields: [approvedById], references: [id])
+  billableLines                DrillReportBillableLine[]
+  inventoryUsageRequests       InventoryUsageRequest[]      @relation("drillReportUsageRequests")
   inventoryUsageRequestBatches InventoryUsageRequestBatch[] @relation("drillReportUsageRequestBatches")
-  inventoryMovements InventoryMovement[] @relation("drillReportMovements")
+  inventoryMovements           InventoryMovement[]          @relation("drillReportMovements")
+
+  @@unique([companyId, id])
+  @@index([date, createdAt, id])
+  @@index([projectId, date])
+  @@index([rigId, date])
+  @@index([clientId, date])
+  @@index([approvalStatus, date])
+  @@index([companyId, date])
+  @@index([companyId, projectId, date])
 }
 
 model OfflineDrillingSubmission {
@@ -490,23 +652,32 @@ model OfflineDrillingSubmission {
   payloadHash String
   reportId    String
   createdAt   DateTime @default(now())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@id([userId, key])
+  @@index([companyId, createdAt])
 }
 
 model DrillReportBillableLine {
   id            String      @id @default(cuid())
+  companyId     String
+  company       Company     @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   drillReportId String
   itemCode      String
   quantity      Float
   unit          String
   drillReport   DrillReport @relation(fields: [drillReportId], references: [id], onDelete: Cascade)
 
+  @@unique([companyId, id])
   @@index([drillReportId])
+  @@index([companyId, drillReportId])
 }
 
 model Revenue {
   id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   date      DateTime
   amount    Float
   category  String
@@ -519,41 +690,55 @@ model Revenue {
   client    Client?  @relation(fields: [clientId], references: [id])
   project   Project? @relation(fields: [projectId], references: [id])
   rig       Rig?     @relation(fields: [rigId], references: [id])
+
+  @@unique([companyId, id])
+  @@index([companyId, date])
 }
 
 model Expense {
-  id                 String              @id @default(cuid())
-  date               DateTime
-  amount             Float
-  category           String
-  subcategory        String?
-  entrySource        String              @default("SYSTEM")
-  vendor             String?             @map("vendorName")
-  receiptNumber      String?
-  quantity           Float?
-  unitCost           Float?
-  receiptUrl         String?
-  receiptFileName    String?
-  enteredByUserId    String?             @map("submittedById")
-  submittedAt        DateTime?
-  approvedById       String?
-  approvalStatus     EntryApprovalStatus @default(DRAFT)
-  approvedAt         DateTime?
-  rejectionReason    String?
-  clientId           String?
-  projectId          String?
-  rigId              String?
-  notes              String?
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
-  client             Client?             @relation(fields: [clientId], references: [id])
-  project            Project?            @relation(fields: [projectId], references: [id])
-  rig                Rig?                @relation(fields: [rigId], references: [id])
-  enteredBy          User?               @relation("expenseEnteredBy", fields: [enteredByUserId], references: [id])
-  approvedBy         User?               @relation("expenseApprover", fields: [approvedById], references: [id])
-  inventoryMovements InventoryMovement[]
-  operatingCostDrafts ProjectOperatingCostDraft[]
+  id                       String                           @id @default(cuid())
+  companyId                String
+  company                  Company                          @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  date                     DateTime
+  amount                   Float
+  category                 String
+  subcategory              String?
+  entrySource              String                           @default("SYSTEM")
+  vendor                   String?                          @map("vendorName")
+  receiptNumber            String?
+  quantity                 Float?
+  unitCost                 Float?
+  receiptUrl               String?
+  receiptFileName          String?
+  enteredByUserId          String?                          @map("submittedById")
+  submittedAt              DateTime?
+  approvedById             String?
+  approvalStatus           EntryApprovalStatus              @default(DRAFT)
+  approvedAt               DateTime?
+  rejectionReason          String?
+  clientId                 String?
+  projectId                String?
+  rigId                    String?
+  notes                    String?
+  createdAt                DateTime                         @default(now())
+  updatedAt                DateTime                         @updatedAt
+  client                   Client?                          @relation(fields: [clientId], references: [id])
+  project                  Project?                         @relation(fields: [projectId], references: [id])
+  rig                      Rig?                             @relation(fields: [rigId], references: [id])
+  enteredBy                User?                            @relation("expenseEnteredBy", fields: [enteredByUserId], references: [id])
+  approvedBy               User?                            @relation("expenseApprover", fields: [approvedById], references: [id])
+  inventoryMovements       InventoryMovement[]
+  operatingCostDrafts      ProjectOperatingCostDraft[]
   operatingCostCorrections ProjectOperatingCostCorrection[]
+
+  @@unique([companyId, id])
+  @@index([date, createdAt, id])
+  @@index([projectId, date])
+  @@index([rigId, date])
+  @@index([clientId, date])
+  @@index([approvalStatus, date])
+  @@index([companyId, date])
+  @@index([companyId, approvalStatus, date])
 }
 
 enum ProjectOperatingCostKind {
@@ -577,6 +762,8 @@ enum ProjectOperatingCostDraftStatus {
 
 model ProjectOperatingCostPlan {
   id          String                      @id @default(cuid())
+  companyId   String
+  company     Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   projectId   String
   kind        ProjectOperatingCostKind
   label       String
@@ -591,17 +778,21 @@ model ProjectOperatingCostPlan {
   project     Project                     @relation(fields: [projectId], references: [id], onDelete: Restrict)
   drafts      ProjectOperatingCostDraft[]
 
+  @@unique([companyId, id])
   @@index([projectId, nextDue])
+  @@index([companyId, projectId, nextDue])
 }
 
 model ProjectOperatingCostDraft {
   id          String                          @id @default(cuid())
+  companyId   String
+  company     Company                         @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   planId      String
   projectId   String
   employeeId  String?
   costDate    DateTime                        @db.Date
   amountCents Int
-  status      ProjectOperatingCostDraftStatus  @default(DRAFT)
+  status      ProjectOperatingCostDraftStatus @default(DRAFT)
   expenseId   String?
   createdAt   DateTime                        @default(now())
   plan        ProjectOperatingCostPlan        @relation(fields: [planId], references: [id], onDelete: Restrict)
@@ -609,12 +800,16 @@ model ProjectOperatingCostDraft {
 
   @@unique([planId, costDate])
   @@unique([projectId, employeeId, costDate])
+  @@unique([companyId, id])
   @@index([projectId, status, costDate])
   @@index([expenseId])
+  @@index([companyId, projectId, status, costDate])
 }
 
 model ProjectOperatingCostCorrection {
   id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   expenseId String   @unique
   projectId String
   reason    String
@@ -622,11 +817,15 @@ model ProjectOperatingCostCorrection {
   createdAt DateTime @default(now())
   expense   Expense  @relation(fields: [expenseId], references: [id], onDelete: Restrict)
 
+  @@unique([companyId, id])
   @@index([projectId, createdAt])
+  @@index([companyId, projectId, createdAt])
 }
 
 model AuditLog {
   id              String    @id @default(cuid())
+  companyId       String
+  company         Company   @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   module          String
   entityType      String
   entityId        String
@@ -640,17 +839,20 @@ model AuditLog {
   createdAt       DateTime  @default(now())
   actor           User?     @relation("auditActor", fields: [actorId], references: [id])
 
-  @@index([createdAt])
-  @@index([module, action])
-  @@index([entityType, entityId])
+  @@unique([companyId, id])
+  @@index([companyId, createdAt])
+  @@index([companyId, module, action])
+  @@index([companyId, entityType, entityId])
 }
 
 model Mechanic {
   id                String               @id @default(cuid())
+  companyId         String
+  company           Company              @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   fullName          String
   specialization    String
   phone             String?
-  email             String?              @unique
+  email             String?
   profileImageUrl   String?
   currentAssignment String?
   status            String               @default("AVAILABLE")
@@ -658,63 +860,78 @@ model Mechanic {
   updatedAt         DateTime             @updatedAt
   maintenance       MaintenanceRequest[]
   inspections       Inspection[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, email])
+  @@index([companyId, status])
 }
 
 model MaintenanceRequest {
-  id                   String              @id @default(cuid())
-  requestCode          String              @unique
-  requestDate          DateTime
-  rigId                String
-  clientId             String?
-  projectId            String?
-  breakdownReportId    String?
-  mechanicId           String
-  maintenanceType      String?
-  issueDescription     String
-  materialsNeeded      String
-  urgency              UrgencyLevel
-  photoUrls            String
-  notes                String?
-  estimatedDowntimeHrs Float               @default(0)
-  status               MaintenanceStatus   @default(OPEN)
-  createdAt            DateTime            @default(now())
-  updatedAt            DateTime            @updatedAt
-  rig                  Rig                 @relation(fields: [rigId], references: [id])
-  client               Client?             @relation(fields: [clientId], references: [id])
-  project              Project?            @relation(fields: [projectId], references: [id])
-  breakdownReport      BreakdownReport?    @relation(fields: [breakdownReportId], references: [id])
-  mechanic             Mechanic            @relation(fields: [mechanicId], references: [id])
-  updates              MaintenanceUpdate[]
-  workshopUpdates      WorkshopDailyUpdate[]
-  safetyIncidents      SafetyIncident[]
-  approvals            Approval[]
-  inventoryMovements   InventoryMovement[]
-  inventoryUsageRequests InventoryUsageRequest[]
+  id                           String                       @id @default(cuid())
+  companyId                    String
+  company                      Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  requestCode                  String
+  requestDate                  DateTime
+  rigId                        String
+  clientId                     String?
+  projectId                    String?
+  breakdownReportId            String?
+  mechanicId                   String
+  maintenanceType              String?
+  issueDescription             String
+  materialsNeeded              String
+  urgency                      UrgencyLevel
+  photoUrls                    String
+  notes                        String?
+  estimatedDowntimeHrs         Float                        @default(0)
+  status                       MaintenanceStatus            @default(OPEN)
+  createdAt                    DateTime                     @default(now())
+  updatedAt                    DateTime                     @updatedAt
+  rig                          Rig                          @relation(fields: [rigId], references: [id])
+  client                       Client?                      @relation(fields: [clientId], references: [id])
+  project                      Project?                     @relation(fields: [projectId], references: [id])
+  breakdownReport              BreakdownReport?             @relation(fields: [breakdownReportId], references: [id])
+  mechanic                     Mechanic                     @relation(fields: [mechanicId], references: [id])
+  updates                      MaintenanceUpdate[]
+  workshopUpdates              WorkshopDailyUpdate[]
+  safetyIncidents              SafetyIncident[]
+  approvals                    Approval[]
+  inventoryMovements           InventoryMovement[]
+  inventoryUsageRequests       InventoryUsageRequest[]
   inventoryUsageRequestBatches InventoryUsageRequestBatch[]
 
+  @@unique([companyId, id])
+  @@unique([companyId, requestCode])
   @@index([breakdownReportId, requestDate])
+  @@index([companyId, status, requestDate])
 }
 
 model WorkshopDailyUpdate {
-  id                   String   @id @default(cuid())
-  workDate             DateTime @db.Date
+  id                   String              @id @default(cuid())
+  companyId            String
+  company              Company             @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  workDate             DateTime            @db.Date
   workDone             String
   blockers             String?
   nextSteps            String?
   authorId             String
   rigId                String?
   maintenanceRequestId String?
-  createdAt            DateTime @default(now())
-  author               User @relation(fields: [authorId], references: [id], onDelete: Restrict)
-  rig                  Rig? @relation(fields: [rigId], references: [id], onDelete: SetNull)
+  createdAt            DateTime            @default(now())
+  author               User                @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  rig                  Rig?                @relation(fields: [rigId], references: [id], onDelete: SetNull)
   maintenanceRequest   MaintenanceRequest? @relation(fields: [maintenanceRequestId], references: [id], onDelete: SetNull)
 
+  @@unique([companyId, id])
   @@index([workDate, createdAt, id])
+  @@index([companyId, workDate, createdAt, id])
 }
 
 model InventorySupplier {
   id            String              @id @default(cuid())
-  name          String              @unique
+  companyId     String
+  company       Company             @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name          String
   contactPerson String?
   email         String?
   phone         String?
@@ -725,60 +942,75 @@ model InventorySupplier {
   items         InventoryItem[]
   movements     InventoryMovement[]
 
+  @@unique([companyId, id])
+  @@unique([companyId, name])
   @@index([name])
 }
 
 model InventoryLocation {
-  id           String              @id @default(cuid())
-  name         String              @unique
-  description  String?
-  isActive     Boolean             @default(true)
-  createdAt    DateTime            @default(now())
-  updatedAt    DateTime            @updatedAt
-  items        InventoryItem[]
-  movementFrom InventoryMovement[] @relation("movementLocationFrom")
-  movementTo   InventoryMovement[] @relation("movementLocationTo")
-  usageRequests InventoryUsageRequest[]
+  id                  String                       @id @default(cuid())
+  companyId           String
+  company             Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name                String
+  description         String?
+  isActive            Boolean                      @default(true)
+  createdAt           DateTime                     @default(now())
+  updatedAt           DateTime                     @updatedAt
+  items               InventoryItem[]
+  movementFrom        InventoryMovement[]          @relation("movementLocationFrom")
+  movementTo          InventoryMovement[]          @relation("movementLocationTo")
+  usageRequests       InventoryUsageRequest[]
   usageRequestBatches InventoryUsageRequestBatch[]
 
+  @@unique([companyId, id])
+  @@unique([companyId, name])
   @@index([name])
 }
 
 model InventoryItem {
-  id                String              @id @default(cuid())
-  name              String
-  sku               String              @unique
-  category          InventoryCategory
-  description       String?
-  quantityInStock   Float               @default(0)
-  minimumStockLevel Float               @default(0)
-  unitCost          Float               @default(0)
-  supplierId        String?
-  locationId        String?
-  compatibleRigId   String?
-  compatibleRigType String?
-  partNumber        String?
-  status            InventoryItemStatus @default(ACTIVE)
-  notes             String?
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
-  supplier          InventorySupplier?  @relation(fields: [supplierId], references: [id])
-  location          InventoryLocation?  @relation(fields: [locationId], references: [id])
-  compatibleRig     Rig?                @relation("itemCompatibleRig", fields: [compatibleRigId], references: [id])
-  movements         InventoryMovement[]
-  usageRequests     InventoryUsageRequest[]
+  id                     String                           @id @default(cuid())
+  companyId              String
+  company                Company                          @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name                   String
+  sku                    String
+  category               InventoryCategory
+  description            String?
+  quantityInStock        Float                            @default(0)
+  minimumStockLevel      Float                            @default(0)
+  unitCost               Float                            @default(0)
+  supplierId             String?
+  locationId             String?
+  compatibleRigId        String?
+  compatibleRigType      String?
+  partNumber             String?
+  status                 InventoryItemStatus              @default(ACTIVE)
+  notes                  String?
+  createdAt              DateTime                         @default(now())
+  updatedAt              DateTime                         @updatedAt
+  supplier               InventorySupplier?               @relation(fields: [supplierId], references: [id])
+  location               InventoryLocation?               @relation(fields: [locationId], references: [id])
+  compatibleRig          Rig?                             @relation("itemCompatibleRig", fields: [compatibleRigId], references: [id])
+  movements              InventoryMovement[]
+  usageRequests          InventoryUsageRequest[]
   usageRequestBatchLines InventoryUsageRequestBatchLine[]
 
+  @@unique([companyId, id])
+  @@unique([companyId, sku])
   @@index([category])
   @@index([status])
   @@index([name])
+  @@index([companyId, category])
+  @@index([companyId, status])
+  @@index([companyId, name])
 }
 
 model InventoryMovement {
-  id                    String                @id @default(cuid())
-  reversalOfId          String?               @unique
-  reversalOf            InventoryMovement?    @relation("StockMovementReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
-  reversal              InventoryMovement?    @relation("StockMovementReversal")
+  id                    String                     @id @default(cuid())
+  companyId             String
+  company               Company                    @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversalOfId          String?                    @unique
+  reversalOf            InventoryMovement?         @relation("StockMovementReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversal              InventoryMovement?         @relation("StockMovementReversal")
   itemId                String
   movementType          InventoryMovementType
   contextType           InventoryUsageContextType?
@@ -802,61 +1034,67 @@ model InventoryMovement {
   receiptUrl            String?
   receiptFileName       String?
   notes                 String?
-  createdAt             DateTime              @default(now())
-  updatedAt             DateTime              @updatedAt
-  item                  InventoryItem         @relation(fields: [itemId], references: [id])
-  performedBy           User?                 @relation("inventoryPerformedBy", fields: [performedByUserId], references: [id])
-  client                Client?               @relation(fields: [clientId], references: [id])
-  rig                   Rig?                  @relation(fields: [rigId], references: [id])
-  project               Project?              @relation(fields: [projectId], references: [id])
-  drillReport           DrillReport?          @relation("drillReportMovements", fields: [drillReportId], references: [id], onDelete: SetNull)
-  maintenanceRequest    MaintenanceRequest?   @relation(fields: [maintenanceRequestId], references: [id])
-  breakdownReport       BreakdownReport?      @relation(fields: [breakdownReportId], references: [id])
-  expense               Expense?              @relation(fields: [expenseId], references: [id])
-  supplier              InventorySupplier?    @relation(fields: [supplierId], references: [id])
-  locationFrom          InventoryLocation?    @relation("movementLocationFrom", fields: [locationFromId], references: [id])
-  locationTo            InventoryLocation?    @relation("movementLocationTo", fields: [locationToId], references: [id])
+  createdAt             DateTime                   @default(now())
+  updatedAt             DateTime                   @updatedAt
+  item                  InventoryItem              @relation(fields: [itemId], references: [id])
+  performedBy           User?                      @relation("inventoryPerformedBy", fields: [performedByUserId], references: [id])
+  client                Client?                    @relation(fields: [clientId], references: [id])
+  rig                   Rig?                       @relation(fields: [rigId], references: [id])
+  project               Project?                   @relation(fields: [projectId], references: [id])
+  drillReport           DrillReport?               @relation("drillReportMovements", fields: [drillReportId], references: [id], onDelete: SetNull)
+  maintenanceRequest    MaintenanceRequest?        @relation(fields: [maintenanceRequestId], references: [id])
+  breakdownReport       BreakdownReport?           @relation(fields: [breakdownReportId], references: [id])
+  expense               Expense?                   @relation(fields: [expenseId], references: [id])
+  supplier              InventorySupplier?         @relation(fields: [supplierId], references: [id])
+  locationFrom          InventoryLocation?         @relation("movementLocationFrom", fields: [locationFromId], references: [id])
+  locationTo            InventoryLocation?         @relation("movementLocationTo", fields: [locationToId], references: [id])
 
+  @@unique([companyId, id])
   @@index([itemId, date])
   @@index([movementType, date])
   @@index([rigId, projectId, date])
   @@index([drillReportId, date])
   @@index([maintenanceRequestId, date])
   @@index([breakdownReportId, date])
+  @@index([companyId, itemId, date])
+  @@index([companyId, movementType, date])
 }
 
 model InventoryUsageRequest {
-  id                String                      @id @default(cuid())
-  itemId            String
-  contextType       InventoryUsageContextType   @default(OTHER)
-  quantity          Float
-  reason            String
-  projectId         String?
-  rigId             String?
-  drillReportId     String?
-  maintenanceRequestId String?
-  breakdownReportId String?
-  locationId        String?
-  requestedForDate  DateTime?
-  requestedById     String?
-  status            InventoryUsageRequestStatus @default(SUBMITTED)
-  decisionNote      String?
-  decidedById       String?
-  decidedAt         DateTime?
-  approvedMovementId String?
+  id                         String                      @id @default(cuid())
+  companyId                  String
+  company                    Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  itemId                     String
+  contextType                InventoryUsageContextType   @default(OTHER)
+  quantity                   Float
+  reason                     String
+  projectId                  String?
+  rigId                      String?
+  drillReportId              String?
+  maintenanceRequestId       String?
+  breakdownReportId          String?
+  locationId                 String?
+  requestedForDate           DateTime?
+  requestedById              String?
+  status                     InventoryUsageRequestStatus @default(SUBMITTED)
+  decisionNote               String?
+  decidedById                String?
+  decidedAt                  DateTime?
+  approvedMovementId         String?
   replenishmentRequisitionId String?
-  createdAt         DateTime                    @default(now())
-  updatedAt         DateTime                    @updatedAt
-  item              InventoryItem               @relation(fields: [itemId], references: [id])
-  project           Project?                    @relation(fields: [projectId], references: [id])
-  rig               Rig?                        @relation(fields: [rigId], references: [id])
-  drillReport       DrillReport?                @relation("drillReportUsageRequests", fields: [drillReportId], references: [id], onDelete: SetNull)
-  maintenanceRequest MaintenanceRequest?        @relation(fields: [maintenanceRequestId], references: [id])
-  breakdownReport   BreakdownReport?            @relation(fields: [breakdownReportId], references: [id])
-  location          InventoryLocation?          @relation(fields: [locationId], references: [id])
-  requestedBy       User?                       @relation("inventoryUsageRequester", fields: [requestedById], references: [id])
-  decidedBy         User?                       @relation("inventoryUsageDecider", fields: [decidedById], references: [id])
+  createdAt                  DateTime                    @default(now())
+  updatedAt                  DateTime                    @updatedAt
+  item                       InventoryItem               @relation(fields: [itemId], references: [id])
+  project                    Project?                    @relation(fields: [projectId], references: [id])
+  rig                        Rig?                        @relation(fields: [rigId], references: [id])
+  drillReport                DrillReport?                @relation("drillReportUsageRequests", fields: [drillReportId], references: [id], onDelete: SetNull)
+  maintenanceRequest         MaintenanceRequest?         @relation(fields: [maintenanceRequestId], references: [id])
+  breakdownReport            BreakdownReport?            @relation(fields: [breakdownReportId], references: [id])
+  location                   InventoryLocation?          @relation(fields: [locationId], references: [id])
+  requestedBy                User?                       @relation("inventoryUsageRequester", fields: [requestedById], references: [id])
+  decidedBy                  User?                       @relation("inventoryUsageDecider", fields: [decidedById], references: [id])
 
+  @@unique([companyId, id])
   @@index([status, createdAt])
   @@index([itemId, createdAt])
   @@index([projectId, rigId, locationId])
@@ -864,10 +1102,14 @@ model InventoryUsageRequest {
   @@index([maintenanceRequestId, requestedForDate])
   @@index([breakdownReportId, requestedForDate])
   @@index([replenishmentRequisitionId])
+  @@index([companyId, status, createdAt])
+  @@index([companyId, itemId, createdAt])
 }
 
 model InventoryUsageRequestBatch {
   id                   String                           @id @default(cuid())
+  companyId            String
+  company              Company                          @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   contextType          InventoryUsageContextType        @default(OTHER)
   reason               String?
   projectId            String?
@@ -893,34 +1135,42 @@ model InventoryUsageRequestBatch {
   decidedBy            User?                            @relation("inventoryUsageBatchDecider", fields: [decidedById], references: [id])
   lines                InventoryUsageRequestBatchLine[]
 
+  @@unique([companyId, id])
   @@index([status, createdAt])
   @@index([projectId, rigId, locationId])
   @@index([drillReportId, requestedForDate])
   @@index([maintenanceRequestId, requestedForDate])
   @@index([breakdownReportId, requestedForDate])
+  @@index([companyId, status, createdAt])
 }
 
 model InventoryUsageRequestBatchLine {
-  id               String                               @id @default(cuid())
-  batchId          String
-  itemId           String
-  quantity         Float
-  status           InventoryUsageRequestBatchLineStatus @default(SUBMITTED)
-  decisionNote     String?
+  id                 String                               @id @default(cuid())
+  companyId          String
+  company            Company                              @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  batchId            String
+  itemId             String
+  quantity           Float
+  status             InventoryUsageRequestBatchLineStatus @default(SUBMITTED)
+  decisionNote       String?
   approvedMovementId String?
-  createdAt        DateTime                             @default(now())
-  updatedAt        DateTime                             @updatedAt
-  batch            InventoryUsageRequestBatch           @relation(fields: [batchId], references: [id], onDelete: Cascade)
-  item             InventoryItem                        @relation(fields: [itemId], references: [id])
+  createdAt          DateTime                             @default(now())
+  updatedAt          DateTime                             @updatedAt
+  batch              InventoryUsageRequestBatch           @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  item               InventoryItem                        @relation(fields: [itemId], references: [id])
 
   @@unique([batchId, itemId])
+  @@unique([companyId, id])
   @@index([status, createdAt])
   @@index([itemId, createdAt])
   @@index([batchId, status])
+  @@index([companyId, batchId, status])
 }
 
 model MaintenanceUpdate {
   id                 String             @id @default(cuid())
+  companyId          String
+  company            Company            @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   maintenanceId      String
   actorUserId        String
   previousStatus     MaintenanceStatus?
@@ -929,10 +1179,15 @@ model MaintenanceUpdate {
   createdAt          DateTime           @default(now())
   maintenanceRequest MaintenanceRequest @relation(fields: [maintenanceId], references: [id])
   actor              User               @relation("maintenanceActor", fields: [actorUserId], references: [id])
+
+  @@unique([companyId, id])
+  @@index([companyId, maintenanceId, createdAt])
 }
 
 model Inspection {
   id                 String       @id @default(cuid())
+  companyId          String
+  company            Company      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   rigId              String
   mechanicId         String
   inspectionDate     DateTime
@@ -943,10 +1198,15 @@ model Inspection {
   createdAt          DateTime     @default(now())
   rig                Rig          @relation(fields: [rigId], references: [id])
   mechanic           Mechanic     @relation(fields: [mechanicId], references: [id])
+
+  @@unique([companyId, id])
+  @@index([companyId, rigId])
 }
 
 model Approval {
   id                 String             @id @default(cuid())
+  companyId          String
+  company            Company            @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   maintenanceId      String
   approverId         String
   decision           ApprovalDecision
@@ -954,10 +1214,15 @@ model Approval {
   createdAt          DateTime           @default(now())
   maintenanceRequest MaintenanceRequest @relation(fields: [maintenanceId], references: [id])
   approver           User               @relation(fields: [approverId], references: [id])
+
+  @@unique([companyId, id])
+  @@index([companyId, maintenanceId])
 }
 
 model SummaryReport {
   id            String   @id @default(cuid())
+  companyId     String
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   reportDate    DateTime
   reportType    String
   clientId      String?
@@ -968,41 +1233,53 @@ model SummaryReport {
   updatedAt     DateTime @updatedAt
   project       Project? @relation(fields: [projectId], references: [id])
 
+  @@unique([companyId, id])
   @@index([reportType, reportDate])
+  @@index([companyId, reportType, reportDate])
 }
 
 model BreakdownReport {
-  id            String       @id @default(cuid())
-  reportDate    DateTime     @default(now())
-  reportedById  String
-  rigId         String
-  projectId     String
-  clientId      String
-  title         String
-  description   String
-  severity      UrgencyLevel @default(MEDIUM)
-  downtimeHours Float        @default(0)
-  status        String       @default("SUBMITTED")
-  photoUrls     String?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
-  reportedBy    User         @relation("breakdownReporter", fields: [reportedById], references: [id])
-  rig           Rig          @relation(fields: [rigId], references: [id])
-  project       Project      @relation(fields: [projectId], references: [id])
-  client        Client       @relation(fields: [clientId], references: [id])
-  maintenanceRequests MaintenanceRequest[]
-  safetyIncidents SafetyIncident[]
-  inventoryUsageRequests InventoryUsageRequest[]
+  id                           String                       @id @default(cuid())
+  companyId                    String
+  company                      Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reportDate                   DateTime                     @default(now())
+  reportedById                 String
+  rigId                        String
+  projectId                    String
+  clientId                     String
+  title                        String
+  description                  String
+  severity                     UrgencyLevel                 @default(MEDIUM)
+  downtimeHours                Float                        @default(0)
+  status                       String                       @default("SUBMITTED")
+  photoUrls                    String?
+  createdAt                    DateTime                     @default(now())
+  updatedAt                    DateTime                     @updatedAt
+  reportedBy                   User                         @relation("breakdownReporter", fields: [reportedById], references: [id])
+  rig                          Rig                          @relation(fields: [rigId], references: [id])
+  project                      Project                      @relation(fields: [projectId], references: [id])
+  client                       Client                       @relation(fields: [clientId], references: [id])
+  maintenanceRequests          MaintenanceRequest[]
+  safetyIncidents              SafetyIncident[]
+  inventoryUsageRequests       InventoryUsageRequest[]
   inventoryUsageRequestBatches InventoryUsageRequestBatch[]
-  inventoryMovements InventoryMovement[]
+  inventoryMovements           InventoryMovement[]
+
+  @@unique([companyId, id])
+  @@index([createdAt, id])
+  @@index([projectId, createdAt])
+  @@index([rigId, createdAt])
+  @@index([companyId, status, createdAt])
 }
 
 model SafetyIncident {
-  id                   String @id @default(cuid())
+  id                   String                @id @default(cuid())
+  companyId            String
+  company              Company               @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   submissionKey        String
   reportedById         String
   occurredAt           DateTime
-  reportedAt           DateTime @default(now())
+  reportedAt           DateTime              @default(now())
   kind                 String
   injuryObserved       Boolean?
   location             String
@@ -1013,57 +1290,70 @@ model SafetyIncident {
   rigId                String?
   breakdownReportId    String?
   maintenanceRequestId String?
-  state                String @default("REPORTED")
+  state                String                @default("REPORTED")
   highPotential        Boolean?
   confirmedImpact      String?
   findings             String?
   closeoutNote         String?
   closedAt             DateTime?
-  revision             Int @default(0)
-  reportedBy           User @relation("SafetyReporter", fields: [reportedById], references: [id], onDelete: Restrict)
-  project              Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  rig                  Rig? @relation(fields: [rigId], references: [id], onDelete: SetNull)
-  breakdownReport      BreakdownReport? @relation(fields: [breakdownReportId], references: [id], onDelete: SetNull)
-  maintenanceRequest   MaintenanceRequest? @relation(fields: [maintenanceRequestId], references: [id], onDelete: SetNull)
+  revision             Int                   @default(0)
+  reportedBy           User                  @relation("SafetyReporter", fields: [reportedById], references: [id], onDelete: Restrict)
+  project              Project?              @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  rig                  Rig?                  @relation(fields: [rigId], references: [id], onDelete: SetNull)
+  breakdownReport      BreakdownReport?      @relation(fields: [breakdownReportId], references: [id], onDelete: SetNull)
+  maintenanceRequest   MaintenanceRequest?   @relation(fields: [maintenanceRequestId], references: [id], onDelete: SetNull)
   actions              SafetyAction[]
   events               SafetyIncidentEvent[]
 
   @@unique([reportedById, submissionKey])
+  @@unique([companyId, id])
   @@index([state, reportedAt])
+  @@index([companyId, state, reportedAt])
 }
 
 model SafetyAction {
-  id          String @id @default(cuid())
-  incidentId  String
-  ownerId     String
-  task        String
-  dueDate     DateTime @db.Date
-  state       String @default("OPEN")
-  evidence    String?
-  createdAt   DateTime @default(now())
-  incident    SafetyIncident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
-  owner       User @relation("SafetyActionOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  id         String         @id @default(cuid())
+  companyId  String
+  company    Company        @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  incidentId String
+  ownerId    String
+  task       String
+  dueDate    DateTime       @db.Date
+  state      String         @default("OPEN")
+  evidence   String?
+  createdAt  DateTime       @default(now())
+  incident   SafetyIncident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  owner      User           @relation("SafetyActionOwner", fields: [ownerId], references: [id], onDelete: Restrict)
 
+  @@unique([companyId, id])
   @@index([incidentId, state])
   @@index([ownerId, state, dueDate])
+  @@index([companyId, incidentId, state])
+  @@index([companyId, ownerId, state, dueDate])
 }
 
 model SafetyIncidentEvent {
-  id         String @id @default(cuid())
+  id         String         @id @default(cuid())
+  companyId  String
+  company    Company        @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   incidentId String
   actorId    String
   kind       String
   actionId   String?
   note       String?
-  createdAt  DateTime @default(now())
+  createdAt  DateTime       @default(now())
   incident   SafetyIncident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
-  actor      User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  actor      User           @relation(fields: [actorId], references: [id], onDelete: Restrict)
 
+  @@unique([companyId, id])
   @@index([incidentId, createdAt])
+  @@index([companyId, incidentId, createdAt])
 }
 
 model BudgetPlan {
   id          String          @id @default(cuid())
+  companyId   String
+  company     Company         @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   scopeType   BudgetScopeType
   name        String
   amount      Float
@@ -1085,14 +1375,18 @@ model BudgetPlan {
   createdBy   User            @relation("budgetPlanCreator", fields: [createdById], references: [id])
   updatedBy   User            @relation("budgetPlanUpdater", fields: [updatedById], references: [id])
 
+  @@unique([companyId, id])
   @@index([scopeType, rigId, isActive, periodStart, periodEnd])
   @@index([scopeType, projectId, isActive, periodStart, periodEnd])
   @@index([clientId, isActive, periodStart, periodEnd])
+  @@index([companyId, scopeType, isActive, periodStart, periodEnd])
 }
 
 model AlertCenterState {
   id               String                @id @default(cuid())
-  alertKey         String                @unique
+  companyId        String
+  company          Company               @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  alertKey         String
   status           AlertResolutionStatus @default(OPEN)
   snoozedUntil     DateTime?
   resolvedAt       DateTime?
@@ -1102,28 +1396,37 @@ model AlertCenterState {
   createdAt        DateTime              @default(now())
   updatedAt        DateTime              @updatedAt
 
+  @@unique([companyId, id])
+  @@unique([companyId, alertKey])
   @@index([status, updatedAt])
   @@index([resolvedAt])
   @@index([snoozedUntil])
+  @@index([companyId, status, updatedAt])
 }
 
 model CopilotChatThread {
-  id             String            @id @default(cuid())
+  id             String               @id @default(cuid())
+  companyId      String
+  company        Company              @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   userId         String
   title          String
-  scopeMode      CopilotScopeMode  @default(THIS_PAGE)
+  scopeMode      CopilotScopeMode     @default(THIS_PAGE)
   currentPageKey String?
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
-  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages       CopilotChatMessage[]
 
+  @@unique([companyId, id])
   @@index([userId, updatedAt])
   @@index([scopeMode, updatedAt])
+  @@index([companyId, userId, updatedAt])
 }
 
 model CopilotChatMessage {
   id               String             @id @default(cuid())
+  companyId        String
+  company          Company            @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   threadId         String
   role             CopilotChatRole
   intent           CopilotChatIntent?
@@ -1135,6 +1438,219 @@ model CopilotChatMessage {
   createdAt        DateTime           @default(now())
   thread           CopilotChatThread  @relation(fields: [threadId], references: [id], onDelete: Cascade)
 
+  @@unique([companyId, id])
   @@index([threadId, createdAt])
   @@index([intent, createdAt])
+  @@index([companyId, threadId, createdAt])
+}
+
+// GF-6 Admin Settings: stored overrides for the workflow switches. Defaults live in code
+// (src/lib/app-settings/registry.ts); a missing row means the decided default.
+model AppSetting {
+  key         String
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  valueJson   String
+  version     Int      @default(1)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@id([companyId, key])
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Accounts and memberships (spec multi-company.md section 1, 3.1-3.3; Jason Dec 2, 2026 10:18 PM and 10:23 PM).
+// Account* and LoginSession are global (no companyId, no RLS) and only src/lib/auth/accounts/* touches them.
+// Nothing here may hold a date of birth, an ID number, an address or bank details (tenant-schema-guard).
+
+enum MembershipStatus {
+  PENDING
+  ACTIVE
+  REMOVED
+}
+
+enum AccountTokenKind {
+  VERIFY_EMAIL
+  PASSWORD_RESET
+}
+
+enum AuthProvider {
+  GOOGLE
+}
+
+/// Global. One per person. email is unique, stored trim+lowercase (DB CHECK). passwordHash is null for Google-only.
+model Account {
+  id               String                @id @default(cuid())
+  email            String                @unique
+  emailVerifiedAt  DateTime?
+  firstName        String
+  surname          String
+  passwordHash     String?
+  /// E.164, never verified in v1.
+  phone            String?
+  /// Private Blob key accounts/<accountId>/...
+  photoKey         String?
+  locale           String                @default("en")
+  /// Account counter (`sv`): password change/reset, any 2FA change, Google link, log out everywhere, disable.
+  sessionVersion   Int                   @default(1)
+  /// AES-256-GCM under TOTP_ENC_KEY (src/lib/auth/accounts/totp.ts).
+  totpSecretEnc    String?
+  totpEnrolledAt   DateTime?
+  totpLastStep     Int?
+  lastMembershipId String?
+  disabledAt       DateTime?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+  memberships      User[]
+  identities       AccountIdentity[]
+  recoveryCodes    AccountRecoveryCode[]
+  tokens           AccountToken[]
+  loginSessions    LoginSession[]
+  events           AccountEvent[]
+  acceptedInvites  UserInvite[]          @relation("inviteAcceptedAccount")
+}
+
+/// Global. External sign-in link (Google `sub`); matched on (provider, subject), never on email.
+model AccountIdentity {
+  id          String       @id @default(cuid())
+  accountId   String
+  account     Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  provider    AuthProvider
+  subject     String
+  emailAtLink String
+  linkedAt    DateTime     @default(now())
+
+  @@unique([provider, subject])
+  @@index([accountId])
+}
+
+/// Global. 10 single-use recovery codes per account; hashes only.
+model AccountRecoveryCode {
+  id        String    @id @default(cuid())
+  accountId String
+  account   Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([accountId])
+}
+
+/// Global. Email verification and password reset. Hashes only: linkTokenHash = SHA-256 of the link token,
+/// codeHash = HMAC-SHA256(VERIFY_CODE_PEPPER, id + code), ticketHash = SHA-256 of the signup ticket cookie.
+model AccountToken {
+  id            String           @id @default(cuid())
+  kind          AccountTokenKind
+  accountId     String
+  account       Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  email         String
+  linkTokenHash String           @unique
+  codeHash      String?
+  ticketHash    String?
+  attempts      Int              @default(0)
+  sentAt        DateTime         @default(now())
+  expiresAt     DateTime
+  usedAt        DateTime?
+  revokedAt     DateTime?
+
+  @@index([accountId, kind, sentAt])
+}
+
+/// Global. One row per issued token (`jti`); logout, switching and "log out everywhere" revoke rows.
+model LoginSession {
+  id           String    @id @default(cuid())
+  accountId    String
+  account      Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  /// Null for a company-less (`account`) session.
+  membershipId String?
+  membership   User?     @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  amr          String[]
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([accountId, revokedAt])
+  @@index([membershipId, revokedAt])
+}
+
+/// Permanent attempt throttle (spec 3.1 `t:` / `ti:` / per-challenge cap; global, hashed keys only). Separate from
+/// the droppable M3 LoginThrottle so the second-factor limits always ship (src/lib/db/auth-throttle.ts).
+model AuthThrottle {
+  keyHash     String    @id
+  failures    Int       @default(0)
+  windowStart DateTime  @default(now())
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  @@index([updatedAt])
+}
+
+/// Global. Account-level security log (login, google link, 2FA change, recovery code used, password, switch).
+model AccountEvent {
+  id          String   @id @default(cuid())
+  accountId   String
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  type        String
+  ipHash      String?
+  detailsJson String   @default("{}")
+  at          DateTime @default(now())
+
+  @@index([accountId, at])
+}
+
+/// Tenant. Email invite (spec 3.3): SHA-256 of a 32-byte token, 7-day expiry, single use, one open per (company, email).
+model UserInvite {
+  id                String    @id @default(cuid())
+  companyId         String
+  company           Company   @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  email             String
+  role              UserRole
+  tokenHash         String    @unique
+  expiresAt         DateTime
+  acceptedAt        DateTime?
+  acceptedAccountId String?
+  acceptedAccount   Account?  @relation("inviteAcceptedAccount", fields: [acceptedAccountId], references: [id], onDelete: Restrict)
+  revokedAt         DateTime?
+  createdById       String
+  createdBy         User      @relation("userInviteCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt         DateTime  @default(now())
+  memberships       User[]    @relation("membershipInvite")
+
+  @@unique([companyId, id])
+  @@index([companyId, email])
+}
+
+/// Tenant. Revocable join link (spec 3.3): hash-only token; role is never ADMIN or MANAGER (DB CHECK).
+model JoinLink {
+  id               String    @id @default(cuid())
+  companyId        String
+  company          Company   @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tokenHash        String    @unique
+  role             UserRole
+  requiresApproval Boolean   @default(true)
+  expiresAt        DateTime
+  maxUses          Int?
+  useCount         Int       @default(0)
+  revokedAt        DateTime?
+  createdById      String
+  createdBy        User      @relation("joinLinkCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt        DateTime  @default(now())
+  memberships      User[]    @relation("membershipJoinLink")
+
+  @@unique([companyId, id])
+  @@index([companyId, createdAt])
+}
+
+/// Login throttle (spec multi-company.md 1 and 3.1). Global on purpose: no companyId, so attempts are counted
+/// even for unknown company codes without confirming that a code exists. keyHash = SHA-256 of the normalised
+/// code + email (+ IP); no raw values are stored. Written only by src/lib/db/login-throttle.ts.
+model LoginThrottle {
+  keyHash     String    @id
+  failures    Int       @default(0)
+  windowStart DateTime  @default(now())
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  @@index([updatedAt])
 }

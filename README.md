@@ -57,11 +57,7 @@ npm run db:seed
 
 Demo/sample financial records are seeded in **USD** and aligned to the billing-rate-card + drill-report billable-line workflow.
 
-If you need a fully clean local demo dataset (recommended after major workflow refactors):
-
-```bash
-npm run db:refresh:demo
-```
+To rebuild a clean local seed dataset after a schema change, run `npm run db:sync` and then `npm run db:seed` against an isolated throwaway database. Never point the seed at real business data.
 
 5. Start app:
 
@@ -85,11 +81,14 @@ Dev artifacts are isolated per port (`.next-dev-3000`, `.next-dev-3001`, etc.). 
 
 Open [http://localhost:3000](http://localhost:3000).
 
-Seed login accounts:
-- `admin@geofields.co.tz` / `Admin123!`
-- `office@geofields.co.tz` / `Office123!`
-- `mechanic@geofields.co.tz` / `Mechanic123!`
-- `field@geofields.co.tz` / `Field123!`
+Seed accounts (synthetic data only):
+- The demo seed creates `admin@`, `manager@`, `office@`, `mechanic@` and `field@geofields.co.tz` style accounts.
+- Their shared password is **not stored in source**. Set `SEED_DEFAULT_PASSWORD` (12+ characters) in your own `.env` before seeding.
+- The seed is destructive: it deletes users, projects, inventory, expenses and reports first. It refuses to run
+  with `NODE_ENV=production`, on Vercel, against production-looking database names, against non-local hosts
+  (unless `GEOFIELDS_SEED_ALLOW_REMOTE=<host>/<database>` is set for an isolated QA database), or when the
+  database already contains non-seed users. Never point it at real business data.
+- Real deployments use named accounts created through the Employees setup flow.
 
 ## Main Modules Included
 
@@ -115,8 +114,6 @@ Seed login accounts:
 - **Office Staff:** project/inventory/expense operations and approval actions by permission
 - **Mechanics:** maintenance/breakdown reporting, inventory usage requests, rig-level operations
 - **Field Operations:** drilling and breakdown reporting with project/rig visibility
-
-Role switching is available in the top bar for demo and testing.
 
 ## API Surface (Selected)
 
@@ -167,9 +164,8 @@ Seed data script:
 DB helper scripts:
 - `npm run db:doctor` checks `DATABASE_URL` for placeholder/invalid values.
 - `npm run db:sync` keeps Prisma client + schema aligned.
-- `npm run db:refresh:demo` syncs schema and reseeds a clean local demo workspace.
 
-Quality/smoke scripts:
+Quality/smoke scripts (smoke and contract scripts need `SMOKE_*_PASSWORD` for synthetic accounts in an isolated QA database; they never ship default passwords):
 - `npm run quality:static` runs typecheck + lint + hygiene + architecture guard.
 - `npm run smoke:critical` validates critical approve/finalize workflows.
 - `npm run smoke:consistency` verifies cross-page recognized-spend reconciliation.

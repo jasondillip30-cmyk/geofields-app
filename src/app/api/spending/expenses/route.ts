@@ -9,8 +9,9 @@ import {
   resolveSpendingExpenseCategory,
   resolveSpendingMovementCategory
 } from "@/lib/spending-expense-category";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:view");
   if (!auth.ok) {
     return auth.response;
@@ -40,6 +41,8 @@ export async function GET(request: NextRequest) {
   };
 
   if (categoryParam.toLowerCase() === LABOR_EXPENSE_CATEGORY.toLowerCase()) {
+    // Jason's 11:54 rule (2 Dec 2026): a labour total with no name attached is fine for
+    // finance:view roles (Office), even when it is one person's pay. No rows, dates or ids.
     if (!projectId) {
       return NextResponse.json({ error: "Select a project to view its labor total." }, { status: 400 });
     }
@@ -193,3 +196,5 @@ function roundCurrency(value: number) {
 function roundNumber(value: number) {
   return Math.round(safeNumber(value) * 100) / 100;
 }
+
+export const GET = withCompanyRequest(handleGET);

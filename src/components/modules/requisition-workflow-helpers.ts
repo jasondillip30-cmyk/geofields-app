@@ -83,6 +83,7 @@ export function formatRequisitionType(
     return options?.breakdownLinked ? "Breakdown-linked Purchase" : "Project Purchase";
   }
   if (type === "MAINTENANCE_PURCHASE") return "Maintenance-linked Purchase";
+  if ((type as string) === "PROJECT_SERVICE") return "Project Service";
   return "Inventory Stock-up";
 }
 

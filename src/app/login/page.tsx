@@ -1,12 +1,13 @@
 "use client";
 
 import { Suspense, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { getDefaultRouteForRole } from "@/lib/auth/landing";
-import { canAccess } from "@/lib/auth/permissions";
-import { getPermissionForPath } from "@/lib/auth/route-permissions";
+import { postLoginTarget } from "@/lib/auth/post-login";
 import { safeNextPath } from "@/lib/auth/safe-next-path";
+import { pendingTokenPage } from "@/lib/auth/token-links";
+import { AuthBrandHeader } from "@/components/brand/brand";
 import type { UserRole } from "@/lib/types";
 import { useRole } from "@/components/layout/role-provider";
 
@@ -26,8 +27,12 @@ function LoginContent() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // Spec 3.1 step 2: an account with an authenticator gets a 5-minute challenge instead of a cookie.
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [code, setCode] = useState("");
 
   // Open-redirect fix (Sentinel security audit): only a same-origin relative path; otherwise the default page.
+  // Token paths are refused; an invite or join link comes back as the bare /invite or /join page (Sentinel S3).
   const nextPath = safeNextPath(searchParams.get("next"));
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -36,14 +41,21 @@ function LoginContent() {
     setLoading(true);
 
     try {
-      const response = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        credentials: "include",
-        body: JSON.stringify({ email, password })
-      });
+      const response = challenge
+        ? await fetch("/api/auth/2fa", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({ challenge, code })
+          })
+        : await fetch("/api/auth/login", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json"
+            },
+            credentials: "include",
+            body: JSON.stringify({ email, password })
+          });
 
       if (!response.ok) {
         const payload = await response.json().catch(() => ({ message: "Login failed." }));
@@ -52,6 +64,11 @@ function LoginContent() {
       }
 
       const payload = await response.json();
+      if (payload?.step === "2fa" && typeof payload.challenge === "string") {
+        setChallenge(payload.challenge);
+        setCode("");
+        return;
+      }
       try {
         const offlineOwner = localStorage.getItem("gf.offline-drilling.owner");
         if (offlineOwner && offlineOwner !== payload?.user?.id) {
@@ -60,10 +77,9 @@ function LoginContent() {
       } catch { /* Storage can be disabled. */ }
       await refreshSession();
 
-      const role = payload?.user?.role as UserRole | undefined;
-      const nextPermission = nextPath ? getPermissionForPath(nextPath) : null;
-      const canUseNext = Boolean(role && nextPath && (!nextPermission || canAccess(role, nextPermission)));
-      const redirectPath = canUseNext ? nextPath! : role ? getDefaultRouteForRole(role) : "/";
+      // Scout block-4 F4: an invite or join link the person came from (or one still waiting in this tab) wins over
+      // the picker / verification page; authenticator setup still comes first. See src/lib/auth/post-login.ts.
+      const redirectPath = postLoginTarget({ requested: nextPath, serverNext: payload?.next, role: payload?.user?.role as UserRole | undefined, pendingPage: pendingTokenPage() });
       router.push(redirectPath);
       router.refresh();
     } finally {
@@ -80,6 +96,10 @@ function LoginContent() {
       onEmailChange={setEmail}
       onPasswordChange={setPassword}
       onSubmit={handleSubmit}
+      challenge={challenge !== null}
+      code={code}
+      onCodeChange={setCode}
+      onCancelChallenge={() => { setChallenge(null); setCode(""); setError(""); }}
     />
   );
 }
@@ -91,7 +111,11 @@ function LoginShell({
   password,
   onEmailChange,
   onPasswordChange,
-  onSubmit
+  onSubmit,
+  challenge,
+  code,
+  onCodeChange,
+  onCancelChallenge
 }: {
   loading: boolean;
   error: string;
@@ -100,13 +124,62 @@ function LoginShell({
   onEmailChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+  challenge: boolean;
+  code: string;
+  onCodeChange: (value: string) => void;
+  onCancelChallenge: () => void;
 }) {
+  if (challenge) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
+        <section className="w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 shadow-card">
+          <AuthBrandHeader />
+          <h1 className="font-display text-2xl text-ink-900">Two-step verification</h1>
+          <p className="mt-1 text-sm text-ink-600">
+            Enter the 6-digit code from your authenticator app, or one of your recovery codes.
+          </p>
+          <form onSubmit={onSubmit} className="mt-5 space-y-4">
+            <label className="block text-sm text-ink-700">
+              Code
+              <input
+                type="text"
+                name="code"
+                inputMode="text"
+                autoComplete="one-time-code"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                value={code}
+                onChange={(event) => onCodeChange(event.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 outline-none ring-brand-300 focus:ring"
+                required
+              />
+            </label>
+            {error && <p className="text-sm text-red-700">{error}</p>}
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {loading ? "Checking..." : "Verify"}
+            </button>
+            <button type="button" onClick={onCancelChallenge} className="w-full text-sm text-ink-600 underline">
+              Start over
+            </button>
+          </form>
+        </section>
+      </main>
+    );
+  }
+
   return (
-    <main className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
+    // data-app is the dev-server identity marker (scripts/dev-server.ts APP_IDENTITY_MARKER); keep them in step.
+    <main data-app="gevro" className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
       <section className="w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 shadow-card">
-        <h1 className="font-display text-2xl text-ink-900">GeoFields Sign In</h1>
+        <AuthBrandHeader />
+        <h1 className="font-display text-2xl text-ink-900">Sign in</h1>
         <p className="mt-1 text-sm text-ink-600">
-          Sign in with your GeoFields employee account. If you need access, contact your GeoFields administrator.
+          Sign in with your email and password. If you work for several companies, you choose one next.
         </p>
 
         <form onSubmit={onSubmit} className="mt-5 space-y-4">
@@ -141,7 +214,12 @@ function LoginShell({
             {loading ? "Signing in..." : "Sign In"}
           </button>
         </form>
-
+        <p className="mt-4 text-sm text-ink-600">
+          New here? <Link href="/signup" className="text-brand-700 underline">Create an account</Link>
+        </p>
+        <p className="mt-2 text-sm text-ink-600">
+          <Link href="/forgot-password" className="text-brand-700 underline">Forgot your password?</Link>
+        </p>
       </section>
     </main>
   );
@@ -149,7 +227,8 @@ function LoginShell({
 
 function LoginFallback() {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
+    // Same dev-server marker as LoginShell (Sentinel B2-14): the Suspense fallback is what SSR may send first.
+    <main data-app="gevro" className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
       <section className="w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 text-sm text-ink-700 shadow-card">
         Loading sign-in page...
       </section>

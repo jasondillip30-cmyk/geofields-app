@@ -1,13 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { cookies } from "next/headers";
 
 import { AccessGate } from "@/components/layout/access-gate";
 import { Card, MetricCard } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
-import { AuthConfigurationError } from "@/lib/auth/secret";
-import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
-import { verifySessionToken } from "@/lib/auth/session";
+import { requirePagePermission } from "@/lib/auth/page-session";
 import { normalizeBreakdownStatus } from "@/lib/breakdown-lifecycle";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
@@ -21,6 +18,7 @@ import {
 } from "@/lib/requisition-workflow";
 import type { UserRole } from "@/lib/types";
 import { formatCurrency, formatNumber, formatPercent } from "@/lib/utils";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 interface LinkedRequisitionRow {
   id: string;
@@ -32,20 +30,21 @@ interface LinkedRequisitionRow {
   projectId: string | null;
 }
 
-export default async function RigProfilePage({
+async function RigProfilePage({
   params,
   searchParams
 }: {
   params: Promise<{ rigId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  const session = await requirePagePermission("rigs:view"); // DB-checked session, role permission and company context for the scoped client
   const { rigId } = await params;
   const query = await searchParams;
   const projectId = normalizeQueryValue(query.projectId);
   const clientId = projectId ? null : normalizeQueryValue(query.clientId);
   const fromDate = parseDateOrNull(normalizeQueryValue(query.from));
   const toDate = parseDateOrNull(normalizeQueryValue(query.to), true);
-  const role = await resolveRigProfileRole();
+  const role: UserRole = session.role;
   const hideFinancials = role === "MECHANIC" || role === "FIELD";
 
   const rig = await prisma.rig.findUnique({
@@ -552,24 +551,6 @@ function formatMaintenanceTypeLabel(value: string | null | undefined) {
   return value || "Maintenance";
 }
 
-async function resolveRigProfileRole(): Promise<UserRole | null> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  if (!token) {
-    return null;
-  }
-
-  try {
-    const session = await verifySessionToken(token);
-    return session?.role || null;
-  } catch (error) {
-    if (error instanceof AuthConfigurationError) {
-      return null;
-    }
-    throw error;
-  }
-}
-
 function normalizeQueryValue(value: string | string[] | undefined) {
   const normalized = Array.isArray(value) ? value[0] : value;
   return normalized && normalized !== "all" ? normalized : null;
@@ -590,3 +571,5 @@ function parseDateOrNull(value: string | null, endOfDay = false) {
   }
   return parsed;
 }
+
+export default withCompanyRequest(RigProfilePage);

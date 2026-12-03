@@ -118,7 +118,7 @@ export default function SafetyIncidentsPage() {
             <div>
               <p className="font-medium">{officeQueue || !report.kind ? "Case " + report.id.slice(-8).toUpperCase() : incidentKinds[report.kind]}</p>
               <p className="text-sm text-ink-700">
-                {new Date((!officeQueue && report.occurredAt) || report.reportedAt).toLocaleString()} · {labels[report.state] ?? report.state}
+                {new Date((!officeQueue && report.occurredAt) || report.reportedAt).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })} · {labels[report.state] ?? report.state}
                 {reviewerQueue && report.location ? " · " + report.location : ""}
                 {reviewerQueue && report.highPotential ? " · High potential" : ""}
                 {reviewerQueue && report.state === "REPORTED" && report.injuryObserved ? " · Injury reported" : ""}

@@ -7,6 +7,7 @@ import {
   roundCurrency
 } from "@/lib/inventory-server";
 import { prisma } from "@/lib/prisma";
+import { requireCompanyId } from "@/lib/db/company-context";
 
 import type {
   DuplicateLinkedRecord,
@@ -22,6 +23,7 @@ import type {
   ResolveIntakeItemExistingRow,
   SkippedIntakeLine
 } from "./commit-types";
+import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
 
 export function normalizeLines(lines: IntakeLinePayload[]): {
   normalized: NormalizedIntakeLine[];
@@ -108,7 +110,7 @@ export async function resolveSupplier({
   existingSupplierId,
   supplierName
 }: {
-  tx: Prisma.TransactionClient;
+  tx: ScopedTransactionClient;
   existingSupplierId: string | null;
   supplierName: string;
 }) {
@@ -148,7 +150,7 @@ export async function resolveIntakeItem({
   supplierId,
   locationToId
 }: {
-  tx: Prisma.TransactionClient;
+  tx: ScopedTransactionClient;
   line: NormalizedIntakeLine;
   existingItemById: Map<string, ResolveIntakeItemExistingRow>;
   supplierId: string | null;
@@ -171,7 +173,7 @@ export async function resolveIntakeItem({
   const minimumStockLevel = parseNumeric(line.newItem?.minimumStockLevel);
 
   const skuConflict = await tx.inventoryItem.findUnique({
-    where: { sku: newItemSku },
+    where: { companyId_sku: { companyId: requireCompanyId("sku check"), sku: newItemSku } },
     select: { id: true }
   });
   const finalSku = skuConflict ? `${newItemSku}-${Math.random().toString(36).slice(2, 6).toUpperCase()}` : newItemSku;
@@ -374,7 +376,7 @@ export function deriveWorkflowTypeFromContext({
 }
 
 export function mapRequisitionTypeToWorkflowType(
-  requisitionType: "LIVE_PROJECT_PURCHASE" | "INVENTORY_STOCK_UP" | "MAINTENANCE_PURCHASE"
+  requisitionType: "LIVE_PROJECT_PURCHASE" | "INVENTORY_STOCK_UP" | "MAINTENANCE_PURCHASE" | "PROJECT_SERVICE"
 ): ReceiptWorkflowType {
   if (requisitionType === "MAINTENANCE_PURCHASE") {
     return "MAINTENANCE_PURCHASE";

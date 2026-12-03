@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { withPayVisibility } from "@/lib/pay-visibility-server";
 import { prisma } from "@/lib/prisma";
 import {
   parsePurchaseRequisitionPayload,
@@ -16,8 +17,9 @@ import {
   sortSpendingTransactions,
   type SpendingTransactionExpenseLike
 } from "@/lib/spending-transactions";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function getHandler(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:view");
   if (!auth.ok) {
     return auth.response;
@@ -67,7 +69,11 @@ export async function GET(request: NextRequest) {
         return null;
       }
       const payload = parsedPayload.payload;
-      if (payload.type !== "LIVE_PROJECT_PURCHASE" || payload.status !== "PURCHASE_COMPLETED") {
+      // GF-7: a posted service cost (truck/crane hire, fuel to rig) is a project purchase too, so it is listed here.
+      if (
+        (payload.type !== "LIVE_PROJECT_PURCHASE" && payload.type !== "PROJECT_SERVICE") ||
+        payload.status !== "PURCHASE_COMPLETED"
+      ) {
         return null;
       }
       return {
@@ -161,3 +167,6 @@ export async function GET(request: NextRequest) {
     rows: filteredRows
   });
 }
+
+// Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
+export const GET = withCompanyRequest(withPayVisibility(getHandler));

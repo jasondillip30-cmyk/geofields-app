@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 function parseRigStatus(value: unknown): RigStatus {
   if (typeof value !== "string") {
@@ -38,7 +39,7 @@ function parseRigCostAllocationBasis(value: unknown): RigCostAllocationBasis {
   return RigCostAllocationBasis.DAY;
 }
 
-export async function PUT(
+async function handlePUT(
   request: NextRequest,
   { params }: { params: Promise<{ rigId: string }> }
 ) {
@@ -101,7 +102,7 @@ export async function PUT(
   return NextResponse.json({ data: updated });
 }
 
-export async function DELETE(
+async function handleDELETE(
   request: NextRequest,
   { params }: { params: Promise<{ rigId: string }> }
 ) {
@@ -171,3 +172,6 @@ function parseNonNegativeNumber(value: unknown) {
   }
   return parsed;
 }
+
+export const PUT = withCompanyRequest(handlePUT);
+export const DELETE = withCompanyRequest(handleDELETE);
