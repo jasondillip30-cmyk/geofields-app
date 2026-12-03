@@ -4,7 +4,7 @@
 // (src/lib/auth/accounts/email-verification.ts) and the browser gets the 10-minute set-password step.
 import { NextResponse } from "next/server";
 
-import { findAccountForLogin, normaliseAccountEmail } from "@/lib/auth/accounts/accounts";
+import { findAccountForLogin, getAccountLanding, normaliseAccountEmail } from "@/lib/auth/accounts/accounts";
 import { accountSessionVersionOf, VERIFY_FAILURE_MESSAGE, type VerifyOwnerProof, type VerifyResult } from "@/lib/auth/accounts/email-verification";
 import { revokeLoginSession, SessionIssueError, type Amr } from "@/lib/auth/accounts/login-sessions";
 import { resolveSignedIn } from "@/lib/auth/active-session";
@@ -70,9 +70,31 @@ export function setVerifyStepCookie(response: NextResponse, value: string, maxAg
 }
 
 /**
+ * Scout block-5 F9: someone who signed up in this browser (the signup ticket matched, so `requiresNewPassword` is
+ * false), is not signed in, and has just proved the mailbox (code or link) has shown both things a password sign-in
+ * shows: the password they chose here and the address. So they land signed in (a `pwd` session, like POST
+ * /api/auth/login) instead of being sent to /login to type the same password again; an invite or join link they came
+ * from can then finish in this tab. Everything else is the sign-in's own rules: a company session for an enterable
+ * membership else the account session; Admin/Manager 2FA enrolment (`next` /account/security) comes from
+ * completeSignIn. An account that already has an authenticator (a legacy unverified account) goes to /login for the
+ * full second-factor step; a disabled account or a session that cannot be issued also falls back to /login.
+ */
+async function signInAfterTicketVerification(request: Request, accountId: string): Promise<NextResponse> {
+  const fallback = () => NextResponse.json({ verified: true, next: "/login" });
+  const account = await getAccountLanding(accountId);
+  if (!account || account.disabledAt || account.totpEnrolledAt) return fallback();
+  try {
+    return await completeSignIn({ accountId, amr: ["pwd"], ip: requestClientIp(request), event: "login", extra: { verified: true } });
+  } catch (error) {
+    if (!(error instanceof SessionIssueError)) throw error;
+    return fallback();
+  }
+}
+
+/**
  * The answer after a code or link check. Failure: one 400. Password cleared: the set-password step (and no session:
  * every session ended). Otherwise: a signed-in `account` session is re-issued (its company choice may change now that
- * the email is verified), a company session carries on, and a browser that is not signed in goes to /login.
+ * the email is verified), a company session carries on, and a browser that is not signed in but holds the matching signup ticket is signed in (F9, below).
  */
 export async function answerVerification(request: Request, verifier: Verifier, result: VerifyResult): Promise<NextResponse> {
   if (!result.ok) return verificationFailed();
@@ -97,6 +119,8 @@ export async function answerVerification(request: Request, verifier: Verifier, r
     }
   } else if (own) {
     response = NextResponse.json({ verified: true, next: null });
+  } else if (!verifier.signedIn) {
+    response = await signInAfterTicketVerification(request, result.accountId);
   } else {
     response = NextResponse.json({ verified: true, next: "/login" });
   }

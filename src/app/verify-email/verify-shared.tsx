@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { AuthBrandHeader } from "@/components/brand/brand";
 import { safeNextPath } from "@/lib/auth/safe-next-path";
-import { postLoginTarget } from "@/lib/auth/post-login";
+import { loginPageFor, postLoginTarget } from "@/lib/auth/post-login";
 import { pendingTokenPage } from "@/lib/auth/token-links";
 import type { UserRole } from "@/lib/types";
 
@@ -26,6 +26,8 @@ export type VerifyPayload = {
  * company picker. Same rules as after sign-in (src/lib/auth/post-login.ts; safeNextPath on every path).
  */
 export function landingFor(payload: VerifyPayload) {
+  // Not signed in (verified on another device, authenticator enrolled): the sign-in page, back to the invite after.
+  if (payload.next === "/login") return loginPageFor(pendingTokenPage());
   return postLoginTarget({ requested: null, serverNext: payload.next, role: payload.user?.role ?? null, pendingPage: pendingTokenPage() });
 }
 
@@ -57,7 +59,7 @@ export function SetPasswordForm({ onDone }: { onDone: (next: string) => void }) 
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) return setError(payload.message || "Could not set the password.");
       // Sentinel should-fix: the server-chosen next goes through safeNextPath ("/login" itself is never a ?next=).
-      onDone(safeNextPath(payload.next) ?? "/login");
+      onDone(safeNextPath(payload.next) ?? loginPageFor(pendingTokenPage()));
     } finally {
       setLoading(false);
     }

@@ -4,7 +4,7 @@ import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { safeNextPath } from "@/lib/auth/safe-next-path";
+import { safeAuthPush } from "@/lib/auth/post-login";
 import { useRole } from "@/components/layout/role-provider";
 
 import { BUTTON, Card, landingFor, SetPasswordForm, type VerifyPayload } from "../verify-shared";
@@ -37,14 +37,14 @@ function VerifyEmailLinkContent() {
       if (!response.ok) return setError(payload.message || "That link is not valid or has expired.");
       if (payload.setPassword) return setSetPassword(true);
       await refreshSession();
-      router.push(landingFor(payload));
+      router.push(safeAuthPush(landingFor(payload)));
       router.refresh();
     } finally {
       setLoading(false);
     }
   }
 
-  if (setPassword) return <Card title="Choose a new password"><SetPasswordForm onDone={(next) => router.push(safeNextPath(next) ?? "/login")} /></Card>;
+  if (setPassword) return <Card title="Choose a new password"><SetPasswordForm onDone={(next) => router.push(safeAuthPush(next, "/login"))} /></Card>;
   return (
     <Card title="Verify your email">
       <p className="mt-1 text-sm text-ink-600">Confirm that this is your email address.</p>

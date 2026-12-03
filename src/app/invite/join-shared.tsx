@@ -115,12 +115,12 @@ export function JoinCard({ kind, legacyToken }: { kind: Kind; legacyToken?: stri
         {signIn && (
           <p className="text-sm text-ink-700">
             <Link className="text-brand-700 underline" href={`/login?next=${encodeURIComponent(here)}`}>Sign in</Link> or{" "}
-            <Link className="text-brand-700 underline" href="/signup">create an account</Link> first, then open this link again.
+            <Link className="text-brand-700 underline" href="/signup">create an account</Link> first; you will come back to this page to finish.
           </p>
         )}
         {verify && (
           <p className="text-sm text-ink-700">
-            Verify your email address first: <Link className="text-brand-700 underline" href="/verify-email">enter your code</Link>, then open this link again.
+            Verify your email address first: <Link className="text-brand-700 underline" href="/verify-email">enter your code</Link>; you will come back to this page to finish.
           </p>
         )}
         <button type="button" disabled={loading || !token} onClick={() => void accept()} className={BUTTON}>

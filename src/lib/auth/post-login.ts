@@ -28,3 +28,18 @@ export function postLoginTarget(input: { requested: string | null; serverNext: u
   }
   return role ? getDefaultRouteForRole(role) : "/";
 }
+
+/**
+ * Scout block-5 F9: where someone goes when verification (or setting a new password after it) did NOT sign them in
+ * (another device, an authenticator already enrolled, a session that could not be issued): the sign-in page, which
+ * brings them back to the invite or join page whose token still waits in this tab.
+ */
+export function loginPageFor(pendingPage?: string | null): string {
+  return pendingPage && JOIN_PAGES.test(pendingPage) ? `/login?next=${encodeURIComponent(pendingPage)}` : "/login";
+}
+
+/** A path the verify pages may push: the sign-in page (bare or with a join page to return to), else safeNextPath. */
+export function safeAuthPush(path: unknown, fallback = "/"): string {
+  if (typeof path === "string" && /^\/login(\?next=%2F(invite|join))?$/.test(path)) return path;
+  return safeNextPath(path) ?? fallback;
+}

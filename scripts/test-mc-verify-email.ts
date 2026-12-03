@@ -62,7 +62,7 @@ async function main() {
   try {
     assert.equal(await base.account.count(), 0, "start with an empty disposable database");
 
-    // 1. Same browser (signup ticket), not signed in: code verifies, password kept, -> /login; ticket cookie cleared.
+    // 1. Same browser (signup ticket), not signed in: code verifies, password kept, signed in (F9); ticket cookie cleared.
     const s1 = await doSignup("same@example.invalid", "first long password");
     const t1 = s1.set.gf_signup!;
     const c1 = lastCode("same@example.invalid");
@@ -74,7 +74,9 @@ async function main() {
     }
     const ok1 = await post(verifyCode, "/api/auth/verify-email", { email: " SAME@example.invalid ", code: c1.code }, { gf_signup: t1 });
     assert.equal(ok1.status, 200);
-    assert.deepEqual(ok1.body, { verified: true, next: "/login" });
+    // F9 (Scout block 5): the signup browser lands signed in (a verified account with no company: the picker).
+    assert.deepEqual(ok1.body, { verified: true, user: null, needs2faEnrollment: false, emailVerified: true, next: "/choose-company" });
+    assert.ok(ok1.set.gf_session, "signed in");
     assert.equal(ok1.set.gf_signup, "", "signup ticket cleared");
     assert.ok((await base.account.findUniqueOrThrow({ where: { email: "same@example.invalid" } })).emailVerifiedAt);
     const again = await post(verifyCode, "/api/auth/verify-email", { email: "same@example.invalid", code: c1.code }, { gf_signup: t1 });
@@ -162,7 +164,8 @@ async function main() {
       assert.deepEqual({ status: r.status, message: r.body.message }, failed);
     }
     const v6 = await post(verifyLink, "/api/auth/verify-email/link", { token: k6 }, { gf_signup: s6.set.gf_signup! });
-    assert.deepEqual(v6.body, { verified: true, next: "/login" });
+    assert.equal(v6.body.next, "/choose-company", "link, same browser: signed in (F9)");
+    assert.ok(v6.set.gf_session);
     assert.equal((await post(verifyLink, "/api/auth/verify-email/link", { token: k6 }, { gf_signup: s6.set.gf_signup! })).status, 400, "link single use");
     assert.equal((await signIn("link@example.invalid", "link long password")).status, 200);
     await doSignup("link2@example.invalid", "link2 long password");
@@ -186,7 +189,8 @@ async function main() {
     assert.ok(live.ticketHash, "same browser: ticket carried over");
     assert.equal((await post(verifyLink, "/api/auth/verify-email/link", { token: first.token }, { gf_signup: s7.set.gf_signup! })).status, 400, "replaced code dead");
     const v7 = await post(verifyCode, "/api/auth/verify-email", { email: "resend@example.invalid", code: second.code }, { gf_signup: s7.set.gf_signup! });
-    assert.deepEqual(v7.body, { verified: true, next: "/login" }, "carried ticket keeps the password");
+    assert.equal(v7.body.next, "/choose-company", "carried ticket keeps the password (and signs in, F9)");
+    assert.ok(v7.set.gf_session);
     await backdate("resend@example.invalid");
     await post(resend, "/api/auth/verify-email/resend", { email: "resend@example.invalid" }, { gf_signup: s7.set.gf_signup! });
     assert.equal(lastCode("resend@example.invalid").code, second.code, "verified: nothing sent");

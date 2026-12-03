@@ -47,8 +47,8 @@ for (const file of ["src/app/verify-email/page.tsx", "src/app/verify-email/link/
   assert.doesNotMatch(src, /router\.(push|replace)\(typeof (r\.)?payload\.next/, `${file}: raw next pushed`);
   assert.doesNotMatch(src, /onDone\(typeof payload\.next/, `${file}: raw next handed on`);
   assert.doesNotMatch(src, /onDone=\{\(next\) => router\.push\(next\)\}/, `${file}: SetPasswordForm next pushed raw`);
-  assert.match(src, /safeNextPath\(|postLoginTarget\(/, `${file} uses the helper`);
+  assert.match(src, /safeNextPath\(|postLoginTarget\(|safeAuthPush\(/, `${file} uses the helper`);
 }
-assert.match(readFileSync("src/app/verify-email/page.tsx", "utf8"), /router\.push\(safeNextPath\(next\) \?\? "\/"\)/);
-assert.match(readFileSync("src/app/verify-email/verify-shared.tsx", "utf8"), /onDone\(safeNextPath\(payload\.next\) \?\? "\/login"\)/);
+assert.match(readFileSync("src/app/verify-email/page.tsx", "utf8"), /router\.push\(safeAuthPush\(next\)\)/);
+assert.match(readFileSync("src/app/verify-email/verify-shared.tsx", "utf8"), /onDone\(safeNextPath\(payload\.next\) \?\? loginPageFor\(pendingTokenPage\(\)\)\)/);
 console.log(`safe next path passed: ${refused.length} attack values refused, ${allowed.length} same-origin paths kept`);
