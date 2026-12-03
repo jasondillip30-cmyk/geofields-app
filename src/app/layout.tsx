@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Manrope, Space_Grotesk } from "next/font/google";
 import type { ReactNode } from "react";
 import { cookies, headers } from "next/headers";
@@ -11,6 +11,7 @@ import { AuthConfigurationError } from "@/lib/auth/secret";
 import { layoutSessionRedirect } from "@/lib/auth/page-gate";
 import { PROTECTED_PAGE_HEADER, SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
 import { resolveActiveSessionToken } from "@/lib/auth/active-session";
+import { BRAND } from "@/lib/brand";
 import type { UserRole } from "@/lib/types";
 
 const manrope = Manrope({
@@ -25,10 +26,16 @@ const spaceGrotesk = Space_Grotesk({
   display: "swap"
 });
 
+// Brand guidelines section 11: default title "Gevro", pages "Page | Gevro"; icons come from src/app/icon.svg,
+// favicon.ico and apple-icon.png (Next file conventions); the manifest from src/app/manifest.ts.
 export const metadata: Metadata = {
-  title: "GeoFields Operations Dashboard",
-  description:
-    "Internal operations intelligence platform for drilling activities, finance tracking, rig performance, and maintenance workflows."
+  title: { default: BRAND.name, template: `%s | ${BRAND.name}` },
+  description: BRAND.description,
+  applicationName: BRAND.name
+};
+
+export const viewport: Viewport = {
+  themeColor: BRAND.themeColor
 };
 
 export default async function RootLayout({

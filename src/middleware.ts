@@ -33,6 +33,9 @@ function isPublicAsset(pathname: string) {
       "/drilling-shift-log.mjs", "/offline-drilling-shift-ui.mjs", "/offline-safety.mjs"].includes(pathname) ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon.ico") ||
+    // Brand icons and the web app manifest (brand assets only; they must load on the sign-in page).
+    ["/icon.svg", "/apple-icon.png", "/manifest.webmanifest"].includes(pathname) ||
+    pathname.startsWith("/brand/") ||
     pathname.startsWith("/images") ||
     pathname.startsWith("/public")
   );
