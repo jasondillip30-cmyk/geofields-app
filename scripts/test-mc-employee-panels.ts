@@ -27,7 +27,7 @@ function checkSource() {
   const panel = fs.readFileSync("src/components/employees/member-access-panels.tsx", "utf8");
   const page = fs.readFileSync("src/app/employees/page.tsx", "utf8");
   const urls = [...panel.matchAll(/call\(`?"?([^`",]+)[`"]/g)].map((m) => m[1]).sort();
-  assert.deepEqual(urls, ["/api/join-links", "/api/join-links", "/api/join-links/${link.id}", "/api/members/${member.id}/${action}"], "existing APIs only");
+  assert.deepEqual(urls, ["/api/invites", "/api/invites", "/api/invites", "/api/join-links", "/api/join-links", "/api/join-links/${link.id}", "/api/members/${member.id}/${action}"], "existing APIs only");
   assert.match(panel, /import \{ PRODUCT_NAME \} from "@\/lib\/brand";/);
   assert.match(panel, /import \{ AppIcon \} from "@\/components\/brand\/brand";/);
   assert.ok(!panel.includes(BRAND.name) && !/GeoFields/i.test(panel), "no hard-coded product or tenant name");
@@ -36,7 +36,7 @@ function checkSource() {
   for (const role of roles) assert.ok(joinLinkRoleAllowed(role as never, "cmp_other"), `join-link role ${role} is accepted in any company`);
   assert.ok(!/qrcode|qr-code/i.test(panel), "no QR library");
   const gate = page.slice(page.indexOf('<AccessGate permission="employees:manage">\n          <PendingApprovalsPanel'));
-  assert.ok(gate.startsWith('<AccessGate permission="employees:manage">') && gate.includes("<JoinLinksPanel />"), "both panels behind employees:manage");
+  assert.ok(gate.startsWith('<AccessGate permission="employees:manage">') && gate.includes("<OpenInvitesPanel />") && gate.includes("<JoinLinksPanel />"), "all panels behind employees:manage");
 }
 
 async function main() {

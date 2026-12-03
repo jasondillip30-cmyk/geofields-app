@@ -15,7 +15,8 @@ import { prisma } from "@/lib/prisma";
 import { tokenLinkPath } from "@/lib/auth/token-links";
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-export const INVITE_SENT_MESSAGE = "Invite sent.";
+// Wave 1 (plan 9, Resend deferred): nothing is mailed yet, so the answer says the invite exists and the Admin sends the link.
+export const INVITE_SENT_MESSAGE = "Invite created. Copy its link and send it to the person.";
 export const JOIN_LINK_DEFAULT_DAYS = 7;
 export const JOIN_LINK_MAX_DAYS = 14; // Sentinel B2-09: a shared link is a standing credential; two weeks at most
 export const INVITE_PAGE = "/invite";
@@ -36,7 +37,13 @@ export const ALREADY_MEMBER_CODE = "ALREADY_MEMBER";
  * sent, no invite row) with that member's Employees row, since a role is changed there, not by a new invite. This
  * names only someone the inviter can already see in their own Employees list; other companies are never read.
  */
-export async function createInvite(actor: InviteActor, email: string, role: UserRole, now = new Date()) {
+export type CreatedInvite = { linkPath: string; expiresAt: Date };
+
+/**
+ * Wave 1 (plan 9): returns the link (shown once to the Admin or Manager who made it, who copies it to the person; only its hash is stored) or
+ * null when nothing was created (a live invite above the actor's reach was kept). The mail interface still gets the same message (a stub until Resend).
+ */
+export async function createInvite(actor: InviteActor, email: string, role: UserRole, now = new Date()): Promise<CreatedInvite | null> {
   const companyId = requireCompanyId("createInvite");
   if (!canGrantRole(actor.role, role, companyId)) throw new InviteRuleError("You cannot invite someone with this role.", 403);
   const member = await activeMemberWithEmail(companyId, email);
@@ -63,9 +70,11 @@ export async function createInvite(actor: InviteActor, email: string, role: User
     });
     return tx.company.findUniqueOrThrow({ where: { id: companyId }, select: { name: true } });
   });
-  if (!company) return;
+  if (!company) return null;
   // The mail names only this company, the inviter and the link (spec 3.3); stub until Resend is configured.
-  await getAccountMailer().send({ kind: "invite", to: email, companyName: company.name, inviterName: actor.name, linkPath: tokenLinkPath("invite", token), expiresAt });
+  const linkPath = tokenLinkPath("invite", token);
+  await getAccountMailer().send({ kind: "invite", to: email, companyName: company.name, inviterName: actor.name, linkPath, expiresAt });
+  return { linkPath, expiresAt };
 }
 
 export async function listOpenInvites(now = new Date()) {

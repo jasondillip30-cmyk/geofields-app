@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
+import { ShownOnceLink } from "@/components/employees/member-access-panels";
 import { AccessGate } from "@/components/layout/access-gate";
 import { PRODUCT_NAME } from "@/lib/brand";
 import { Card } from "@/components/ui/card";
@@ -56,6 +57,7 @@ function EmployeeSetupPageContent() {
   const [error, setError] = useState<string | null>(null);
   // Bore (block 4): inviting someone who is already a member links to their row instead.
   const [memberRowId, setMemberRowId] = useState<string | null>(null);
+  const [inviteUrl, setInviteUrl] = useState<{ email: string; url: string } | null>(null);
   const [hydratedEmployeeId, setHydratedEmployeeId] = useState("");
 
   const loadEmployees = useCallback(async () => {
@@ -115,6 +117,7 @@ function EmployeeSetupPageContent() {
     setError(null);
     setMemberRowId(null);
     setNotice(null);
+    setInviteUrl(null);
 
     try {
       const isUpdate = Boolean(form.id);
@@ -139,10 +142,17 @@ function EmployeeSetupPageContent() {
         return;
       }
 
+      // Wave 1 (plan 9, Resend deferred): nothing is mailed; an invite answers with its link, shown once, for you to send to the person.
+      const created = isUpdate ? null : await response.clone().json().catch(() => null);
       setForm(emptyForm);
       setHydratedEmployeeId("");
       await loadEmployees();
-      setNotice(isUpdate ? "Employee updated successfully." : `Invite sent. They join ${PRODUCT_NAME} with the link in the email.`);
+      if (!isUpdate && created?.linkPath) {
+        setInviteUrl({ email: form.email, url: `${window.location.origin}${created.linkPath}` });
+        setNotice(`Invite created. Copy the link below and send it to them yourself; they join ${PRODUCT_NAME} with it.`);
+      } else {
+        setNotice(isUpdate ? "Employee updated successfully." : "This address already has an open invite from someone with more access. Ask them, or revoke it first.");
+      }
     } finally {
       setSaving(false);
     }
@@ -182,6 +192,8 @@ function EmployeeSetupPageContent() {
               {notice}
             </p>
           ) : null}
+
+          {inviteUrl ? <ShownOnceLink url={inviteUrl.url} heading={`Invite link for ${inviteUrl.email}. Copy it now; it is shown only once.`} testId="invite-link-url" /> : null}
 
           <form onSubmit={saveEmployee} className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {/* Inviting: email and role only; the person adds their name and password when they accept. Editing: the

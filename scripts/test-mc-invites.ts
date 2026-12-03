@@ -93,7 +93,10 @@ async function main() {
     for (const [actor, email, role] of [[tManagerA, " NEWBIE@example.invalid ", "FIELD"], [tAdminA, "nobody@example.invalid", "MANAGER"], [tAdminA, adminB.email, "OFFICE"]] as const) {
       const r = await json(invite(req("/api/invites", actor, "POST", { email, role, companyId: B })));
       assert.equal(r.status, 202, email);
-      assert.deepEqual(r.body, { message: INVITE_SENT_MESSAGE });
+      // Same answer for any address (Wave 1: plus this invite's own link, which is the Admin's to copy; its shape is the same everywhere).
+      assert.deepEqual(Object.keys(r.body).sort(), ["expiresAt", "linkPath", "message"]);
+      assert.equal(r.body.message, INVITE_SENT_MESSAGE);
+      assert.match(String(r.body.linkPath), /^\/invite#token=[A-Za-z0-9_-]{43}$/);
     }
     assert.equal(mail.length, 3);
     assert.equal((await json(invite(req("/api/invites", tAdminA, "POST", { email: officeA.email, role: "OFFICE" })))).status, 409, "already a member here");

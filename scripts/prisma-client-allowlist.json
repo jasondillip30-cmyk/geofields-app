@@ -76,6 +76,7 @@
     "scripts/test-mc-receipt-queue-429.ts": "Wave 1 queue-cap regression test: base client seeds an Admin membership and counts expenses (synthetic, local disposable Postgres)",
     "scripts/test-mc-invite-verifies.ts": "Wave 1 invite-verifies regression test: base client seeds an Admin and accounts, reads accounts, tokens and sessions (synthetic, local disposable Postgres)",
     "scripts/test-mc-approval-verifies.ts": "Wave 1 approval-verifies regression test: base client seeds a second company, join links and unverified accounts, reads accounts, tokens and audit rows (synthetic, local disposable Postgres)",
+    "scripts/test-mc-invite-copy-link.ts": "Wave 1 invite copy-link regression test: base client seeds Admin/Manager/Office memberships and reads invites and audit rows (synthetic, local disposable Postgres)",
     "scripts/test-mc-signup-detour.ts": "Scout block-5 F9 regression test: base client seeds a company, join link, invite and account flags (synthetic, local disposable Postgres)"
   }
 }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { JoinLinksPanel, PendingApprovalsPanel } from "@/components/employees/member-access-panels";
+import { JoinLinksPanel, OpenInvitesPanel, PendingApprovalsPanel } from "@/components/employees/member-access-panels";
 import { AccessGate } from "@/components/layout/access-gate";
 import { Card, MetricCard } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
@@ -101,6 +101,7 @@ export default function EmployeesPage() {
 
         <AccessGate permission="employees:manage">
           <PendingApprovalsPanel employees={employees} onChanged={loadEmployees} />
+          <OpenInvitesPanel />
           <JoinLinksPanel />
         </AccessGate>
 
