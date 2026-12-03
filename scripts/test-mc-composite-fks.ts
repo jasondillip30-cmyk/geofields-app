@@ -18,15 +18,15 @@ async function main() {
   try {
     const all = await listForeignKeys(db);
     const tenantTables = new Set(all.filter((f) => f.refTable === "Company").map((f) => f.table));
-    assert.equal(tenantTables.size, 42, "42 tenant tables have the Company FK");
+    assert.equal(tenantTables.size, 44, "44 tenant tables (42 + UserInvite + JoinLink) have the Company FK");
     const single = all.filter((f) => f.columns.length === 1 && f.columns[0] !== "companyId" && tenantTables.has(f.table) && tenantTables.has(f.refTable));
     const composite = all.filter((f) => f.columns.length === 2 && f.columns[0] === "companyId");
     const missing = single.filter((f) => !composite.some((c) => c.table === f.table && c.columns[1] === f.columns[0] && c.refTable === f.refTable && c.refColumns.join() === "companyId,id"));
     assert.deepEqual(missing.map((f) => `${f.table}.${f.columns[0]} -> ${f.refTable}`), [], "tenant FKs without a composite companion");
     assert.equal(composite.length, single.length, "no stray composite FKs");
-    // FKs from tenant tables to global tables: only Company and Role are allowed.
+    // FKs from tenant tables to global tables: only Company, Role and Account (the membership's person; spec 10 item 3).
     const toGlobal = all.filter((f) => tenantTables.has(f.table) && !tenantTables.has(f.refTable)).map((f) => f.refTable);
-    assert.deepEqual([...new Set(toGlobal)].sort(), ["Company", "Role"]);
+    assert.deepEqual([...new Set(toGlobal)].sort(), ["Account", "Company", "Role"]);
 
     // Two companies with a full synthetic graph each.
     assert.equal(await db.user.count(), 0, "start with an empty disposable database");

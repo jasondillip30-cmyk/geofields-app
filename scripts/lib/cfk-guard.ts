@@ -15,8 +15,17 @@ const ADD_CFK_IN_LATER_MIGRATION = /\('(\w+)',\s*'(\w+)',\s*'(\w+)'\)/g;
 export type Cfk = { child: string; col: string; parent: string };
 const key = (c: Cfk) => `${c.child}.${c.col} -> ${c.parent}`;
 
+const CFK_VALUES_BLOCK = /FROM\s*\(\s*VALUES([\s\S]*?)\)\s*AS\s+v\s*\(\s*child\s*,\s*col\s*,\s*parent\s*\)/gi;
+
+/** The ('Child', 'col', 'Parent') rows of the cfk VALUES blocks (other quoted triples, e.g. enum labels, are ignored). */
 export function parseCfkMigration(sql: string): Cfk[] {
-  return [...sql.matchAll(ADD_CFK_IN_LATER_MIGRATION)].map((m) => ({ child: m[1], col: m[2], parent: m[3] }));
+  const out: Cfk[] = [];
+  const blocks = [...sql.matchAll(CFK_VALUES_BLOCK)];
+  if (blocks.length === 0) return [...sql.matchAll(ADD_CFK_IN_LATER_MIGRATION)].map((m) => ({ child: m[1], col: m[2], parent: m[3] }));
+  for (const block of blocks) {
+    for (const m of block[1].matchAll(ADD_CFK_IN_LATER_MIGRATION)) out.push({ child: m[1], col: m[2], parent: m[3] });
+  }
+  return out;
 }
 
 export function tenantRelationsFromSchema(schema: string): Cfk[] {

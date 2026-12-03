@@ -26,7 +26,9 @@ const KEPT_NON_COMPANY_UNIQUES: Record<string, string> = {
   "ProjectOperatingCostCorrection:expenseId": "one-to-one with an expense (global cuid)",
   "InventoryMovement:reversalOfId": "one-to-one with the reversed movement (global cuid)",
   "InventoryUsageRequestBatchLine:batchId+itemId": "keyed by a batch (global cuid)",
-  "SafetyIncident:reportedById+submissionKey": "idempotency key per reporting user (global cuid)"
+  "SafetyIncident:reportedById+submissionKey": "idempotency key per reporting user (global cuid)",
+  "UserInvite:tokenHash": "SHA-256 of a 32-byte random token: globally unique by construction (spec 1, 3.3)",
+  "JoinLink:tokenHash": "SHA-256 of a 32-byte random token: globally unique by construction (spec 1, 3.3)"
 };
 
 /** (table, column) pairs that were global before this change and are (companyId, column) now. */

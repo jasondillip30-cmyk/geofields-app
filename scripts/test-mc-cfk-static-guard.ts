@@ -5,7 +5,7 @@ import { CFK_MIGRATION, checkCfk, checkRepoCfk, parseCfkMigration } from "./lib/
 
 const repo = checkRepoCfk();
 assert.deepEqual(repo.failures, [], repo.failures.join("\n"));
-assert.equal(repo.count, 102, "102 tenant -> tenant relations, each with a cfk_ FK");
+assert.equal(repo.count, 106, "106 tenant -> tenant relations (102 + invite/join-link creator and the membership invite/join-link links), each with a cfk_ FK");
 
 const schema = `model Project {
   id String @id
@@ -45,6 +45,10 @@ assert.match(checkCfk(schema, [b2, drop]).join("\n"), /drops a cfk_\* composite 
 // Re-adding the transitional default is caught.
 const def = { name: "20270101000001_x", sql: `ALTER TABLE "Project" ALTER COLUMN "companyId" SET DEFAULT 'cmp_geofields';` };
 assert.match(checkCfk(schema, [b2, def]).join("\n"), /adds DEFAULT 'cmp_geofields'/);
+// Enum labels in a later migration are not cfk rows when the migration has a real cfk VALUES block.
+const enumAndBlock = "CREATE TYPE \"S\" AS ENUM ('PENDING', 'ACTIVE', 'REMOVED');\n-- cfk_\nFOR r IN SELECT * FROM (VALUES\n  ('Rig', 'clientId', 'Client')\n  ) AS v(child, col, parent) LOOP";
+assert.deepEqual(parseCfkMigration(enumAndBlock), [{ child: "Rig", col: "clientId", parent: "Client" }]);
+assert.deepEqual(checkCfk(schema2, [b2, { name: "20270101000000_add_rig_cfk", sql: enumAndBlock }]), []);
 // Missing B2 is caught.
 assert.match(checkCfk(schema, []).join(), /missing migration/);
 

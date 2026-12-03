@@ -14,7 +14,14 @@ export const GLOBAL_MODELS = [
   "PlatformAdmin",
   "PlatformAuditLog",
   "PlatformAccessGrant",
-  "LoginThrottle"
+  "LoginThrottle",
+  // Accounts (spec section 1, 3.1/3.2): one per person across companies; only src/lib/auth/accounts/* touches them.
+  "Account",
+  "AccountIdentity",
+  "AccountRecoveryCode",
+  "AccountToken",
+  "LoginSession",
+  "AccountEvent"
 ] as const;
 
 export type SchemaModel = { name: string; body: string };

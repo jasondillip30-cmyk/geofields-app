@@ -213,6 +213,8 @@ model Company {
   updatedAt    DateTime           @updatedAt
 
   users                           User[]
+  userInvites                     UserInvite[]
+  joinLinks                       JoinLink[]
   clients                         Client[]
   projects                        Project[]
   projectBillingRateItems         ProjectBillingRateItem[]
@@ -297,10 +299,25 @@ model User {
   updatedBudgetPlans                    BudgetPlan[]                 @relation("budgetPlanUpdater")
   copilotChatThreads                    CopilotChatThread[]
   createdProjectLaborEntries            ProjectLaborEntry[]          @relation("projectLaborEntryCreator")
+  /// Accounts and memberships (spec multi-company.md section 1, 3.2, 3.3; Jason Dec 2 10:18 PM): this row is the
+  /// membership of `account` in `company`. Expand phase: nullable until the backfill and the contract migration.
+  accountId                             String?
+  account                               Account?                     @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  status                                MembershipStatus             @default(ACTIVE)
+  removedAt                             DateTime?
+  inviteId                              String?
+  invite                                UserInvite?                  @relation("membershipInvite", fields: [inviteId], references: [id], onDelete: Restrict)
+  joinLinkId                            String?
+  joinLink                              JoinLink?                    @relation("membershipJoinLink", fields: [joinLinkId], references: [id], onDelete: Restrict)
+  createdInvites                        UserInvite[]                 @relation("userInviteCreator")
+  createdJoinLinks                      JoinLink[]                   @relation("joinLinkCreator")
+  loginSessions                         LoginSession[]
 
   @@unique([companyId, id])
   @@unique([companyId, email])
+  @@unique([companyId, accountId])
   @@index([companyId, role, isActive])
+  @@index([accountId])
 }
 
 model Role {
@@ -1440,4 +1457,175 @@ model AppSetting {
   updatedAt   DateTime @updatedAt
 
   @@id([companyId, key])
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Accounts and memberships (spec multi-company.md section 1, 3.1-3.3; Jason Dec 2, 2026 10:18 PM and 10:23 PM).
+// Account* and LoginSession are global (no companyId, no RLS) and only src/lib/auth/accounts/* touches them.
+// Nothing here may hold a date of birth, an ID number, an address or bank details (tenant-schema-guard).
+
+enum MembershipStatus {
+  PENDING
+  ACTIVE
+  REMOVED
+}
+
+enum AccountTokenKind {
+  VERIFY_EMAIL
+  PASSWORD_RESET
+}
+
+enum AuthProvider {
+  GOOGLE
+}
+
+/// Global. One per person. email is unique, stored trim+lowercase (DB CHECK). passwordHash is null for Google-only.
+model Account {
+  id               String                @id @default(cuid())
+  email            String                @unique
+  emailVerifiedAt  DateTime?
+  firstName        String
+  surname          String
+  passwordHash     String?
+  /// E.164, never verified in v1.
+  phone            String?
+  /// Private Blob key accounts/<accountId>/...
+  photoKey         String?
+  locale           String                @default("en")
+  /// Account counter (`sv`): password change/reset, any 2FA change, Google link, log out everywhere, disable.
+  sessionVersion   Int                   @default(1)
+  /// AES-256-GCM under TOTP_ENC_KEY (src/lib/auth/accounts/totp.ts).
+  totpSecretEnc    String?
+  totpEnrolledAt   DateTime?
+  totpLastStep     Int?
+  lastMembershipId String?
+  disabledAt       DateTime?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+  memberships      User[]
+  identities       AccountIdentity[]
+  recoveryCodes    AccountRecoveryCode[]
+  tokens           AccountToken[]
+  loginSessions    LoginSession[]
+  events           AccountEvent[]
+  acceptedInvites  UserInvite[]          @relation("inviteAcceptedAccount")
+}
+
+/// Global. External sign-in link (Google `sub`); matched on (provider, subject), never on email.
+model AccountIdentity {
+  id          String       @id @default(cuid())
+  accountId   String
+  account     Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  provider    AuthProvider
+  subject     String
+  emailAtLink String
+  linkedAt    DateTime     @default(now())
+
+  @@unique([provider, subject])
+  @@index([accountId])
+}
+
+/// Global. 10 single-use recovery codes per account; hashes only.
+model AccountRecoveryCode {
+  id        String    @id @default(cuid())
+  accountId String
+  account   Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([accountId])
+}
+
+/// Global. Email verification and password reset. Hashes only: linkTokenHash = SHA-256 of the link token,
+/// codeHash = HMAC-SHA256(VERIFY_CODE_PEPPER, id + code), ticketHash = SHA-256 of the signup ticket cookie.
+model AccountToken {
+  id            String           @id @default(cuid())
+  kind          AccountTokenKind
+  accountId     String
+  account       Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  email         String
+  linkTokenHash String           @unique
+  codeHash      String?
+  ticketHash    String?
+  attempts      Int              @default(0)
+  sentAt        DateTime         @default(now())
+  expiresAt     DateTime
+  usedAt        DateTime?
+  revokedAt     DateTime?
+
+  @@index([accountId, kind, sentAt])
+}
+
+/// Global. One row per issued token (`jti`); logout, switching and "log out everywhere" revoke rows.
+model LoginSession {
+  id           String    @id @default(cuid())
+  accountId    String
+  account      Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  /// Null for a company-less (`account`) session.
+  membershipId String?
+  membership   User?     @relation(fields: [membershipId], references: [id], onDelete: Restrict)
+  amr          String[]
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([accountId, revokedAt])
+  @@index([membershipId, revokedAt])
+}
+
+/// Global. Account-level security log (login, google link, 2FA change, recovery code used, password, switch).
+model AccountEvent {
+  id          String   @id @default(cuid())
+  accountId   String
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  type        String
+  ipHash      String?
+  detailsJson String   @default("{}")
+  at          DateTime @default(now())
+
+  @@index([accountId, at])
+}
+
+/// Tenant. Email invite (spec 3.3): SHA-256 of a 32-byte token, 7-day expiry, single use, one open per (company, email).
+model UserInvite {
+  id                String    @id @default(cuid())
+  companyId         String
+  company           Company   @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  email             String
+  role              UserRole
+  tokenHash         String    @unique
+  expiresAt         DateTime
+  acceptedAt        DateTime?
+  acceptedAccountId String?
+  acceptedAccount   Account?  @relation("inviteAcceptedAccount", fields: [acceptedAccountId], references: [id], onDelete: Restrict)
+  revokedAt         DateTime?
+  createdById       String
+  createdBy         User      @relation("userInviteCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt         DateTime  @default(now())
+  memberships       User[]    @relation("membershipInvite")
+
+  @@unique([companyId, id])
+  @@index([companyId, email])
+}
+
+/// Tenant. Revocable join link (spec 3.3): hash-only token; role is never ADMIN or MANAGER (DB CHECK).
+model JoinLink {
+  id               String    @id @default(cuid())
+  companyId        String
+  company          Company   @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tokenHash        String    @unique
+  role             UserRole
+  requiresApproval Boolean   @default(true)
+  expiresAt        DateTime
+  maxUses          Int?
+  useCount         Int       @default(0)
+  revokedAt        DateTime?
+  createdById      String
+  createdBy        User      @relation("joinLinkCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt        DateTime  @default(now())
+  memberships      User[]    @relation("membershipJoinLink")
+
+  @@unique([companyId, id])
+  @@index([companyId, createdAt])
 }

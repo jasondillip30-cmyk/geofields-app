@@ -131,15 +131,24 @@ export async function seedSyntheticRows(db: PrismaClient, options: { rowsPerTabl
   const rowsPerTable = options.rowsPerTable ?? 2;
   const prefix = options.prefix ?? "mc";
   assert.match(prefix, /^[a-z0-9]+$/);
-  const skip = new Set(["Company", ...(options.skipTables ?? [])]);
+  // Global tables (Company, account tables) are not tenant data: not seeded here.
+  const skip = new Set(["Company", "Account", "AccountIdentity", "AccountRecoveryCode", "AccountToken", "LoginSession", "AccountEvent", ...(options.skipTables ?? [])]);
   const tables = (await listAppTables(db)).filter((t) => !skip.has(t));
   const fks = (await listForeignKeys(db)).filter((fk) => fk.columns.length === 1 || !fk.columns.includes("companyId"));
   const singleFks = fks.filter((fk) => fk.columns.length === 1 && fk.refTable !== "Company");
   // Topological order on FKs (ignore self references).
-  const deps = new Map(tables.map((t) => [t, new Set(singleFks.filter((f) => f.table === t && f.refTable !== t && tables.includes(f.refTable)).map((f) => f.refTable))]));
+  // A cycle through a nullable FK (User.inviteId <-> UserInvite.createdById) is broken by ordering on the
+  // required FKs only for the tables stuck in it; their optional FK then stays NULL when the parent comes later.
+  const nullable = new Set((await db.$queryRawUnsafe<Array<{ t: string; c: string }>>(
+    `SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema = 'public' AND is_nullable = 'YES'`)).map((r) => `${r.t}.${r.c}`));
+  const depsOf = (t: string, requiredOnly: boolean) => new Set(singleFks.filter((f) => f.table === t && f.refTable !== t && tables.includes(f.refTable)
+    && !(requiredOnly && nullable.has(`${t}.${f.columns[0]}`))).map((f) => f.refTable));
+  const deps = new Map(tables.map((t) => [t, depsOf(t, false)]));
+  const requiredDeps = new Map(tables.map((t) => [t, depsOf(t, true)]));
   const ordered: string[] = [];
   while (ordered.length < tables.length) {
-    const ready = tables.filter((t) => !ordered.includes(t) && [...deps.get(t)!].every((d) => ordered.includes(d)));
+    let ready = tables.filter((t) => !ordered.includes(t) && [...deps.get(t)!].every((d) => ordered.includes(d)));
+    if (ready.length === 0) ready = tables.filter((t) => !ordered.includes(t) && [...requiredDeps.get(t)!].every((d) => ordered.includes(d))).slice(0, 1);
     assert.ok(ready.length > 0, "FK cycle in synthetic seeder: " + tables.filter((t) => !ordered.includes(t)).join(","));
     ordered.push(...ready);
   }
@@ -173,11 +182,13 @@ export async function seedSyntheticRows(db: PrismaClient, options: { rowsPerTabl
         else if (fk) value = null;
         else if (col.is_nullable === "YES" || col.column_default !== null) value = null;
         else if (col.data_type === "ARRAY") value = "{}";
+        else if (table === "JoinLink" && name === "role") value = "FIELD"; // DB CHECK: never ADMIN or MANAGER
         else if (col.data_type === "USER-DEFINED") value = enumFirst.get(col.udt_name) ?? null;
         else if (["int2", "int4", "int8", "float4", "float8", "numeric"].includes(col.udt_name)) value = String(n);
         else if (col.udt_name === "bool") value = "false";
         else if (col.udt_name.startsWith("timestamp") || col.udt_name === "date") value = new Date(Date.UTC(2026, 0, n)).toISOString();
         else if (col.udt_name === "jsonb" || col.udt_name === "json") value = "{}";
+        else if (name === "email") value = `${prefix}-${table}-${name}-${n}`.toLowerCase().slice(0, 190); // normalised-email CHECKs
         else value = `${prefix}-${table}-${name}-${n}`.slice(0, 190);
         if (value === null) continue;
         names.push(`"${name}"`);

@@ -30,7 +30,7 @@ async function main() {
     // --- Coverage: the extension's tenant list is exactly the schema's tenant models.
     const allModels = Prisma.dmmf.datamodel.models.map((m) => m.name);
     assert.deepEqual([...TENANT_MODELS].sort(), allModels.filter((m) => !(GLOBAL_MODELS as readonly string[]).includes(m)).sort());
-    assert.equal(TENANT_MODELS.size, 42);
+    assert.equal(TENANT_MODELS.size, 44); // 42 + UserInvite + JoinLink
 
     // --- Missing context throws, for tenant models, global models, raw SQL and transactions.
     assert.equal(currentCompanyId(), undefined);
