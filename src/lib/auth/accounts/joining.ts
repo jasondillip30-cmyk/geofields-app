@@ -8,8 +8,8 @@
 //   account's email must equal it); counts as email verification for that address only; ACTIVE membership with the
 //   invite's role (or reactivates a REMOVED one). Needs a usable company.
 // - Join link: a verified account (the route enforces it); not revoked, not expired, under maxUses (row lock, so 20
-//   parallel uses cannot pass the cap); PENDING when the link requires approval, else ACTIVE; the same account
-//   using it again is a no-op that does not count a use.
+//   parallel uses cannot pass the cap); PENDING when the link requires approval or the person was REMOVED (B2-11),
+//   else ACTIVE; the same account using it again is a no-op that does not count a use.
 // - Both (Sentinel B2-01): the creator's authority is re-checked at accept time, under a row lock: an invite needs
 //   its creator to be an ACTIVE, active member who may still grant the invite's role (rule 2); a join link needs
 //   its creator to still be an ACTIVE, active Admin. A revoked, demoted, deactivated or removed creator's open
@@ -157,14 +157,17 @@ export async function acceptJoinLink(accountId: string, token: unknown, options:
         FROM "JoinLink" WHERE "id" = ${found.id} AND ${company()} FOR UPDATE`);
       if (!link || link.revokedAt || link.expiresAt <= now) return null;
       if (!(await creatorStillAllowed(tx, link.createdById, (role) => role === "ADMIN"))) return null;
-      const existing = await tx.user.findFirst({ where: { companyId: found.companyId, accountId: account.id, status: { not: "REMOVED" } }, select: { id: true, status: true } });
-      if (existing) return { id: existing.id, status: existing.status as "ACTIVE" | "PENDING", created: false }; // no-op, no use counted
+      const existing = await tx.user.findFirst({ where: { companyId: found.companyId, accountId: account.id }, select: { id: true, status: true } });
+      if (existing && existing.status !== "REMOVED") return { id: existing.id, status: existing.status as "ACTIVE" | "PENDING", created: false }; // no-op, no use counted
       if (link.maxUses !== null && link.useCount >= link.maxUses) return null;
       await tx.joinLink.update({ where: { id: link.id, companyId: found.companyId }, data: { useCount: { increment: 1 } } });
-      const membership = await upsertMembership(tx, found.companyId, account, link.role, link.requiresApproval ? "PENDING" : "ACTIVE", { joinLinkId: link.id });
+      // Sentinel B2-11: someone who was removed (or left) comes back by a join link only as PENDING, whatever the
+      // link says; an Admin approves them again. An invite (an Admin's or a Manager's own decision) may reactivate.
+      const needsApproval = link.requiresApproval || existing?.status === "REMOVED";
+      const membership = await upsertMembership(tx, found.companyId, account, link.role, needsApproval ? "PENDING" : "ACTIVE", { joinLinkId: link.id });
       await audit(tx, found.companyId, {
         entityType: "join_link", entityId: link.id, action: "join_link_used",
-        description: link.requiresApproval ? "Asked to join with a join link (waiting for approval)." : "Joined with a join link.",
+        description: needsApproval ? "Asked to join with a join link (waiting for approval)." : "Joined with a join link.",
         after: { membershipId: membership.id, role: link.role, status: membership.status },
         actor: { id: membership.id, name: `${account.firstName} ${account.surname}`.trim(), role: link.role }
       });
