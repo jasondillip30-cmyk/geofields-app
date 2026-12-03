@@ -2,8 +2,9 @@
 // Code: crypto.randomInt, stored as HMAC-SHA256(VERIFY_CODE_PEPPER, rowId|code); link: 32 random bytes, SHA-256
 // stored. 15 minutes, single use, a new send revokes the previous row, at most 5 tries per row (reserved before
 // comparing, so parallel guesses cannot exceed it), re-send at most once per 60 s and 5 per hour per account.
-// The verifying browser's signup ticket (httpOnly cookie) must match ticketHash, otherwise the person has to set
-// a new password at that step. One generic failure for everything. Per-IP and per-account-across-rows limits
+// The verifying browser's signup ticket (httpOnly cookie) must match ticketHash, or the person must already be
+// signed in to this account with its password ("owner proven"); otherwise the password is cleared and a new one is
+// set at that step (setPasswordAfterVerification). One generic failure for everything. Per-IP and per-account-across-rows limits
 // (vi:, vc:) live in the login throttle (spec 3.1) and are wired with the routes.
 import { createHmac, randomInt, randomUUID } from "node:crypto";
 
@@ -63,8 +64,11 @@ export async function issueEmailVerification(accountId: string, options: { ticke
 
 export type VerifyResult = { ok: true; accountId: string; requiresNewPassword: boolean } | { ok: false };
 
-async function finish(row: { id: string; accountId: string; ticketHash: string | null }, ticket: string | null | undefined, now: Date): Promise<VerifyResult> {
-  const ticketOk = !!row.ticketHash && !!ticket && safeEqual(row.ticketHash, sha256Hex(ticket));
+/** Proof, besides the code, that the verifier set the current password: a password session of that same account. */
+export type VerifyOwnerProof = { signedInAccountId?: string | null };
+
+async function finish(row: { id: string; accountId: string; ticketHash: string | null }, ticket: string | null | undefined, now: Date, proof: VerifyOwnerProof = {}): Promise<VerifyResult> {
+  const ticketOk = (!!row.ticketHash && !!ticket && safeEqual(row.ticketHash, sha256Hex(ticket))) || (!!proof.signedInAccountId && proof.signedInAccountId === row.accountId);
   const claimed = await unscopedPrisma.$transaction(async (tx) => {
     const used = await tx.accountToken.updateMany({ where: { id: row.id, usedAt: null, revokedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
     if (used.count !== 1) return false;
@@ -84,7 +88,7 @@ async function finish(row: { id: string; accountId: string; ticketHash: string |
 }
 
 /** Code path: the account is known (signed-in `verify` token or signup ticket). */
-export async function verifyEmailCode(accountId: string, code: unknown, ticket?: string | null, now = new Date()): Promise<VerifyResult> {
+export async function verifyEmailCode(accountId: string, code: unknown, ticket?: string | null, now = new Date(), proof: VerifyOwnerProof = {}): Promise<VerifyResult> {
   const row = await unscopedPrisma.accountToken.findFirst({
     where: { accountId, kind: "VERIFY_EMAIL", usedAt: null, revokedAt: null, expiresAt: { gt: now } },
     orderBy: { sentAt: "desc" },
@@ -95,13 +99,46 @@ export async function verifyEmailCode(accountId: string, code: unknown, ticket?:
   const reserved = await unscopedPrisma.accountToken.updateMany({ where: { id: row.id, attempts: { lt: VERIFY_MAX_ATTEMPTS }, usedAt: null, revokedAt: null }, data: { attempts: { increment: 1 } } });
   if (reserved.count !== 1) return { ok: false };
   if (typeof code !== "string" || !/^\d{6}$/.test(code) || !safeEqual(row.codeHash, codeHash(row.id, code))) return { ok: false };
-  return finish(row, ticket, now);
+  return finish(row, ticket, now, proof);
 }
 
 /** Link path: the token identifies the row. */
-export async function verifyEmailLink(token: unknown, ticket?: string | null, now = new Date()): Promise<VerifyResult> {
+export async function verifyEmailLink(token: unknown, ticket?: string | null, now = new Date(), proof: VerifyOwnerProof = {}): Promise<VerifyResult> {
   if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) return { ok: false };
   const row = await unscopedPrisma.accountToken.findUnique({ where: { linkTokenHash: sha256Hex(token) }, select: { id: true, accountId: true, kind: true, ticketHash: true, usedAt: true, revokedAt: true, expiresAt: true, attempts: true } });
   if (!row || row.kind !== "VERIFY_EMAIL" || row.usedAt || row.revokedAt || row.expiresAt <= now || row.attempts >= VERIFY_MAX_ATTEMPTS) return { ok: false };
-  return finish(row, ticket, now);
+  return finish(row, ticket, now, proof);
+}
+
+/**
+ * Re-send (spec 3.1): a fresh code. The signup ticket carries over only when this browser's ticket matches the live
+ * row it replaces (the same browser that signed up); otherwise the new row has no ticket.
+ */
+export async function resendEmailVerification(accountId: string, ticket: string | null, now = new Date()): Promise<IssueResult> {
+  const live = await unscopedPrisma.accountToken.findFirst({
+    where: { accountId, kind: "VERIFY_EMAIL", usedAt: null, revokedAt: null },
+    orderBy: { sentAt: "desc" },
+    select: { ticketHash: true }
+  });
+  const keep = !!ticket && !!live?.ticketHash && safeEqual(live.ticketHash, sha256Hex(ticket));
+  return issueEmailVerification(accountId, { ticket: keep ? ticket : null, now });
+}
+
+/**
+ * The step after a verification that cleared the password (no matching ticket): sets the new one. Only while the
+ * account still has no password and its session version is the one the verification left (so a stale or replayed
+ * step cannot overwrite a password set since). Bumps the version again. Returns false when the step is stale.
+ */
+export async function setPasswordAfterVerification(accountId: string, expectedSv: number, passwordHash: string): Promise<boolean> {
+  const updated = await unscopedPrisma.account.updateMany({
+    where: { id: accountId, sessionVersion: expectedSv, passwordHash: null, disabledAt: null, emailVerifiedAt: { not: null } },
+    data: { passwordHash, ...accountSessionVersionBump("password") }
+  });
+  if (updated.count !== 1) return false;
+  await recordAccountEvent(accountId, "password_changed", { details: { after: "email_verification" } });
+  return true;
+}
+
+export async function accountSessionVersionOf(accountId: string) {
+  return (await unscopedPrisma.account.findUnique({ where: { id: accountId }, select: { sessionVersion: true } }))?.sessionVersion ?? null;
 }

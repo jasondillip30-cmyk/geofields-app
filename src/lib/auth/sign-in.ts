@@ -33,7 +33,8 @@ export async function completeSignIn(input: {
   accountId: string;
   amr: Amr[];
   ip?: string | null;
-  event: AccountEventType;
+  /** Omitted when the caller already recorded its own event (email verification re-issuing the session). */
+  event?: AccountEventType;
   extra?: Record<string, unknown>;
 }): Promise<NextResponse> {
   const account = await getAccountLanding(input.accountId);
@@ -41,7 +42,7 @@ export async function completeSignIn(input: {
   const emailVerified = account.emailVerifiedAt !== null;
   const memberships = await enterableMemberships(account.id);
   const choice = chooseMembership(memberships, account.lastMembershipId);
-  await recordAccountEvent(account.id, input.event, { ip: input.ip });
+  if (input.event) await recordAccountEvent(account.id, input.event, { ip: input.ip });
 
   if (choice.kind === "membership") {
     try {

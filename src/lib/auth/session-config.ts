@@ -31,3 +31,8 @@ export const CHOOSE_COMPANY_PAGE = "/choose-company";
 export const VERIFY_EMAIL_PAGE = "/verify-email";
 /** 403 code for account routes that need a verified email (joining a company, spec 3.1). */
 export const EMAIL_VERIFICATION_REQUIRED = "EMAIL_VERIFICATION_REQUIRED";
+
+/** Spec 3.1: the short-lived step token after a verification that cleared the password (set a new one next). */
+export const VERIFY_STEP_TYP = "verify";
+export const VERIFY_STEP_TTL_SECONDS = 10 * 60;
+export const VERIFY_STEP_COOKIE = "gf_setpw";

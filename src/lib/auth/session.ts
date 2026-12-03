@@ -8,7 +8,9 @@ import {
   SESSION_TOKEN_TYP,
   SESSION_TTL_SECONDS,
   TWO_FACTOR_CHALLENGE_TTL_SECONDS,
-  TWO_FACTOR_CHALLENGE_TYP
+  TWO_FACTOR_CHALLENGE_TYP,
+  VERIFY_STEP_TTL_SECONDS,
+  VERIFY_STEP_TYP
 } from "@/lib/auth/session-config";
 import { resolveAuthSecretBytes } from "@/lib/auth/secret";
 import { parseAccountClaims, parseSessionClaims } from "@/lib/auth/session-claims";
@@ -106,6 +108,28 @@ export async function verifyTwoFactorChallenge(token: unknown): Promise<{ accoun
     const { accountId, cid } = payload as Record<string, unknown>;
     if (typeof accountId !== "string" || !accountId || typeof cid !== "string" || !cid) return null;
     return { accountId, challengeId: cid };
+  } catch {
+    return null;
+  }
+}
+
+/** The set-password step after a verification that cleared the password: `typ: "verify"`, 10 minutes, httpOnly cookie. */
+export async function signVerifyStepToken(input: { accountId: string; sv: number }) {
+  return new SignJWT({ typ: VERIFY_STEP_TYP, accountId: input.accountId, sv: input.sv })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime(`${VERIFY_STEP_TTL_SECONDS}s`)
+    .sign(resolveAuthSecretBytes());
+}
+
+export async function verifyVerifyStepToken(token: unknown): Promise<{ accountId: string; sv: number } | null> {
+  if (typeof token !== "string" || !token) return null;
+  try {
+    const { payload } = await jwtVerify(token, resolveAuthSecretBytes(), { algorithms: ["HS256"], requiredClaims: ["exp"] });
+    if (payload.typ !== VERIFY_STEP_TYP) return null;
+    const { accountId, sv } = payload as Record<string, unknown>;
+    if (typeof accountId !== "string" || !accountId || typeof sv !== "number" || !Number.isInteger(sv)) return null;
+    return { accountId, sv };
   } catch {
     return null;
   }
