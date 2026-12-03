@@ -12,7 +12,7 @@ import type { UserRole } from "@/lib/types";
 type Membership = { id: string; companyName: string; role: UserRole; displayName: string; available: boolean; state: string };
 type Payload = { account: { email: string; name: string; emailVerified: boolean }; currentMembershipId: string | null; memberships: Membership[] };
 
-const STATE_LABEL: Record<string, string> = { pending: "Waiting for approval", inactive: "Deactivated", unavailable: "Not available" };
+const STATE_LABEL: Record<string, string> = { inactive: "Deactivated", unavailable: "Not available" };
 
 // Spec 3.1 step 3: the company picker, and "ask your Admin for an invite" for an account with no membership. Talks
 // only to /api/account/memberships and /api/account/switch (DB-checked there).

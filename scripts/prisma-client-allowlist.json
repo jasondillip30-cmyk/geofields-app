@@ -61,6 +61,7 @@
     "scripts/test-mc-employee-partial-put.ts": "multi-company test: base client seeds memberships and reads User rows (Sentinel B2-10)",
     "scripts/test-mc-removed-rejoin.ts": "multi-company test: base client seeds memberships, a join link and an invite (Sentinel B2-11)",
     "scripts/test-mc-member-remove-leave.ts": "multi-company test: base client seeds two companies and memberships, reads User, LoginSession and AuditLog rows (Sentinel B2-12)",
-    "scripts/test-mc-remove-invite-creator.ts": "multi-company test: base client seeds memberships, checks the createdBy FK and reads UserInvite/JoinLink/AuditLog rows (block 3 item 2)"
+    "scripts/test-mc-remove-invite-creator.ts": "multi-company test: base client seeds memberships, checks the createdBy FK and reads UserInvite/JoinLink/AuditLog rows (block 3 item 2)",
+    "scripts/test-mc-picker-pending.ts": "multi-company test: base client seeds three companies, accounts and ACTIVE/PENDING/REMOVED memberships (block 3 item 3)"
   }
 }

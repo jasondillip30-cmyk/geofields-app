@@ -201,7 +201,7 @@ async function main() {
     const pickers = await json(listMemberships(req("/api/account/memberships", await signIn(pendingAccount.email))));
     assert.equal(pickers.status, 200);
     const pendingEntry = pickers.body.memberships.find((m: { id: string }) => m.id === pendingRows[1].id);
-    assert.deepEqual([pendingEntry.state, pendingEntry.available], ["pending", false], "picker shows it as waiting, not enterable");
+    assert.equal(pendingEntry, undefined, "a PENDING membership is not in the person's own picker (block 3 item 3)");
     const winner = joinTokens[results.findIndex((r) => r.status === 200)];
     const again = await json(joinRoute(req("/api/join/accept", winner, "POST", { token: linkToken })));
     assert.equal(again.status, 200, "same account twice: no-op");
