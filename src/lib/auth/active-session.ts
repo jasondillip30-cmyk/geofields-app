@@ -1,55 +1,64 @@
 import type { NextRequest } from "next/server";
 
+import { loadLoginSessionForCheck } from "@/lib/auth/accounts/login-sessions";
+import { needsTwoFactorEnrollment } from "@/lib/auth/accounts/memberships";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
 import { verifySessionToken } from "@/lib/auth/session";
 import type { AuthSession } from "@/lib/auth/session-types";
 import { bindRequestCompany, enterRequestCompanyContext } from "@/lib/db/company-context";
-import { unscopedPrisma } from "@/lib/db/unscoped";
 
 export type ActiveSessionResult =
   | { status: "active"; session: AuthSession }
+  /** Admin/Manager password session without an authenticator: only /api/account/*, /account/security, logout. */
+  | { status: "needs_2fa_enrollment"; session: AuthSession }
   | { status: "missing" }
+  | { status: "removed" }
   | { status: "inactive" }
   | { status: "company_inactive" };
 
 /**
- * Re-checks a verified session token against the database on every request (Sentinel H2; multi-company
- * spec 3.2). A token is only trusted while:
- * - its user still exists and is active (inactive keeps its own 403);
- * - the user's company is the token's company (a token can never hop companies);
- * - the token's session version equals User.sessionVersion (bumped on role change, deactivation,
- *   password change);
- * - the company is ACTIVE (anything else is "company_inactive"; lock-state pages come later).
- * The role always comes from the database. On success the request's company context is bound to that
- * company, so the scoped `prisma` client works for the rest of the request. Entry points must call
- * enterRequestCompanyContext() first (see api-guard.ts); without it nothing is bound and scoped queries throw.
+ * Re-checks a verified session token against the database on every request (spec multi-company 3.2). One read of
+ * the LoginSession row (`jti`) joined to its account, membership and company. Trusted only while:
+ * - the row exists, is not revoked and not expired, and is the token's account and membership;
+ * - the account exists, is not disabled, and its sessionVersion equals `sv`;
+ * - the membership belongs to that account and to the token's company (a token never hops companies), is ACTIVE
+ *   and isActive (inactive keeps its own 403; REMOVED or PENDING is "removed"), and its sessionVersion equals `msv`;
+ * - the company is ACTIVE (lock-state pages come later).
+ * Role, name and email always come from the database. Then the 2FA rule (spec 3.1): an Admin or Manager without an
+ * enrolled authenticator gets an enrollment-only result. The company context is bound only for an active session,
+ * so the scoped client stays closed to an enrollment-only one. Memoised nowhere: every request re-reads.
  */
 export async function resolveActiveSession(session: AuthSession | null): Promise<ActiveSessionResult> {
   if (!session) return { status: "missing" };
-  // Unscoped (allowlisted): the request has no company until this check passes. Filtered by the token's
-  // company, so another company's user id finds nothing.
-  const user = await unscopedPrisma.user.findFirst({
-    where: { id: session.userId, companyId: session.companyId },
-    select: {
-      id: true,
-      email: true,
-      fullName: true,
-      role: true,
-      isActive: true,
-      companyId: true,
-      sessionVersion: true,
-      company: { select: { status: true } }
-    }
-  });
-  if (!user || user.companyId !== session.companyId) return { status: "missing" };
-  if (!user.isActive) return { status: "inactive" }; // before the version check: keeps the deactivated-user 403s
-  if (user.sessionVersion !== session.sv) return { status: "missing" };
-  if (user.company.status !== "ACTIVE") return { status: "company_inactive" };
-  bindRequestCompany(user.companyId);
-  return {
-    status: "active",
-    session: { userId: user.id, email: user.email, name: user.fullName, role: user.role, companyId: user.companyId, sv: user.sessionVersion }
+  const row = await loadLoginSessionForCheck(session.jti);
+  if (!row || row.revokedAt || row.expiresAt.getTime() <= Date.now()) return { status: "missing" };
+  if (row.accountId !== session.accountId || row.membershipId !== session.membershipId) return { status: "missing" };
+  const { account, membership } = row;
+  if (!account || account.disabledAt || account.sessionVersion !== session.sv) return { status: "missing" };
+  if (!membership || membership.accountId !== account.id || membership.companyId !== session.companyId) return { status: "missing" };
+  if (!membership.isActive) return { status: "inactive" }; // before the version check: keeps the deactivated-user 403s
+  if (membership.status !== "ACTIVE") return { status: "removed" };
+  if (membership.sessionVersion !== session.msv) return { status: "missing" };
+  if (membership.company.status !== "ACTIVE") return { status: "company_inactive" };
+  const checked: AuthSession = {
+    typ: "session",
+    jti: row.id,
+    accountId: account.id,
+    membershipId: membership.id,
+    userId: membership.id,
+    companyId: membership.companyId,
+    sv: account.sessionVersion,
+    msv: membership.sessionVersion,
+    amr: row.amr as AuthSession["amr"],
+    email: account.email,
+    name: membership.fullName,
+    role: membership.role
   };
+  if (needsTwoFactorEnrollment({ role: membership.role, amr: checked.amr, totpEnrolledAt: account.totpEnrolledAt })) {
+    return { status: "needs_2fa_enrollment", session: checked };
+  }
+  bindRequestCompany(membership.companyId);
+  return { status: "active", session: checked };
 }
 
 export async function verifyActiveSessionToken(token: string | null | undefined): Promise<AuthSession | null> {
@@ -57,6 +66,13 @@ export async function verifyActiveSessionToken(token: string | null | undefined)
   if (!token) return null;
   const result = await resolveActiveSession(await verifySessionToken(token));
   return result.status === "active" ? result.session : null;
+}
+
+/** For the root layout and /api/auth/session: the full result, so an enrollment-only session can be routed. */
+export async function resolveActiveSessionToken(token: string | null | undefined): Promise<ActiveSessionResult> {
+  enterRequestCompanyContext(); // must stay the first, synchronous statement
+  if (!token) return { status: "missing" };
+  return resolveActiveSession(await verifySessionToken(token));
 }
 
 export async function getActiveSessionFromRequest(request: NextRequest): Promise<AuthSession | null> {

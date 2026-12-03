@@ -39,7 +39,7 @@ async function main() {
   const requisitionStatus = await import("../src/app/api/requisitions/[requisitionId]/status/route");
   const commit = await import("../src/app/api/inventory/receipt-intake/commit/route");
   const upload = await import("../src/app/api/requisitions/service-invoice-file/route");
-  const { signSessionToken } = await import("../src/lib/auth/session");
+  const { testSessionToken } = await import("./lib/test-sessions");
   try {
     const [admin, manager, manager2, office, mechanic, field] = await Promise.all([
       user("ADMIN"), user("MANAGER"), user("MANAGER", "manager2"), user("OFFICE"), user("MECHANIC"), user("FIELD")
@@ -71,7 +71,7 @@ async function main() {
     const uploadAs = async (actor: typeof office | null, name: string, type: string, bytes: number) => {
       const form = new FormData();
       form.set("file", new File([new Uint8Array(bytes).fill(1)], name, { type }));
-      const token = actor ? await signSessionToken({ userId: actor.id, name: actor.fullName, email: actor.email, role: actor.role, companyId: actor.companyId, sv: actor.sessionVersion }) : null;
+      const token = actor ? await testSessionToken(actor.id) : null;
       return upload.POST(new NextRequest("http://localhost/api/requisitions/service-invoice-file", {
         method: "POST", body: form, headers: token ? { cookie: "gf_session=" + token } : {}
       }));

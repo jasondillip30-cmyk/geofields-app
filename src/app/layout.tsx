@@ -10,7 +10,7 @@ import { RoleProvider } from "@/components/layout/role-provider";
 import { AuthConfigurationError } from "@/lib/auth/secret";
 import { layoutSessionRedirect } from "@/lib/auth/page-gate";
 import { PROTECTED_PAGE_HEADER, SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
-import { verifyActiveSessionToken } from "@/lib/auth/active-session";
+import { resolveActiveSessionToken } from "@/lib/auth/active-session";
 import type { UserRole } from "@/lib/types";
 
 const manrope = Manrope({
@@ -62,13 +62,16 @@ async function resolveInitialRoleUser(): Promise<{
   }
 
   try {
-    const session = await verifyActiveSessionToken(token);
-    if (!session) {
-      // A cookie the database no longer accepts: send protected pages to /login (Scout P2 F5).
-      const target = layoutSessionRedirect({ hasToken: true, active: false, protectedPath: (await headers()).get(PROTECTED_PAGE_HEADER) });
+    const active = await resolveActiveSessionToken(token);
+    if (active.status !== "active") {
+      // A cookie the database no longer accepts: send protected pages to /login (Scout P2 F5); an enrollment-only
+      // session (spec 3.1) goes to the authenticator setup page.
+      const enrollmentOnly = active.status === "needs_2fa_enrollment";
+      const target = layoutSessionRedirect({ hasToken: true, active: false, enrollmentOnly, protectedPath: (await headers()).get(PROTECTED_PAGE_HEADER) });
       if (target) redirect(target);
       return null;
     }
+    const session = active.session;
 
     return {
       id: session.userId,

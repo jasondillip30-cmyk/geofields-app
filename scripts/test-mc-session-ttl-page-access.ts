@@ -7,10 +7,10 @@ import { decodeJwt } from "jose";
 
 import { pageAccessDecision } from "../src/lib/auth/page-session";
 import { resolveActiveSession } from "../src/lib/auth/active-session";
-import { signSessionToken, verifySessionToken } from "../src/lib/auth/session";
+import { verifySessionToken } from "../src/lib/auth/session";
 import { SESSION_TTL_SECONDS } from "../src/lib/auth/session-config";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
-import { sessionClaimsFor } from "./lib/mc-session";
+import { testSessionToken } from "./lib/mc-session";
 
 async function main() {
   assert.equal(SESSION_TTL_SECONDS, 8 * 60 * 60, "session lifetime is 8 hours");
@@ -19,7 +19,7 @@ async function main() {
   try {
     assert.equal(await base.user.count(), 0, "start with an empty disposable database");
     const user = await base.user.create({ data: { companyId: "cmp_geofields", email: "ttl.user@example.invalid", fullName: "Ttl", passwordHash: "synthetic-not-a-login", role: "ADMIN" } });
-    const token = await signSessionToken(sessionClaimsFor(user));
+    const token = await testSessionToken(user.id);
     const claims = decodeJwt(token);
     assert.equal((claims.exp ?? 0) - (claims.iat ?? 0), 8 * 60 * 60, "token expires 8 h after issue");
 

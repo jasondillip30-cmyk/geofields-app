@@ -4,34 +4,39 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { resolveActiveSession } from "@/lib/auth/active-session";
+import { resolveActiveSession, type ActiveSessionResult } from "@/lib/auth/active-session";
 import { AuthConfigurationError } from "@/lib/auth/secret";
 import { verifySessionToken } from "@/lib/auth/session";
-import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
+import { SESSION_COOKIE_NAME, TWO_FACTOR_ENROLLMENT_PAGE } from "@/lib/auth/session-config";
 import { canAccess, type Permission } from "@/lib/auth/permissions";
 import type { AuthSession } from "@/lib/auth/session-types";
 import { enterRequestCompanyContext } from "@/lib/db/company-context";
 
-/** The checked session, or null (missing, expired, inactive user, auth not configured). */
-export async function getPageSession(): Promise<AuthSession | null> {
-  enterRequestCompanyContext(); // must stay the first, synchronous statement
+async function pageSessionResult(): Promise<ActiveSessionResult> {
   const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
-  if (!token) return null;
+  if (!token) return { status: "missing" };
   try {
-    const active = await resolveActiveSession(await verifySessionToken(token));
-    return active.status === "active" ? active.session : null;
+    return await resolveActiveSession(await verifySessionToken(token));
   } catch (error) {
-    if (error instanceof AuthConfigurationError) return null;
+    if (error instanceof AuthConfigurationError) return { status: "missing" };
     throw error;
   }
 }
 
-/** The checked session; redirects to /login when there is none. */
+/** The checked session, or null (missing, expired, inactive user, enrollment-only, auth not configured). */
+export async function getPageSession(): Promise<AuthSession | null> {
+  enterRequestCompanyContext(); // must stay the first, synchronous statement
+  const active = await pageSessionResult();
+  return active.status === "active" ? active.session : null;
+}
+
+/** The checked session; redirects to /login when there is none, and an enrollment-only session to 2FA setup. */
 export async function requirePageSession(): Promise<AuthSession> {
   enterRequestCompanyContext(); // must stay the first, synchronous statement
-  const session = await getPageSession();
-  if (!session) redirect("/login");
-  return session;
+  const active = await pageSessionResult();
+  if (active.status === "needs_2fa_enrollment") redirect(TWO_FACTOR_ENROLLMENT_PAGE);
+  if (active.status !== "active") redirect("/login");
+  return active.session;
 }
 
 /** Whether the DB-checked session may open a page that needs `permission` (the role is the database's, not the token's). */

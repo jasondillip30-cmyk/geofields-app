@@ -5,7 +5,7 @@ import { GET as spendingSummary } from "../src/app/api/spending/summary/route";
 import { GET as spendingCategory } from "../src/app/api/spending/expenses/route";
 import { GET, POST } from "../src/app/api/projects/[projectId]/operating-costs/route";
 import { POST as expenseStatus } from "../src/app/api/expenses/[expenseId]/status/route";
-import { signSessionToken } from "../src/lib/auth/session";
+import { testSessionToken } from "./lib/test-sessions";
 import type { AuthSession } from "../src/lib/auth/session-types";
 import { nextOperatingCostDate, parseOperatingCostCents, PROJECT_OPERATING_COST_SOURCE } from "../src/lib/project-operating-cost-policy";
 import { unscopedPrisma } from "../src/lib/db/unscoped";
@@ -47,7 +47,7 @@ async function main() {
   const context = { params: Promise.resolve({ projectId: project.id }) };
 
   async function request(path: string, actor = manager, body?: object) {
-    const jwt = await signSessionToken({ userId: actor.id, name: actor.fullName, role: actor.role, email: actor.email, companyId: actor.companyId, sv: actor.sessionVersion });
+    const jwt = await testSessionToken(actor.id);
     return new NextRequest("http://localhost" + path, {
       method: body ? "POST" : "GET",
       headers: { cookie: "gf_session=" + jwt, "content-type": "application/json" },

@@ -1695,9 +1695,20 @@ async function seedRolesAndUsers(seedPassword: string) {
 
   for (const user of USER_SEEDS) {
     const passwordHash = await hash(seedPassword, 10);
+    // Spec multi-company 3.1/3.2: the login and 2FA belong to a personal Account; the User row is the membership.
+    // Local seed only (seed-safety refuses remote databases). Admins and Managers set up 2FA at first sign-in.
+    const [firstName, ...rest] = user.fullName.trim().split(/\s+/);
+    const email = user.email.trim().toLowerCase();
+    const account = await prisma.account.upsert({
+      where: { email },
+      update: { passwordHash, sessionVersion: { increment: 1 } },
+      create: { email, firstName, surname: rest.join(" ") || firstName, passwordHash, emailVerifiedAt: new Date() },
+      select: { id: true }
+    });
     await prisma.user.create({
       data: {
         companyId: SEED_COMPANY_ID,
+        accountId: account.id,
         id: user.id,
         fullName: user.fullName,
         email: user.email,

@@ -11,11 +11,10 @@ import { NextRequest } from "next/server";
 
 import { GET as listClients, POST as createClient } from "../src/app/api/clients/route";
 import { DELETE as deleteClient } from "../src/app/api/clients/[clientId]/route";
-import { signSessionToken } from "../src/lib/auth/session";
 import { currentCompanyId } from "../src/lib/db/company-context";
 import { prisma } from "../src/lib/prisma";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
-import { sessionClaimsFor } from "./lib/mc-session";
+import { testSessionToken } from "./lib/mc-session";
 
 const A = "cmp_geofields";
 const B = "cmp_mc_b";
@@ -39,7 +38,7 @@ async function main() {
       new NextRequest("http://localhost" + path, {
         method: init.method ?? (init.body === undefined ? "GET" : "POST"),
         headers: {
-          ...(actor ? { cookie: "gf_session=" + (await signSessionToken(sessionClaimsFor(actor))) } : {}),
+          ...(actor ? { cookie: "gf_session=" + (await testSessionToken(actor.id)) } : {}),
           "content-type": "application/json"
         },
         ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) })

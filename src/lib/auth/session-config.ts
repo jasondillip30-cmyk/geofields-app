@@ -3,6 +3,16 @@ export const SESSION_COOKIE_NAME = "gf_session";
 // request; the token only bounds how long a stolen cookie stays usable.
 export const SESSION_TTL_SECONDS = 60 * 60 * 8;
 
+/** Token kinds (spec 3.2). Only `session` is a cookie today; `2fa` is a login challenge and never a cookie. */
+export const SESSION_TOKEN_TYP = "session";
+export const TWO_FACTOR_CHALLENGE_TYP = "2fa";
+/** The login challenge lives 5 minutes (spec 3.1 step 2). */
+export const TWO_FACTOR_CHALLENGE_TTL_SECONDS = 5 * 60;
+
+/** Where an Admin or Manager without an authenticator is sent (enrollment-only session, spec 3.1). */
+export const TWO_FACTOR_ENROLLMENT_PAGE = "/account/security";
+/** 403 code for tenant routes while the session is enrollment-only. */
+export const TWO_FACTOR_ENROLLMENT_REQUIRED = "2FA_ENROLLMENT_REQUIRED";
 
 /**
  * Set by the middleware (and only by it: any client-sent copy is removed) on page requests that need a session; the

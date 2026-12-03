@@ -8,12 +8,11 @@ import { NextRequest } from "next/server";
 
 import { POST as decideRequest } from "../src/app/api/inventory/usage-requests/[requestId]/status/route";
 import { POST as decideBatch } from "../src/app/api/inventory/usage-requests/batches/[batchId]/decision/route";
-import { signSessionToken } from "../src/lib/auth/session";
 import { runAsCompany } from "../src/lib/db/company-context";
 import { isCrossCompanyReferenceError } from "../src/lib/db/tenant-errors";
 import { prisma } from "../src/lib/prisma";
 import { assertMcTestDatabaseUrl, seedSyntheticRows } from "./lib/mc-test-db";
-import { sessionClaimsFor } from "./lib/mc-session";
+import { testSessionToken } from "./lib/mc-session";
 
 const A = "cmp_geofields";
 const B = "cmp_mc_b";
@@ -29,7 +28,7 @@ async function main() {
     await base.$executeRawUnsafe(`UPDATE "InventoryUsageRequest" SET status = 'SUBMITTED', "decidedById" = NULL, "decidedAt" = NULL, "approvedMovementId" = NULL WHERE "companyId" = $1`, B);
     await base.$executeRawUnsafe(`UPDATE "InventoryUsageRequestBatch" SET status = 'SUBMITTED' WHERE "companyId" = $1`, B);
     const adminA = await base.user.create({ data: { companyId: A, email: "mc-dec-admin-a@example.invalid", fullName: "Office A", passwordHash: "synthetic", role: "OFFICE" } });
-    const tokenA = await signSessionToken(sessionClaimsFor(adminA));
+    const tokenA = await testSessionToken(adminA.id);
     const post = (path: string, body: unknown) => new NextRequest("http://localhost" + path, {
       method: "POST", headers: { cookie: "gf_session=" + tokenA, "content-type": "application/json" }, body: JSON.stringify(body)
     });

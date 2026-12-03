@@ -33,7 +33,11 @@ const routePermissionMap: Array<{ prefix: string; permission: Permission }> = [
   { prefix: "/", permission: "dashboard:view" }
 ];
 
+/** The signed-in person's own account pages (2FA setup, spec 3.1): any role, no company permission. */
+const ACCOUNT_PAGES = "/account";
+
 export function getPermissionForPath(pathname: string): Permission | null {
+  if (pathname === ACCOUNT_PAGES || pathname.startsWith(`${ACCOUNT_PAGES}/`)) return null;
   const sorted = [...routePermissionMap].sort((a, b) => b.prefix.length - a.prefix.length);
   const match = sorted.find((entry) => pathname === entry.prefix || pathname.startsWith(`${entry.prefix}/`));
   return match?.permission ?? null;

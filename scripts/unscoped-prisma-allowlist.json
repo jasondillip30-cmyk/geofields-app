@@ -10,7 +10,6 @@
     "src/lib/auth/accounts/recovery-codes.ts": "accounts (spec 3.1): global AccountRecoveryCode rows",
     "src/lib/auth/accounts/two-factor.ts": "accounts (spec 3.1): TOTP enrolment and second factor on the global Account row",
     "src/lib/prisma.ts": "wraps the unscoped client in the company scope; the only app-wide export",
-    "src/lib/auth/active-session.ts": "session re-check: reads the user by id before the request has a company context",
     "src/app/api/auth/login/route.ts": "login: looks up the Company by its code before any company context exists",
     "scripts/lib/gf5-route-test-harness.ts": "test harness: checks current_database() of the disposable DB with raw SQL, and offers tests only a DDL-only ddl() helper (no client is returned)",
     "scripts/lib/gf7-route-test-harness.ts": "test harness: checks current_database() of the disposable DB with raw SQL, and offers tests only a DDL-only ddl() helper (no client is returned)",

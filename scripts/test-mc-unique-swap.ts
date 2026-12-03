@@ -3,7 +3,8 @@
 // 1) Static: every unique on a tenant model is (companyId, x) or on the reviewed "kept" list below.
 // 2) DB: the same business values can exist in two companies; a duplicate inside one company is refused.
 // 3) The scoped client lifts { email } to companyId_email and finds only the current company's row.
-// 4) Login resolves the company code first, then (companyId, email); every failure is the same 401.
+// 4) Login resolves the company code first, then (companyId, email) to the membership, and checks the password of
+//    its personal Account (one account, two companies); every failure is the same 401.
 // Local disposable Postgres only (see scripts/lib/mc-test-db.ts).
 import assert from "node:assert/strict";
 import { Prisma, PrismaClient } from "@prisma/client";
@@ -118,21 +119,23 @@ async function main() {
     assert.equal((await runAsCompany(A, async () => await db.inventoryItem.findUniqueOrThrow({ where: { sku: "shared-2" } as never }))).companyId, A);
     assert.equal((await runAsCompany(A, async () => await db.appSetting.findUniqueOrThrow({ where: { key: "shared-1" } as never }))).companyId, A);
 
-    // Login: company code first, then (companyId, email). Synthetic passwords only.
+    // Login: company code first, then (companyId, email) picks the membership; the password is the person's one
+    // Account (spec 3.1: one account, memberships in several companies). Synthetic passwords only.
     const email = "same.person@example.invalid";
-    await base.user.update({ where: { id: ua.id }, data: { email, passwordHash: await hash("pw-company-a", 4), isActive: true } });
-    await base.user.update({ where: { id: ub.id }, data: { email, passwordHash: await hash("pw-company-b", 4), isActive: true } });
-    let r = await postLogin({ companyCode: "geofields", email: "Same.Person@example.invalid ", password: "pw-company-a" });
+    const account = await base.account.create({ data: { email, firstName: "Same", surname: "Person", passwordHash: await hash("pw-same-person", 4), emailVerifiedAt: new Date() } });
+    await base.user.update({ where: { id: ua.id }, data: { email, accountId: account.id, role: "OFFICE", isActive: true } });
+    await base.user.update({ where: { id: ub.id }, data: { email, accountId: account.id, role: "FIELD", isActive: true } });
+    let r = await postLogin({ companyCode: "geofields", email: "Same.Person@example.invalid ", password: "pw-same-person" });
     assert.equal(r.status, 200);
     assert.equal(r.body.user?.id, ua.id);
-    r = await postLogin({ companyCode: "  MC-Test-B ", email, password: "pw-company-b" });
+    r = await postLogin({ companyCode: "  MC-Test-B ", email, password: "pw-same-person" });
     assert.equal(r.status, 200);
-    assert.equal(r.body.user?.id, ub.id, "the code picks company B's user");
+    assert.equal(r.body.user?.id, ub.id, "the code picks company B's membership of the same account");
     const generic = { status: 401, body: { message: "Invalid company code, email or password." } };
     // Scout F2: the code is required. Missing, empty, whitespace-only or non-string codes fail exactly like an
-    // unknown code, even with the right password for company #1 (no fallback to "geofields").
+    // unknown code, even with the right password (no fallback to "geofields").
     for (const companyCode of [undefined, "", "   ", "\t\n", 123, null, true, ["geofields"], { code: "geofields" }]) {
-      const body = companyCode === undefined ? { email, password: "pw-company-a" } : { companyCode, email, password: "pw-company-a" };
+      const body = companyCode === undefined ? { email, password: "pw-same-person" } : { companyCode, email, password: "pw-same-person" };
       assert.deepEqual(await postLogin(body), generic, `code ${JSON.stringify(companyCode)}`);
     }
     // Same dummy-hash work as an unknown company (a missing code must not answer measurably faster).
@@ -145,22 +148,34 @@ async function main() {
       }
       return ms.sort((x, y) => x - y)[2];
     };
-    await postLogin({ companyCode: "no-such-co", email, password: "warm-up" }); // builds the dummy hash once
-    const unknownCo = await timed({ companyCode: "no-such-co", email, password: "pw-company-a" });
-    const noCode = await timed({ email, password: "pw-company-a" });
-    const blankCode = await timed({ companyCode: "  ", email, password: "pw-company-a" });
+    await postLogin({ companyCode: "no-such-co", email, password: "warm-up" }); // warm-up
+    const unknownCo = await timed({ companyCode: "no-such-co", email, password: "pw-same-person" });
+    const noCode = await timed({ email, password: "pw-same-person" });
+    const blankCode = await timed({ companyCode: "  ", email, password: "pw-same-person" });
     assert.ok(unknownCo > 10, `dummy compare runs for an unknown company (${unknownCo.toFixed(1)} ms)`);
     for (const [label, t] of [["missing", noCode], ["blank", blankCode]] as const) {
       assert.ok(t > unknownCo * 0.5, `${label} code takes the dummy-compare path (${t.toFixed(1)} vs ${unknownCo.toFixed(1)} ms)`);
     }
-    assert.deepEqual(await postLogin({ companyCode: "mc-test-b", email, password: "pw-company-a" }), generic, "A's password does not open B");
-    assert.deepEqual(await postLogin({ companyCode: "geofields", email, password: "pw-company-b" }), generic, "B's password does not open A");
-    assert.deepEqual(await postLogin({ companyCode: "no-such-co", email, password: "pw-company-b" }), generic);
-    assert.deepEqual(await postLogin({ companyCode: "x", email, password: "pw-company-b" }), generic);
+    assert.deepEqual(await postLogin({ companyCode: "mc-test-b", email, password: "pw-wrong-one" }), generic, "wrong password");
+    assert.deepEqual(await postLogin({ companyCode: "no-such-co", email, password: "pw-same-person" }), generic);
+    assert.deepEqual(await postLogin({ companyCode: "x", email, password: "pw-same-person" }), generic);
+    // The membership's own legacy hash is not a login any more: a membership without an account cannot sign in.
+    const legacy = await base.user.create({ data: { companyId: A, email: "legacy.only@example.invalid", fullName: "Legacy Only", passwordHash: await hash("pw-legacy-hash", 4), role: "OFFICE" } });
+    assert.deepEqual(await postLogin({ companyCode: "geofields", email: legacy.email, password: "pw-legacy-hash" }), generic, "no account: no login");
+    // Removed membership, disabled account, Google-only account: the same 401.
+    await base.user.update({ where: { id: ub.id }, data: { status: "REMOVED" } });
+    assert.deepEqual(await postLogin({ companyCode: "mc-test-b", email, password: "pw-same-person" }), generic, "removed membership");
+    assert.equal((await postLogin({ companyCode: "geofields", email, password: "pw-same-person" })).status, 200, "the other company is untouched");
+    await base.user.update({ where: { id: ub.id }, data: { status: "ACTIVE" } });
+    await base.account.update({ where: { id: account.id }, data: { disabledAt: new Date() } });
+    assert.deepEqual(await postLogin({ companyCode: "geofields", email, password: "pw-same-person" }), generic, "disabled account");
+    await base.account.update({ where: { id: account.id }, data: { disabledAt: null, passwordHash: null } });
+    assert.deepEqual(await postLogin({ companyCode: "geofields", email, password: "pw-same-person" }), generic, "Google-only account (no password)");
+    await base.account.update({ where: { id: account.id }, data: { passwordHash: await hash("pw-same-person", 4) } });
     await base.company.update({ where: { id: B }, data: { status: "SUSPENDED" } });
-    assert.deepEqual(await postLogin({ companyCode: "mc-test-b", email, password: "pw-company-b" }), generic, "non-ACTIVE company: no login (phase 3 adds lock handling)");
+    assert.deepEqual(await postLogin({ companyCode: "mc-test-b", email, password: "pw-same-person" }), generic, "non-ACTIVE company: no login (phase 3 adds lock handling)");
 
-    console.log("test-mc-unique-swap: OK (12 per-company uniques, kept list, scoped lift, login by company code)");
+    console.log("test-mc-unique-swap: OK (12 per-company uniques, kept list, scoped lift, login by company code onto one account with two memberships)");
   } finally {
     await base.$disconnect();
   }

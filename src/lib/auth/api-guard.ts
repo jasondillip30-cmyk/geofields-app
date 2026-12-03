@@ -4,7 +4,15 @@ import { resolveActiveSession } from "@/lib/auth/active-session";
 import { canAccess, type Permission } from "@/lib/auth/permissions";
 import { AuthConfigurationError } from "@/lib/auth/secret";
 import { getSessionFromRequest } from "@/lib/auth/session";
+import { TWO_FACTOR_ENROLLMENT_REQUIRED } from "@/lib/auth/session-config";
 import { enterRequestCompanyContext } from "@/lib/db/company-context";
+
+export function twoFactorEnrollmentRequired() {
+  return NextResponse.json(
+    { message: "Set up your authenticator app to continue.", code: TWO_FACTOR_ENROLLMENT_REQUIRED, enrollPath: "/account/security" },
+    { status: 403 }
+  );
+}
 
 async function getSafeSession(request: NextRequest) {
   try {
@@ -22,6 +30,10 @@ async function getSafeSession(request: NextRequest) {
         ok: false as const,
         response: NextResponse.json({ message: "This company account is not active." }, { status: 403 })
       };
+    }
+    if (active.status === "needs_2fa_enrollment") {
+      // Spec 3.1: an Admin or Manager password session without an authenticator may only enrol (/api/account/*).
+      return { ok: false as const, response: twoFactorEnrollmentRequired() };
     }
     return { ok: true as const, session: active.status === "active" ? active.session : null };
   } catch (error) {
@@ -120,4 +132,34 @@ export async function requireActiveApiSession(request: NextRequest) {
     };
   }
   return { ok: true as const, session: sessionResult.session };
+}
+
+/**
+ * `/api/account/*` (spec 3.1/3.2): the signed-in person's own account, also reachable by an enrollment-only
+ * session (so an Admin or Manager can set up the authenticator). Binds no company: these routes never read tenant
+ * rows. `enrollmentOnly` tells the route which case it is.
+ */
+export async function requireAccountApiSession(request: NextRequest) {
+  enterRequestCompanyContext(); // must stay the first, synchronous statement
+  try {
+    const active = await resolveActiveSession(await getSessionFromRequest(request));
+    if (active.status === "active" || active.status === "needs_2fa_enrollment") {
+      return { ok: true as const, session: active.session, enrollmentOnly: active.status === "needs_2fa_enrollment" };
+    }
+    if (active.status === "inactive") {
+      return { ok: false as const, response: NextResponse.json({ message: "This account is not active." }, { status: 403 }) };
+    }
+    if (active.status === "company_inactive") {
+      return { ok: false as const, response: NextResponse.json({ message: "This company account is not active." }, { status: 403 }) };
+    }
+    return { ok: false as const, response: NextResponse.json({ message: "Unauthorized" }, { status: 401 }) };
+  } catch (error) {
+    if (error instanceof AuthConfigurationError) {
+      return {
+        ok: false as const,
+        response: NextResponse.json({ message: "Server auth configuration error: missing AUTH_SECRET." }, { status: 500 })
+      };
+    }
+    throw error;
+  }
 }

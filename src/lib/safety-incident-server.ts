@@ -22,9 +22,10 @@ export async function safetyActor(request: NextRequest) {
   enterRequestCompanyContext(); // first, synchronous statement: request company context for the caller
   // The DB re-check binds the context to the user's company; inactive keeps its 403.
   const active = await resolveActiveSession(await getSessionFromRequest(request));
-  if (active.status === "missing") throw new SafetyInputError("Sign in to continue.", 401);
   if (active.status === "inactive") throw new SafetyInputError("This account is not active.", 403);
   if (active.status === "company_inactive") throw new SafetyInputError("This company account is not active.", 403);
+  if (active.status === "needs_2fa_enrollment") throw new SafetyInputError("Set up your authenticator app to continue.", 403);
+  if (active.status !== "active") throw new SafetyInputError("Sign in to continue.", 401);
   const session = active.session;
   const user = await prisma.user.findUnique({
     where: { id: session.userId },

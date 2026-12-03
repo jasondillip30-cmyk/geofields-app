@@ -7,9 +7,8 @@ import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
 import { NextRequest } from "next/server";
 
-import { signSessionToken } from "../src/lib/auth/session";
 import { assertMcTestDatabaseUrl, seedSyntheticRows } from "./lib/mc-test-db";
-import { sessionClaimsFor } from "./lib/mc-session";
+import { testSessionToken } from "./lib/mc-session";
 
 const A = "cmp_geofields";
 const B = "cmp_mc_b";
@@ -67,7 +66,7 @@ async function main() {
     await seedSyntheticRows(base, { companyId: A, prefix: "mca", skipTables: ["Role"] });
     await makeVisible(base, A);
     const users = async (companyId: string, tag: string) => Object.fromEntries(await Promise.all((["ADMIN", "OFFICE", "FIELD"] as const).map(async (role) =>
-      [role, await signSessionToken(sessionClaimsFor(await base.user.create({ data: { companyId, email: `mc-lists-${tag}-${role.toLowerCase()}@example.invalid`, fullName: `Lists ${tag} ${role}`, passwordHash: "synthetic", role } })))]
+      [role, await testSessionToken((await base.user.create({ data: { companyId, email: `mc-lists-${tag}-${role.toLowerCase()}@example.invalid`, fullName: `Lists ${tag} ${role}`, passwordHash: "synthetic", role } })).id)]
     ))) as Record<"ADMIN" | "OFFICE" | "FIELD", string>;
     const tokensA = await users(A, "a");
 

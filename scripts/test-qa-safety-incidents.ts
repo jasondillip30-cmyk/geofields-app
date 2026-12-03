@@ -11,7 +11,7 @@ async function main() {
   process.env.AUTH_SECRET = randomBytes(32).toString("hex");
   const { prisma } = await import("@/lib/prisma");
   const { unscopedPrisma } = await import("@/lib/db/unscoped");
-  const { signSessionToken } = await import("@/lib/auth/session");
+  const { testSessionToken } = await import("./lib/test-sessions");
   const list = await import("@/app/api/safety-incidents/route");
   const detail = await import("@/app/api/safety-incidents/[incidentId]/route");
   const employees = await import("@/app/api/employees/route");
@@ -27,7 +27,7 @@ async function main() {
     // Sign in as the stored user (API payloads do not carry companyId / sessionVersion).
     const token = async ({ id }: { id: string }) => {
       const row = await prisma.user.findUniqueOrThrow({ where: { id } });
-      return signSessionToken({ userId: row.id, name: row.fullName, email: row.email, role: row.role, companyId: row.companyId, sv: row.sessionVersion });
+      return testSessionToken(row.id);
     };
     const [adminToken, reporterToken, ownerToken, officeToken, managerToken] = await Promise.all(
       [admin, reporter, owner, coordinator, manager].map(token)

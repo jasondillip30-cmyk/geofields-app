@@ -26,6 +26,9 @@ function LoginContent() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // Spec 3.1 step 2: an account with an authenticator gets a 5-minute challenge instead of a cookie.
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [code, setCode] = useState("");
 
   const nextPath = sanitizeNextPath(searchParams.get("next"));
 
@@ -35,14 +38,21 @@ function LoginContent() {
     setLoading(true);
 
     try {
-      const response = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        credentials: "include",
-        body: JSON.stringify({ companyCode, email, password })
-      });
+      const response = challenge
+        ? await fetch("/api/auth/2fa", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({ challenge, code })
+          })
+        : await fetch("/api/auth/login", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json"
+            },
+            credentials: "include",
+            body: JSON.stringify({ companyCode, email, password })
+          });
 
       if (!response.ok) {
         const payload = await response.json().catch(() => ({ message: "Login failed." }));
@@ -51,6 +61,11 @@ function LoginContent() {
       }
 
       const payload = await response.json();
+      if (payload?.step === "2fa" && typeof payload.challenge === "string") {
+        setChallenge(payload.challenge);
+        setCode("");
+        return;
+      }
       try {
         const offlineOwner = localStorage.getItem("gf.offline-drilling.owner");
         if (offlineOwner && offlineOwner !== payload?.user?.id) {
@@ -59,6 +74,12 @@ function LoginContent() {
       } catch { /* Storage can be disabled. */ }
       await refreshSession();
 
+      if (payload?.needs2faEnrollment) {
+        // Admin / Manager without an authenticator: set it up before anything else (spec 3.1).
+        router.push("/account/security");
+        router.refresh();
+        return;
+      }
       const role = payload?.user?.role as UserRole | undefined;
       const nextPermission = nextPath ? getPermissionForPath(nextPath) : null;
       const canUseNext = Boolean(role && nextPath && (!nextPermission || canAccess(role, nextPermission)));
@@ -81,6 +102,10 @@ function LoginContent() {
       onEmailChange={setEmail}
       onPasswordChange={setPassword}
       onSubmit={handleSubmit}
+      challenge={challenge !== null}
+      code={code}
+      onCodeChange={setCode}
+      onCancelChallenge={() => { setChallenge(null); setCode(""); setError(""); }}
     />
   );
 }
@@ -94,7 +119,11 @@ function LoginShell({
   onCompanyCodeChange,
   onEmailChange,
   onPasswordChange,
-  onSubmit
+  onSubmit,
+  challenge,
+  code,
+  onCodeChange,
+  onCancelChallenge
 }: {
   loading: boolean;
   error: string;
@@ -105,7 +134,53 @@ function LoginShell({
   onEmailChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+  challenge: boolean;
+  code: string;
+  onCodeChange: (value: string) => void;
+  onCancelChallenge: () => void;
 }) {
+  if (challenge) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
+        <section className="w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 shadow-card">
+          <h1 className="font-display text-2xl text-ink-900">Two-step verification</h1>
+          <p className="mt-1 text-sm text-ink-600">
+            Enter the 6-digit code from your authenticator app, or one of your recovery codes.
+          </p>
+          <form onSubmit={onSubmit} className="mt-5 space-y-4">
+            <label className="block text-sm text-ink-700">
+              Code
+              <input
+                type="text"
+                name="code"
+                inputMode="text"
+                autoComplete="one-time-code"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                value={code}
+                onChange={(event) => onCodeChange(event.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 outline-none ring-brand-300 focus:ring"
+                required
+              />
+            </label>
+            {error && <p className="text-sm text-red-700">{error}</p>}
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {loading ? "Checking..." : "Verify"}
+            </button>
+            <button type="button" onClick={onCancelChallenge} className="w-full text-sm text-ink-600 underline">
+              Start over
+            </button>
+          </form>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
       <section className="w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 shadow-card">

@@ -81,6 +81,22 @@ export async function verifySecondFactor(accountId: string, code: unknown, now =
   return { ok: true, method: "recovery" };
 }
 
+/** For /api/account/2fa and the security page: enrolled, required by a live membership, unused recovery codes left. */
+export async function getTwoFactorStatus(accountId: string) {
+  const [account, remaining, required] = await Promise.all([
+    unscopedPrisma.account.findUnique({ where: { id: accountId }, select: { totpEnrolledAt: true } }),
+    unscopedPrisma.accountRecoveryCode.count({ where: { accountId, usedAt: null } }),
+    accountHasTotpRequiredMembership(accountId)
+  ]);
+  return { enrolled: Boolean(account?.totpEnrolledAt), required, recoveryCodesRemaining: account?.totpEnrolledAt ? remaining : 0 };
+}
+
+/** Re-auth for regenerate / disable: a current authenticator code only (not a recovery code), single use. */
+export async function verifyCurrentTotp(accountId: string, code: unknown, now = Date.now()) {
+  if (typeof code !== "string" || !/^\d{6}$/.test(code.trim())) return false;
+  return (await verifySecondFactor(accountId, code.trim(), now)).ok;
+}
+
 export async function regenerateRecoveryCodes(accountId: string) {
   const codes = await unscopedPrisma.$transaction(async (tx) => {
     const account = await tx.account.findUnique({ where: { id: accountId }, select: { totpEnrolledAt: true } });

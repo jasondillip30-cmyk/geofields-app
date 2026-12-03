@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 import { GET } from "../src/app/api/offline-drilling/route";
 import { POST } from "../src/app/api/drilling-reports/route";
 import { GET as GET_SHIFT_GRID } from "../src/app/api/drilling-reports/shift-grid/route";
-import { signSessionToken } from "../src/lib/auth/session";
+import { testSessionToken } from "./lib/test-sessions";
 import { unscopedPrisma } from "../src/lib/db/unscoped";
 import { prisma } from "../src/lib/prisma";
 import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
@@ -35,7 +35,7 @@ async function main() {
     projectId: project.id, itemCode: "METERS", label: "Drilling", unit: "meter", unitRate: 120
   } });
   async function request(actor = user, body?: object, key?: string) {
-    const token = await signSessionToken({ userId: actor.id, role: actor.role, email: actor.email, name: actor.fullName, companyId: actor.companyId, sv: actor.sessionVersion });
+    const token = await testSessionToken(actor.id);
     return new NextRequest("http://localhost/api/" + (body ? "drilling-reports" : "offline-drilling"), {
       method: body ? "POST" : "GET", headers: {
         cookie: "gf_session=" + token, "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {})

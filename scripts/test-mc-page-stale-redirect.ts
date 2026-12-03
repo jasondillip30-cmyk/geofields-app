@@ -9,10 +9,10 @@ import { NextRequest } from "next/server";
 import { middleware } from "../src/middleware";
 import { layoutSessionRedirect } from "../src/lib/auth/page-gate";
 import { verifyActiveSessionToken } from "../src/lib/auth/active-session";
-import { signSessionToken } from "../src/lib/auth/session";
+import { signSessionClaims, verifySessionToken } from "../src/lib/auth/session";
 import { PROTECTED_PAGE_HEADER } from "../src/lib/auth/session-config";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
-import { sessionClaimsFor } from "./lib/mc-session";
+import { testSessionToken } from "./lib/mc-session";
 
 const B = "cmp_mc_b";
 const MARK = "x-middleware-request-" + PROTECTED_PAGE_HEADER;
@@ -24,9 +24,10 @@ async function main() {
     assert.equal(await base.user.count(), 0, "start with an empty disposable database");
     await base.company.create({ data: { id: B, name: "MC Test B", code: "mc-test-b", status: "ACTIVE", blobPrefix: `c/${B}/` } });
     const user = await base.user.create({ data: { companyId: "cmp_geofields", email: "stale.page@example.invalid", fullName: "Stale", passwordHash: "synthetic-not-a-login", role: "ADMIN" } });
-    const good = await signSessionToken(sessionClaimsFor(user));
-    const stale = await signSessionToken({ ...sessionClaimsFor(user), sv: user.sessionVersion + 1 });
-    const wrongCompany = await signSessionToken({ ...sessionClaimsFor(user), companyId: B });
+    const good = await testSessionToken(user.id);
+    const goodClaims = (await verifySessionToken(good))!;
+    const stale = await signSessionClaims({ ...goodClaims, msv: goodClaims.msv + 1 });
+    const wrongCompany = await signSessionClaims({ ...goodClaims, companyId: B });
 
     // Middleware: a signed token on a list page passes, marked with the path; a public page is never marked,
     // even when the client sends the header itself.

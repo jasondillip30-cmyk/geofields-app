@@ -16,7 +16,7 @@ const one = (files: Record<string, string>, pattern: RegExp, allow: Record<strin
 // Repo: clean, and the allowlist is exactly the three public routes.
 assert.deepEqual(checkRepoRouteEntries(), [], "every route and DB page is wrapped and guarded");
 assert.deepEqual(Object.keys(readRouteGuardAllowlist()).sort(), [
-  "src/app/api/auth/login/route.ts", "src/app/api/auth/logout/route.ts", "src/app/api/health/db-host/route.ts"
+  "src/app/api/auth/2fa/route.ts", "src/app/api/auth/login/route.ts", "src/app/api/auth/logout/route.ts", "src/app/api/health/db-host/route.ts"
 ]);
 
 // Good shapes.

@@ -1,20 +1,33 @@
 import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 import type { NextRequest, NextResponse } from "next/server";
 
-import { SESSION_COOKIE_NAME, SESSION_TTL_SECONDS } from "@/lib/auth/session-config";
+import { issueLoginSession } from "@/lib/auth/accounts/login-sessions";
+import {
+  SESSION_COOKIE_NAME,
+  SESSION_TOKEN_TYP,
+  SESSION_TTL_SECONDS,
+  TWO_FACTOR_CHALLENGE_TTL_SECONDS,
+  TWO_FACTOR_CHALLENGE_TYP
+} from "@/lib/auth/session-config";
 import { resolveAuthSecretBytes } from "@/lib/auth/secret";
-import type { AuthSession } from "@/lib/auth/session-types";
+import { parseSessionClaims } from "@/lib/auth/session-claims";
+import type { AuthSession, SessionAmr } from "@/lib/auth/session-types";
 
-interface SessionJwtPayload extends JWTPayload, AuthSession {}
-
-export async function signSessionToken(session: AuthSession) {
-  const claims: AuthSession = {
-    userId: session.userId,
+/** Signs already-issued claims. Exported for the Edge/claims tests; a token is only accepted with a live LoginSession. */
+export async function signSessionClaims(session: AuthSession) {
+  const claims = {
+    typ: SESSION_TOKEN_TYP,
+    jti: session.jti,
+    accountId: session.accountId,
+    membershipId: session.membershipId,
+    userId: session.membershipId,
+    companyId: session.companyId,
+    sv: session.sv,
+    msv: session.msv,
+    amr: session.amr,
     email: session.email,
     name: session.name,
-    role: session.role,
-    companyId: session.companyId,
-    sv: session.sv
+    role: session.role
   };
   return new SignJWT(claims as unknown as JWTPayload)
     .setProtectedHeader({ alg: "HS256" })
@@ -23,26 +36,43 @@ export async function signSessionToken(session: AuthSession) {
     .sign(resolveAuthSecretBytes());
 }
 
+/**
+ * Spec 3.2: signing a session creates its LoginSession row (`jti`) for the membership, with the account's and the
+ * membership's current counters. Refuses (SessionIssueError) a membership that cannot sign in.
+ */
+export async function signSessionToken(input: { membershipId: string; amr: SessionAmr[]; accountId?: string }) {
+  const issued = await issueLoginSession(input);
+  const session: AuthSession = { typ: "session", userId: issued.membershipId, ...issued };
+  return { token: await signSessionClaims(session), session };
+}
+
 export async function verifySessionToken(token: string): Promise<AuthSession | null> {
   const secret = resolveAuthSecretBytes();
   try {
-    const { payload } = await jwtVerify(token, secret);
-    const typed = payload as unknown as SessionJwtPayload;
-    if (!typed.userId || !typed.role || !typed.email || !typed.name) {
-      return null;
-    }
-    // Multi-company: a token without its company and session version (issued before phase 2) is not a session.
-    if (typeof typed.companyId !== "string" || !typed.companyId || typeof typed.sv !== "number" || !Number.isInteger(typed.sv)) {
-      return null;
-    }
-    return {
-      userId: typed.userId,
-      email: typed.email,
-      name: typed.name,
-      role: typed.role,
-      companyId: typed.companyId,
-      sv: typed.sv
-    };
+    const { payload } = await jwtVerify(token, secret, { algorithms: ["HS256"], requiredClaims: ["exp"] });
+    return parseSessionClaims(payload as Record<string, unknown>);
+  } catch {
+    return null;
+  }
+}
+
+/** Login step 2 challenge (spec 3.1): signed, `typ: "2fa"`, 5 minutes, never a cookie. */
+export async function signTwoFactorChallenge(input: { accountId: string; membershipId: string; challengeId: string }) {
+  return new SignJWT({ typ: TWO_FACTOR_CHALLENGE_TYP, accountId: input.accountId, membershipId: input.membershipId, cid: input.challengeId })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime(`${TWO_FACTOR_CHALLENGE_TTL_SECONDS}s`)
+    .sign(resolveAuthSecretBytes());
+}
+
+export async function verifyTwoFactorChallenge(token: unknown): Promise<{ accountId: string; membershipId: string; challengeId: string } | null> {
+  if (typeof token !== "string" || !token) return null;
+  try {
+    const { payload } = await jwtVerify(token, resolveAuthSecretBytes(), { algorithms: ["HS256"] });
+    if (payload.typ !== TWO_FACTOR_CHALLENGE_TYP) return null;
+    const { accountId, membershipId, cid } = payload as Record<string, unknown>;
+    if (typeof accountId !== "string" || typeof membershipId !== "string" || typeof cid !== "string") return null;
+    return { accountId, membershipId, challengeId: cid };
   } catch {
     return null;
   }

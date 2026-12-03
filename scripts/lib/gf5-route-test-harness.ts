@@ -21,7 +21,7 @@ export async function openGf5TestDb() {
   assert.equal(url.search, "");
   if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = randomBytes(32).toString("hex");
   const { prisma } = await import("../../src/lib/prisma");
-  const { signSessionToken } = await import("../../src/lib/auth/session");
+  const { testSessionToken } = await import("./test-sessions");
   // The scoped client refuses raw SQL without a company filter; the DB-name check runs on the base client.
   const { unscopedPrisma } = await import("../../src/lib/db/unscoped");
   const [db] = await unscopedPrisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
@@ -41,10 +41,9 @@ export async function openGf5TestDb() {
     });
   }
   async function token(actor: Pick<UserRow, "id" | "fullName" | "email" | "role" | "companyId" | "sessionVersion">) {
-    // A fresh sign-in for this request: the current sessionVersion (a role/active/password edit through the
-    // employees route bumps it and ends older tokens; scripts/test-mc-session.ts covers that). Unknown ids keep theirs.
-    const current = await prisma.user.findUnique({ where: { id: actor.id }, select: { sessionVersion: true } });
-    return signSessionToken({ userId: actor.id, name: actor.fullName, email: actor.email, role: actor.role, companyId: actor.companyId, sv: current?.sessionVersion ?? actor.sessionVersion });
+    // A fresh sign-in for this request (spec 3.2): a LoginSession row with the current counters, through the app's
+    // signSessionToken; Admins and Managers have enrolled 2FA through the real routes (scripts/lib/test-sessions.ts).
+    return testSessionToken(actor.id);
   }
   async function request(path: string, actor: Pick<UserRow, "id" | "fullName" | "email" | "role" | "companyId" | "sessionVersion"> | null, body?: unknown, method?: string) {
     return new NextRequest("http://localhost" + path, {

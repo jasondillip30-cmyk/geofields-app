@@ -8,7 +8,7 @@ import { NextRequest } from "next/server";
 
 import { parseReceiptSnapshot } from "../src/app/api/inventory/receipt-intake/commit/commit-request-parsing";
 import { GET } from "../src/app/api/receipts/files/[owner]/[file]/route";
-import { signSessionToken } from "../src/lib/auth/session";
+import { testSessionToken } from "./lib/test-sessions";
 import type { UserRole } from "../src/lib/types";
 import { savePrivateReceipt } from "../src/lib/private-receipt-storage";
 import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
@@ -48,7 +48,7 @@ async function main() {
     const params = { params: Promise.resolve({ owner: input.owner, file }) };
     const url = `http://localhost${saved.receiptUrl}`;
     async function open(userId: string, role: UserRole, requestParams = params) {
-      const token = await signSessionToken({ userId, role, email: "synthetic@geofields.test", name: "Receipt Test", companyId: "cmp_geofields", sv: 1 });
+      const token = await testSessionToken(userId);
       return GET(new NextRequest(url, { headers: { Cookie: `gf_session=${token}` } }), requestParams);
     }
 

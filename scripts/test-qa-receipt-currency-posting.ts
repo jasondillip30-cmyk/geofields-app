@@ -14,7 +14,7 @@ async function main() {
   process.env.AUTH_SECRET = randomBytes(32).toString("hex");
   const { prisma } = await import("@/lib/prisma");
   const { unscopedPrisma } = await import("@/lib/db/unscoped");
-  const { signSessionToken } = await import("@/lib/auth/session");
+  const { testSessionToken } = await import("./lib/test-sessions");
   const { POST } = await import("@/app/api/inventory/receipt-intake/commit/route");
   const requisitions = await import("@/app/api/requisitions/route");
   const requisitionStatus = await import("@/app/api/requisitions/[requisitionId]/status/route");
@@ -30,7 +30,7 @@ async function main() {
     prisma.inventoryLocation.findFirstOrThrow({ where: { name: { startsWith: "QA-Shortage-" } } })
   ]);
   async function routeRequest(path: string, actor: typeof admin, body?: object) {
-    const token = await signSessionToken({ userId: actor.id, name: actor.fullName, email: actor.email, role: actor.role as AuthSession["role"], companyId: actor.companyId, sv: actor.sessionVersion });
+    const token = await testSessionToken(actor.id);
     return new NextRequest("http://localhost" + path, {
       method: body ? "POST" : "GET",
       headers: { "Content-Type": "application/json", cookie: `${SESSION_COOKIE_NAME}=${token}` },

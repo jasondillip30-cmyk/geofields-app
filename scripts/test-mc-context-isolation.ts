@@ -10,11 +10,10 @@ import { PrismaClient } from "@prisma/client";
 import { NextRequest } from "next/server";
 
 import { GET as listClients } from "../src/app/api/clients/route";
-import { signSessionToken } from "../src/lib/auth/session";
 import { bindRequestCompany, currentCompanyId, enterRequestCompanyContext, withCompanyRequest } from "../src/lib/db/company-context";
 import { prisma } from "../src/lib/prisma";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
-import { sessionClaimsFor } from "./lib/mc-session";
+import { testSessionToken } from "./lib/mc-session";
 
 const A = "cmp_geofields";
 const B = "cmp_mc_b";
@@ -48,7 +47,7 @@ async function main() {
     const token: Record<string, string> = {};
     for (const [c, tag] of [[A, "a"], [B, "b"]] as const) {
       const admin = await base.user.create({ data: { companyId: c, email: `iso-${tag}@example.invalid`, fullName: `Iso ${tag}`, passwordHash: "synthetic", role: "ADMIN" } });
-      token[c] = await signSessionToken(sessionClaimsFor(admin));
+      token[c] = await testSessionToken(admin.id);
       for (let i = 0; i < 3; i++) await base.client.create({ data: { companyId: c, name: `iso-${tag}-client-${i}` } });
     }
 

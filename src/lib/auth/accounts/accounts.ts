@@ -26,6 +26,14 @@ export async function findAccountForLogin(email: string) {
   });
 }
 
+/** Company-code login (until the email-only login of section 10 item 5 lands): the membership's account. */
+export async function findAccountByIdForLogin(accountId: string) {
+  return unscopedPrisma.account.findUnique({
+    where: { id: accountId },
+    select: { id: true, passwordHash: true, disabledAt: true, totpEnrolledAt: true }
+  });
+}
+
 export async function getAccountSummary(accountId: string) {
   return unscopedPrisma.account.findUnique({
     where: { id: accountId },

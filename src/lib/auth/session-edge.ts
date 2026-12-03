@@ -1,7 +1,9 @@
 import { resolveAuthSecretValue } from "@/lib/auth/secret";
+import { parseSessionClaims } from "@/lib/auth/session-claims";
 import type { AuthSession } from "@/lib/auth/session-types";
 
-interface EdgeSessionPayload extends AuthSession {
+interface EdgeSessionPayload {
+  claims: AuthSession;
   exp?: number;
   nbf?: number;
 }
@@ -35,19 +37,16 @@ function parsePayload(payloadSegment: string): EdgeSessionPayload | null {
   }
 
   try {
-    const payload = JSON.parse(decoded) as EdgeSessionPayload;
-    if (
-      !payload ||
-      typeof payload.userId !== "string" ||
-      typeof payload.email !== "string" ||
-      typeof payload.name !== "string" ||
-      typeof payload.role !== "string" ||
-      typeof payload.companyId !== "string" ||
-      typeof payload.sv !== "number"
-    ) {
-      return null;
-    }
-    return payload;
+    const payload = JSON.parse(decoded) as Record<string, unknown> | null;
+    if (!payload || typeof payload !== "object") return null;
+    // Spec 3.2: only a `session` token with every claim; a `2fa` challenge or an older token is not a session.
+    const claims = parseSessionClaims(payload);
+    if (!claims) return null;
+    return {
+      claims,
+      exp: typeof payload.exp === "number" ? payload.exp : undefined,
+      nbf: typeof payload.nbf === "number" ? payload.nbf : undefined
+    };
   } catch {
     return null;
   }
@@ -117,19 +116,12 @@ export async function verifyEdgeSessionToken(token: string): Promise<AuthSession
   }
 
   const nowSeconds = Math.floor(Date.now() / 1000);
-  if (typeof payload.exp === "number" && payload.exp <= nowSeconds) {
+  if (typeof payload.exp !== "number" || payload.exp <= nowSeconds) {
     return null;
   }
   if (typeof payload.nbf === "number" && payload.nbf > nowSeconds) {
     return null;
   }
 
-  return {
-    userId: payload.userId,
-    email: payload.email,
-    name: payload.name,
-    role: payload.role,
-    companyId: payload.companyId,
-    sv: payload.sv
-  };
+  return payload.claims;
 }

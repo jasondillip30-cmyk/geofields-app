@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 
 import { GET, POST } from "../src/app/api/workshop-updates/route";
-import { signSessionToken } from "../src/lib/auth/session";
+import { testSessionToken } from "./lib/test-sessions";
 import type { AuthSession } from "../src/lib/auth/session-types";
 import { getPermissionForPath } from "../src/lib/auth/route-permissions";
 import { MODE_VISIBLE_NAV_LABELS } from "../src/lib/workspace-mode";
@@ -46,7 +46,7 @@ async function main() {
   } });
 
   async function request(actor?: typeof mechanic, query = "", body?: object) {
-    const token = actor && await signSessionToken({ userId: actor.id, role: actor.role, email: actor.email, name: actor.fullName, companyId: actor.companyId, sv: actor.sessionVersion });
+    const token = actor && await testSessionToken(actor.id);
     return new NextRequest("http://localhost/api/workshop-updates" + query, {
       method: body ? "POST" : "GET",
       headers: { ...(token ? { cookie: "gf_session=" + token } : {}), "content-type": "application/json" },

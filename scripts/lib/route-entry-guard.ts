@@ -13,7 +13,7 @@ import path from "node:path";
 
 export const ROUTE_GUARDS = [
   "requireApiPermission", "requireAnyApiPermission", "requireActiveApiSession",
-  "getActiveSessionFromRequest", "safetyActor", "requireStockUsageDecider"
+  "getActiveSessionFromRequest", "safetyActor", "requireStockUsageDecider", "requireAccountApiSession", "resolveActiveSessionToken"
 ] as const;
 const METHODS = "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS";
 const GUARD_CALL = new RegExp(`\\b(${ROUTE_GUARDS.join("|")})\\s*\\(`);

@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 import { getAllowedHomeHref, getDefaultRouteForRole } from "../src/lib/auth/landing";
 import { canAccess } from "../src/lib/auth/permissions";
 import { getPermissionForPath } from "../src/lib/auth/route-permissions";
-import { signSessionToken } from "../src/lib/auth/session";
+import { testClaimsToken } from "./lib/test-sessions";
 import { SESSION_COOKIE_NAME } from "../src/lib/auth/session-config";
 import type { UserRole } from "../src/lib/types";
 import { middleware } from "../src/middleware";
@@ -12,7 +12,7 @@ import { middleware } from "../src/middleware";
 const origin = "https://demo.example.invalid";
 
 async function visit(role: UserRole, path: string) {
-  const token = await signSessionToken({ userId: "test-user", name: "Test User", email: "test@example.invalid", role, companyId: "cmp_geofields", sv: 1 });
+  const token = await testClaimsToken({ membershipId: "test-user", name: "Test User", email: "test@example.invalid", role });
   return middleware(new NextRequest(new URL(path, origin), { headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` } }));
 }
 
