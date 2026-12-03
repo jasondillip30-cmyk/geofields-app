@@ -5,6 +5,7 @@ import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
 import { withCompanyRequest } from "@/lib/db/company-context";
+import { CLIENT_NAME_MAX_LENGTH, CLIENT_NAME_TOO_LONG_MESSAGE } from "@/lib/client-name";
 
 async function handleGET(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, ["clients:view", "inventory:view"]);
@@ -153,6 +154,10 @@ async function handlePOST(request: NextRequest) {
 
   if (!name) {
     return NextResponse.json({ message: "Client name is required." }, { status: 400 });
+  }
+
+  if ([...name].length > CLIENT_NAME_MAX_LENGTH) {
+    return NextResponse.json({ message: CLIENT_NAME_TOO_LONG_MESSAGE }, { status: 400 });
   }
 
   const created = await prisma.$transaction(async (tx) => {

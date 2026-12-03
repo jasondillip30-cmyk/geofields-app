@@ -4,6 +4,7 @@ import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { withCompanyRequest } from "@/lib/db/company-context";
+import { CLIENT_NAME_MAX_LENGTH, CLIENT_NAME_TOO_LONG_MESSAGE } from "@/lib/client-name";
 
 async function handlePUT(
   request: NextRequest,
@@ -20,6 +21,10 @@ async function handlePUT(
 
   if (!name) {
     return NextResponse.json({ message: "Client name is required." }, { status: 400 });
+  }
+
+  if ([...name].length > CLIENT_NAME_MAX_LENGTH) {
+    return NextResponse.json({ message: CLIENT_NAME_TOO_LONG_MESSAGE }, { status: 400 });
   }
 
   const existing = await prisma.client.findUnique({ where: { id: clientId } });

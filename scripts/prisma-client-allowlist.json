@@ -72,6 +72,7 @@
     "scripts/test-mc-receipt-company.ts": "security audit Batch C #2 test: base client seeds two companies and memberships (synthetic, local disposable Postgres)",
     "scripts/test-mc-join-concurrency.ts": "Scout block-4 F6 regression test: base client seeds companies, memberships and join links (synthetic, local disposable Postgres)",
     "scripts/test-mc-signup-token.ts": "Wave 1 R2 regression test: base client seeds invites and join links and counts accounts (synthetic, local disposable Postgres)",
+    "scripts/test-mc-client-name-cap.ts": "Wave 1 client name cap regression test: base client seeds a membership and reads clients (synthetic, local disposable Postgres)",
     "scripts/test-mc-signup-detour.ts": "Scout block-5 F9 regression test: base client seeds a company, join link, invite and account flags (synthetic, local disposable Postgres)"
   }
 }
