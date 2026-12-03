@@ -4,7 +4,7 @@
     "src/lib/db/unscoped.ts": "the one plain client; src/lib/prisma.ts wraps it in the company scope, and only the unscoped-prisma allowlist may import it directly",
     "prisma/seed.ts": "synthetic seed, behind the seed-safety and prod-host guards (db:seed:synthetic)",
     "scripts/vercel-preview-db-setup.ts": "Preview-only build step, guarded by the preview host check",
-    "scripts/backfill-legacy-usage-linkage.ts": "existing one-off maintenance script; NOT host-guarded yet, add the prod guard before running it again (phase 2)",
+    "scripts/backfill-legacy-usage-linkage.ts": "one-off maintenance script: refuses production hosts before connecting; lists companies with the base client, then works per company through createScopedPrisma",
     "scripts/smoke-critical-workflows.ts": "local smoke test on a disposable DB",
     "scripts/smoke-financial-consistency.ts": "local smoke test on a disposable DB",
     "scripts/smoke-mutation-hardening.ts": "local smoke test on a disposable DB",
@@ -28,6 +28,7 @@
     "scripts/test-mc-route-scope.ts": "multi-company test: base client builds two companies, real routes run on the scoped client",
     "scripts/test-mc-cross-company-decisions.ts": "multi-company test: base client seeds two companies and provokes a composite-FK error",
     "scripts/test-mc-tenant-lists.ts": "multi-company test: base client seeds every table for two companies",
+    "scripts/test-mc-backfill-legacy-usage.ts": "multi-company test: base client seeds two companies and reads back the rows the script changed",
     "scripts/test-mc-context-isolation.ts": "multi-company test: base client seeds two companies",
     "scripts/test-mc-session.ts": "multi-company test: base client builds two companies and changes their status",
     "scripts/test-mc-unique-swap.ts": "multi-company test: base client to build two companies, scoped client and login route on top"
