@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useRole } from "@/components/layout/role-provider";
 import { safeAuthPush } from "@/lib/auth/post-login";
 import { PRODUCT_NAME } from "@/lib/brand";
+import { pendingTokenPage } from "@/lib/auth/token-links";
 
 import { BUTTON, Card, INPUT, landingFor, SetPasswordForm, type VerifyPayload } from "./verify-shared";
 
@@ -30,17 +31,27 @@ function VerifyEmailContent() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
+  const [otherSignedIn, setOtherSignedIn] = useState<string | null>(null);
   const [setPassword, setSetPassword] = useState(false);
 
   useEffect(() => {
     void fetch("/api/account/memberships", { credentials: "include", cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((payload) => {
-        if (payload?.account?.emailVerified) router.replace("/choose-company");
-        else if (payload?.account?.email) setSignedInAs(payload.account.email);
+        const account = payload?.account;
+        if (account?.emailVerified) {
+          // Block 7 (Scout F12): someone who just signed up (the address is in ?email=, or an invite or join link waits in
+          // this tab) while another, verified, person is signed in has a code for the OTHER address: show the form. The
+          // answer is the same as the email link's: sign in as them, back to the invite or join page. Otherwise a
+          // verified person has nothing to verify here.
+          const typed = (searchParams.get("email") || "").trim().toLowerCase();
+          const forSomeoneElse = (typed && typed !== String(account.email || "").toLowerCase()) || (!typed && pendingTokenPage());
+          if (forSomeoneElse) setOtherSignedIn(account.email || "another account");
+          else router.replace("/choose-company");
+        } else if (account?.email) setSignedInAs(account.email);
       })
       .catch(() => undefined);
-  }, [router]);
+  }, [router, searchParams]);
 
   async function go(next: string) {
     await refreshSession();
@@ -85,6 +96,9 @@ function VerifyEmailContent() {
         {signedInAs ? `We sent a 6-digit code to ${signedInAs}.` : `Enter the 6-digit code we emailed you to finish setting up your ${PRODUCT_NAME} account.`}
         {" "}It is valid for 15 minutes.
       </p>
+      {otherSignedIn && (
+        <p className="mt-2 text-sm text-ink-600">You are signed in as {otherSignedIn}. After you verify this address you will be asked to sign in as the new account.</p>
+      )}
       <form onSubmit={onSubmit} className="mt-5 space-y-4">
         {!signedInAs && (
           <label className="block text-sm text-ink-700">

@@ -31,7 +31,7 @@ export type Verifier = {
   proof: VerifyOwnerProof;
 };
 
-/** `email` is used only when nobody is signed in (the code path; the link names its own account). */
+/** `email` is used when nobody is signed in, or the signed-in account is already verified (the code path; the link names its own account). */
 export async function readVerifier(request: Request, email?: unknown): Promise<Verifier> {
   const signed = await resolveSignedIn(requestCookie(request, SESSION_COOKIE_NAME));
   const signedIn =
@@ -41,6 +41,11 @@ export async function readVerifier(request: Request, email?: unknown): Promise<V
         ? { accountId: signed.session.accountId, jti: signed.session.jti, amr: signed.session.amr, kind: "session" as const }
         : null;
   let accountId = signedIn?.accountId ?? null;
+  // Block 7 (Scout F12): a signed-in account whose address is already verified has no code to enter, so a typed address
+  // can only mean someone else's (signed up from an invite in this tab while another person was signed in). Then the
+  // typed address names the account, like the link names its own, and the answer is the same ("/login"). An unverified
+  // signed-in account keeps spec 3.1: the code is for that account and a typed address is ignored.
+  if (accountId && email !== undefined && (await getAccountLanding(accountId))?.emailVerifiedAt) accountId = null;
   if (!accountId && email !== undefined) {
     const normalised = normaliseAccountEmail(email);
     accountId = normalised ? (await findAccountForLogin(normalised))?.id ?? null : null;

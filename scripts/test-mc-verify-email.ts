@@ -5,6 +5,7 @@
 // re-send. A signed-in `account` session is re-issued after verifying (old one revoked); a company session carries on.
 // Mail goes through the stub interface (captured here); nothing is sent. Local disposable Postgres only.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 import { SignJWT } from "jose";
@@ -195,7 +196,41 @@ async function main() {
     await post(resend, "/api/auth/verify-email/resend", { email: "resend@example.invalid" }, { gf_signup: s7.set.gf_signup! });
     assert.equal(lastCode("resend@example.invalid").code, second.code, "verified: nothing sent");
 
-    console.log("verify email passed: code and link (button POST) paths; signup ticket or a password session keeps the password, anything else clears it and asks for a new one once (verify step cookie, 10 min); squatter's password cleared; account session re-issued with ev, old one revoked; company session carries on; one 400 for every failure, one 202 for every re-send; ticket carries over only from the signup browser");
+    // 8. Block 7 (Scout F12): another, verified, person is signed in (newToken, "signed@") and someone signs up from an invite in
+    //    the same tab. The code page can verify the NEW address (typed email names the account, like the link's token) and
+    //    answers like the link does: "/login" (the page turns that into /login?next=/invite or /join). The signed-in session
+    //    is untouched; an unverified signed-in account still ignores a typed address (case 4).
+    const s8 = await doSignup("other8@example.invalid", "other8 long password");
+    const jar8 = { gf_session: newToken, gf_signup: s8.set.gf_signup! };
+    const c8 = lastCode("other8@example.invalid");
+    const bad8 = await post(verifyCode, "/api/auth/verify-email", { email: "other8@example.invalid", code: wrong(c8.code) }, jar8);
+    assert.deepEqual({ status: bad8.status, message: bad8.body.message }, failed, "wrong code");
+    for (const email of ["nobody@example.invalid", "not an email", undefined]) {
+      const r = await post(verifyCode, "/api/auth/verify-email", email === undefined ? { code: c8.code } : { email, code: c8.code }, jar8);
+      assert.equal(r.status, 400, `${email}: refused`);
+    }
+    assert.equal((await base.account.findUniqueOrThrow({ where: { email: "other8@example.invalid" } })).emailVerifiedAt, null, "still unverified");
+    await backdate("other8@example.invalid");
+    assert.equal((await post(resend, "/api/auth/verify-email/resend", { email: "other8@example.invalid" }, jar8)).status, 202);
+    const c8b = lastCode("other8@example.invalid");
+    assert.notEqual(c8b.code, c8.code, "a verified signed-in person can re-send a code to the new address");
+    const v8 = await post(verifyCode, "/api/auth/verify-email", { email: " Other8@example.invalid ", code: c8b.code }, jar8);
+    assert.deepEqual({ status: v8.status, body: v8.body }, { status: 200, body: { verified: true, next: "/login" } });
+    assert.equal(v8.set.gf_session, undefined, "the signed-in person's session is not replaced");
+    assert.equal(v8.set.gf_signup, "", "signup ticket cookie cleared");
+    assert.ok((await base.account.findUniqueOrThrow({ where: { email: "other8@example.invalid" } })).emailVerifiedAt, "verified");
+    assert.equal((await get(memberships, "/api/account/memberships", newToken)).body.account.email, "signed@example.invalid", "still signed in as the first person");
+    // The link gives the same answer for the same situation.
+    const s8l = await doSignup("other8l@example.invalid", "other8l long password");
+    const v8l = await post(verifyLink, "/api/auth/verify-email/link", { token: lastCode("other8l@example.invalid").token }, { gf_session: newToken, gf_signup: s8l.set.gf_signup! });
+    assert.deepEqual(v8l.body, v8.body, "code page and email link answer alike");
+    // The page: a verified, signed-in person is not sent to /choose-company when the code is for someone else.
+    const page = readFileSync("src/app/verify-email/page.tsx", "utf8");
+    assert.match(page, /forSomeoneElse/);
+    assert.match(page, /if \(forSomeoneElse\) setOtherSignedIn/);
+    assert.match(page, /else router\.replace\("\/choose-company"\)/);
+
+    console.log("verify email passed: code and link (button POST) paths; signup ticket or a password session keeps the password, anything else clears it and asks for a new one once (verify step cookie, 10 min); squatter's password cleared; account session re-issued with ev, old one revoked; company session carries on; one 400 for every failure, one 202 for every re-send; ticket carries over only from the signup browser; a verified signed-in person can verify another address by code and gets the link's answer (/login), F12");
   } finally {
     setAccountMailerForTests(null);
     await base.$disconnect();
