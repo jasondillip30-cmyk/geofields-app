@@ -1,6 +1,8 @@
 // Membership approval (spec 3.3 item 3): PENDING -> ACTIVE by an Admin or Manager of the same company, final role
 // within rule 2; deny, remove and leave (item 6, Sentinel B2-12) end a membership without deleting the row.
 // Scoped client (company forced), actor and target row-locked like the employee routes.
+import type { UserRole } from "@prisma/client";
+
 import { recordAuditLog } from "@/lib/audit";
 import { canGrantRole, parseMemberRole } from "@/lib/auth/member-rules";
 import { sessionVersionBump } from "@/lib/auth/session-version";
@@ -38,12 +40,26 @@ export async function approveMembership(actorId: string, membershipId: string, r
  * Spec 3.3 item 6 (Sentinel B2-12): ending a membership keeps the row (business history points to it): status
  * REMOVED, inactive, removedAt, not a safety reviewer, membership sessionVersion bumped (the per-request check
  * refuses its sessions at once). The caller then revokes that membership's LoginSession rows.
+ * The member's own open invites and join links are revoked in the same transaction (Sentinel B2-12 with B2-01): they
+ * would fail the creator check at accept anyway, and this way the lists show them as revoked. The FKs from
+ * UserInvite / JoinLink.createdById stay Restrict; nothing deletes the row, so they never fire (the old hard delete
+ * answered 500 here).
  */
-async function endMembership(tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0], membershipId: string, now: Date) {
+async function endMembership(tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0], actor: { id: string; fullName: string; role: UserRole }, membershipId: string, now: Date) {
   await tx.user.update({
     where: { id: membershipId },
     data: { status: "REMOVED", isActive: false, isSafetyReviewer: false, removedAt: now, ...sessionVersionBump({ activeChanged: true }) }
   });
+  const invites = await tx.userInvite.updateMany({ where: { createdById: membershipId, acceptedAt: null, revokedAt: null }, data: { revokedAt: now } });
+  const joinLinks = await tx.joinLink.updateMany({ where: { createdById: membershipId, revokedAt: null }, data: { revokedAt: now } });
+  if (invites.count + joinLinks.count > 0) {
+    await recordAuditLog({
+      db: tx, module: "employees", entityType: "employee", entityId: membershipId, action: "creator_links_revoked",
+      description: `Revoked ${invites.count} open invite(s) and ${joinLinks.count} join link(s) created by this member.`,
+      after: { invites: invites.count, joinLinks: joinLinks.count },
+      actor: { id: actor.id, name: actor.fullName, role: actor.role }
+    });
+  }
 }
 
 /**
@@ -59,7 +75,7 @@ export async function removeMembership(actorId: string, membershipId: string, no
     assertEmployeeChangeAllowed(actor, target, "delete");
     assertLastAdminKept(activeAdminIds, target, "delete");
     if (target.isSafetyReviewer) throw new EmployeeAccessError("Remove safety reviewer access before deleting this employee.", 409);
-    await endMembership(tx, target.id, now);
+    await endMembership(tx, actor, target.id, now);
     await auditMembershipChange(tx, actor, target, "delete");
     return target.id;
   });
@@ -74,7 +90,7 @@ export async function denyMembership(actorId: string, membershipId: string, now 
     if (!target || target.id === actor.id) throw new EmployeeAccessError("Member not found.", 404);
     if (target.status !== "PENDING") throw new EmployeeAccessError("This person is not waiting for approval.", 409);
     assertEmployeeChangeAllowed(actor, target, "delete");
-    await endMembership(tx, target.id, now);
+    await endMembership(tx, actor, target.id, now);
     await auditMembershipChange(tx, actor, target, "deny");
     return target.id;
   });
@@ -90,7 +106,7 @@ export async function leaveCompany(membershipId: string, now = new Date()) {
   const left = await prisma.$transaction(async (tx) => {
     const { actor, activeAdminIds } = await lockEmployeeAccess(tx, membershipId, membershipId, { requireManager: false });
     assertLastAdminKept(activeAdminIds, actor, "delete");
-    await endMembership(tx, actor.id, now);
+    await endMembership(tx, actor, actor.id, now);
     await auditMembershipChange(tx, actor, actor, "leave");
     await auditSafetyReviewerChange(tx, actor, actor.id, actor.isSafetyReviewer, false);
     return actor.id;

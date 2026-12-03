@@ -13,6 +13,11 @@ export class EmployeeAccessError extends Error {
 
 export function employeeAccessFailure(error: unknown) {
   if (error instanceof EmployeeAccessError) return NextResponse.json({ message: error.message }, { status: error.status });
+  // A foreign key still pointing at the row (P2003) is a conflict, not a server error (Sentinel B2-12: the old hard
+  // delete of a member who created an invite answered 500). Removal no longer deletes; this is the safety net.
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+    return NextResponse.json({ message: "This person is still referenced by other records. Remove them instead of deleting." }, { status: 409 });
+  }
   throw error;
 }
 
