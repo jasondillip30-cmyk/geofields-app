@@ -1,13 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { cookies } from "next/headers";
 
 import { AccessGate } from "@/components/layout/access-gate";
 import { Card, MetricCard } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
-import { AuthConfigurationError } from "@/lib/auth/secret";
-import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
-import { verifyActiveSessionToken } from "@/lib/auth/active-session";
+import { requirePageSession } from "@/lib/auth/page-session";
 import { normalizeBreakdownStatus } from "@/lib/breakdown-lifecycle";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
@@ -39,13 +36,14 @@ export default async function RigProfilePage({
   params: Promise<{ rigId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  const session = await requirePageSession(); // DB-checked session + company context for the scoped client
   const { rigId } = await params;
   const query = await searchParams;
   const projectId = normalizeQueryValue(query.projectId);
   const clientId = projectId ? null : normalizeQueryValue(query.clientId);
   const fromDate = parseDateOrNull(normalizeQueryValue(query.from));
   const toDate = parseDateOrNull(normalizeQueryValue(query.to), true);
-  const role = await resolveRigProfileRole();
+  const role: UserRole = session.role;
   const hideFinancials = role === "MECHANIC" || role === "FIELD";
 
   const rig = await prisma.rig.findUnique({
@@ -550,24 +548,6 @@ function formatMaintenanceTypeLabel(value: string | null | undefined) {
   if (normalized === "PREVENTIVE_SERVICE") return "Preventive Service";
   if (normalized === "OTHER") return "Other";
   return value || "Maintenance";
-}
-
-async function resolveRigProfileRole(): Promise<UserRole | null> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  if (!token) {
-    return null;
-  }
-
-  try {
-    const session = await verifyActiveSessionToken(token);
-    return session?.role || null;
-  } catch (error) {
-    if (error instanceof AuthConfigurationError) {
-      return null;
-    }
-    throw error;
-  }
 }
 
 function normalizeQueryValue(value: string | string[] | undefined) {

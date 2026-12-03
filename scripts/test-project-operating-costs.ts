@@ -8,7 +8,9 @@ import { POST as expenseStatus } from "../src/app/api/expenses/[expenseId]/statu
 import { signSessionToken } from "../src/lib/auth/session";
 import type { AuthSession } from "../src/lib/auth/session-types";
 import { nextOperatingCostDate, parseOperatingCostCents, PROJECT_OPERATING_COST_SOURCE } from "../src/lib/project-operating-cost-policy";
+import { unscopedPrisma } from "../src/lib/db/unscoped";
 import { prisma } from "../src/lib/prisma";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
   const url = new URL(process.env.DATABASE_URL || "http://invalid");
@@ -18,7 +20,7 @@ async function main() {
   assert.equal(url.port, "55442");
   assert.equal(url.pathname, "/geofields_operating_costs_test");
   assert.equal(url.search, "");
-  const [db] = await prisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
+  const [db] = await unscopedPrisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
   assert.equal(db.name, "geofields_operating_costs_test");
   assert.equal(await prisma.user.count(), 0, "Start with an empty disposable database.");
   assert.equal(await prisma.project.count(), 0, "Start with an empty disposable database.");
@@ -157,4 +159,4 @@ async function main() {
   console.log("Operating-cost regression passed: recurrence, approval boundaries, privacy, reconciliation, and reversal.");
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());

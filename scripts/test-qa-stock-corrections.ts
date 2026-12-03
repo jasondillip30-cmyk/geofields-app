@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const target = new URL(process.env.DATABASE_URL || "postgresql://invalid");
 const base = "http://localhost:3011";
@@ -115,7 +116,7 @@ async function main() {
   console.log("QA stock correction checks passed: roles, reasons, nonnegative stock, reversal uniqueness, audit, and preservation of posted expense and movement.");
 }
 
-main().finally(() => db.$disconnect()).catch((error) => {
+runAsCompany(SINGLE_COMPANY_ID, main).finally(() => db.$disconnect()).catch((error) => {
   console.error(error instanceof Error ? error.message : "QA stock correction check failed.");
   process.exitCode = 1;
 });

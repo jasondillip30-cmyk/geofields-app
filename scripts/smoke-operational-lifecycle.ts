@@ -3,6 +3,7 @@ import { ProjectStatus, PrismaClient, RigStatus } from "@prisma/client";
 import { buildRecognizedSpendContext } from "../src/lib/recognized-spend-context";
 import { purgeDanglingSmokeArtifacts } from "./smoke-isolation";
 import { requireQaEnv } from "./lib/qa-credentials";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const prisma = new PrismaClient();
 
@@ -844,7 +845,7 @@ function formatError(error: unknown) {
   return String(error);
 }
 
-main().catch(async (error) => {
+runAsCompany(SINGLE_COMPANY_ID, main).catch(async (error) => {
   console.error("❌ Operational lifecycle smoke checks failed.");
   console.error(formatError(error));
   await prisma.$disconnect();

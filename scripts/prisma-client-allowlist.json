@@ -1,7 +1,7 @@
 {
   "_comment": "Files allowed to call `new PrismaClient(`. Everything else must use the exported client (src/lib/prisma.ts; phase 2: the company-scoped one). Enforced by ESLint (eslint.config.mjs) and arch:guard (scripts/lib/prisma-client-guard.ts). Adding a file needs a reason and a Sentinel review.",
   "files": {
-    "src/lib/prisma.ts": "the app's single client; phase 2 makes the exported one the scoped client and moves the plain one to unscopedPrisma",
+    "src/lib/db/unscoped.ts": "the one plain client; src/lib/prisma.ts wraps it in the company scope, and only the unscoped-prisma allowlist may import it directly",
     "prisma/seed.ts": "synthetic seed, behind the seed-safety and prod-host guards (db:seed:synthetic)",
     "scripts/vercel-preview-db-setup.ts": "Preview-only build step, guarded by the preview host check",
     "scripts/backfill-legacy-usage-linkage.ts": "existing one-off maintenance script; NOT host-guarded yet, add the prod guard before running it again (phase 2)",
@@ -25,6 +25,7 @@
     "scripts/test-mc-scoped-prisma.ts": "multi-company test: base client under the scoped one",
     "scripts/test-mc-scoped-global-reads.ts": "multi-company test: base client under the scoped one",
     "scripts/test-mc-raw-sql-scope.ts": "multi-company test: base client plus a second connection to probe row locks",
+    "scripts/test-mc-route-scope.ts": "multi-company test: base client builds two companies, real routes run on the scoped client",
     "scripts/test-mc-unique-swap.ts": "multi-company test: base client to build two companies, scoped client and login route on top"
   }
 }

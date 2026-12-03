@@ -52,3 +52,43 @@ export function checkRepoPrismaClients(root = process.cwd()) {
   }
   return violations;
 }
+
+// Multi-company phase 2: the unscoped client (src/lib/db/unscoped.ts) may only be imported by the files in
+// scripts/unscoped-prisma-allowlist.json (ESLint no-restricted-imports enforces the same list).
+// Statement-level only (line starts with import / } from / const x = [await] import|require( / await import(),
+// so a path quoted inside a string, e.g. a test fixture, does not count.
+export const UNSCOPED_IMPORT =
+  /^\s*(?:import\b[^"'`]*\bfrom\s*|\}\s*from\s*|(?:export\s+)?(?:const|let|var)\s+[^=]+=\s*(?:await\s+)?(?:import|require)\s*\(\s*|(?:await\s+)?import\s*\(\s*|import\s*)["'][^"']*\bdb\/unscoped(?:\.[cm]?[jt]s)?["']/;
+const UNSCOPED_MODULE = "src/lib/db/unscoped.ts";
+
+export function loadUnscopedAllowlist(root = process.cwd()): Record<string, string> {
+  const raw = JSON.parse(fs.readFileSync(path.join(root, "scripts/unscoped-prisma-allowlist.json"), "utf8"));
+  return raw.files as Record<string, string>;
+}
+
+export function findUnscopedImportViolations(files: Array<{ file: string; text: string }>, allowlist: Record<string, string>) {
+  const violations: string[] = [];
+  for (const { file, text } of files) {
+    if (allowlist[file] || file === UNSCOPED_MODULE) continue;
+    text.split("\n").forEach((line, index) => {
+      const trimmed = line.trim();
+      if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) return;
+      if (UNSCOPED_IMPORT.test(line)) violations.push(`${file}:${index + 1}: imports the unscoped Prisma client outside the allowlist (scripts/unscoped-prisma-allowlist.json)`);
+    });
+  }
+  for (const [file, reason] of Object.entries(allowlist)) {
+    if (!reason || reason.trim().length < 10) violations.push(`${file}: unscoped allowlist entry needs a reason`);
+  }
+  return violations;
+}
+
+export function checkRepoUnscopedImports(root = process.cwd()) {
+  const files: Array<{ file: string; text: string }> = [];
+  for (const dir of SCAN_DIRS) walk(root, dir, files);
+  const allowlist = loadUnscopedAllowlist(root);
+  const violations = findUnscopedImportViolations(files, allowlist);
+  for (const file of Object.keys(allowlist)) {
+    if (!fs.existsSync(path.join(root, file))) violations.push(`${file}: unscoped allowlist entry but missing (remove the entry)`);
+  }
+  return violations;
+}

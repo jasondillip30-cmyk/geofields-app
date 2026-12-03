@@ -4,6 +4,7 @@ import { resolveActiveSession } from "@/lib/auth/active-session";
 import { canAccess, type Permission } from "@/lib/auth/permissions";
 import { AuthConfigurationError } from "@/lib/auth/secret";
 import { getSessionFromRequest } from "@/lib/auth/session";
+import { enterRequestCompanyContext } from "@/lib/db/company-context";
 
 async function getSafeSession(request: NextRequest) {
   try {
@@ -32,6 +33,9 @@ async function getSafeSession(request: NextRequest) {
 }
 
 export async function requireApiPermission(request: NextRequest, permission: Permission) {
+  // Multi-company: a fresh request context on the caller, bound to the session company once checked.
+  // Must stay the first, synchronous statement (see enterRequestCompanyContext).
+  enterRequestCompanyContext();
   const sessionResult = await getSafeSession(request);
   if (!sessionResult.ok) {
     return sessionResult;
@@ -63,6 +67,9 @@ export async function requireAnyApiPermission(
   request: NextRequest,
   permissions: Permission[]
 ) {
+  // Multi-company: a fresh request context on the caller, bound to the session company once checked.
+  // Must stay the first, synchronous statement (see enterRequestCompanyContext).
+  enterRequestCompanyContext();
   const sessionResult = await getSafeSession(request);
   if (!sessionResult.ok) {
     return sessionResult;
@@ -93,6 +100,9 @@ export async function requireAnyApiPermission(
 
 /** Signed-in, existing, active user (role from the database); no permission check. */
 export async function requireActiveApiSession(request: NextRequest) {
+  // Multi-company: a fresh request context on the caller, bound to the session company once checked.
+  // Must stay the first, synchronous statement (see enterRequestCompanyContext).
+  enterRequestCompanyContext();
   const sessionResult = await getSafeSession(request);
   if (!sessionResult.ok) {
     return sessionResult;

@@ -11,6 +11,7 @@ import { GET } from "../src/app/api/receipts/files/[owner]/[file]/route";
 import { signSessionToken } from "../src/lib/auth/session";
 import type { UserRole } from "../src/lib/types";
 import { savePrivateReceipt } from "../src/lib/private-receipt-storage";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
   const root = await mkdtemp(path.join(tmpdir(), "geofields-private-receipts-"));
@@ -83,7 +84,7 @@ async function main() {
   }
 }
 
-void main().catch((error) => {
+void runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

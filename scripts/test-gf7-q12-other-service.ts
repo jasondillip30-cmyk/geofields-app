@@ -8,6 +8,7 @@ import path from "node:path";
 
 import { SERVICE_TYPES, isServiceNoteRequired, isServiceRigRequired, serviceExpenseCategory } from "../src/lib/service-requisition";
 import { openGf7TestDb } from "./lib/gf7-route-test-harness";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const FILE = "/api/receipts/files/q12-owner/11111111-2222-4333-8444-555555555555.pdf";
 process.env.RECEIPT_LOCAL_STORAGE_DIR = mkdtempSync(path.join(tmpdir(), "q12-receipts-"));
@@ -74,4 +75,4 @@ async function main() {
   }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; });

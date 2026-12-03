@@ -27,6 +27,7 @@ import {
   PREVIEW_SEED_OK_ENV,
   requireSeedPassword
 } from "../scripts/lib/seed-safety";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const prisma = new PrismaClient();
 const SEED_PROFILE_ID = "project_first_operational_v3_clean";
@@ -2496,7 +2497,7 @@ async function main() {
   await printSeedSummary();
 }
 
-main()
+runAsCompany(SINGLE_COMPANY_ID, main)
   .catch((error) => {
     console.error(error);
     process.exit(1);

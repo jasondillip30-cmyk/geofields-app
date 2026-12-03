@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 
 import { openGf5TestDb } from "./lib/gf5-route-test-harness";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const DAY = 86_400_000;
 const NOW = Date.now();
@@ -396,7 +397,7 @@ async function main() {
   }
 }
 
-main().catch((error) => {
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => {
   console.error(error);
   process.exit(1);
 });

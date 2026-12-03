@@ -10,6 +10,10 @@ const compat = new FlatCompat({ baseDirectory: __dirname });
 const prismaClientAllowlist = Object.keys(
   JSON.parse(fs.readFileSync(path.join(__dirname, "scripts/prisma-client-allowlist.json"), "utf8")).files
 );
+// Multi-company phase 2: the unscoped client only in the allowlisted files (also enforced by arch:guard).
+const unscopedPrismaAllowlist = Object.keys(
+  JSON.parse(fs.readFileSync(path.join(__dirname, "scripts/unscoped-prisma-allowlist.json"), "utf8")).files
+);
 const config = [
   {
     ignores: [
@@ -42,6 +46,23 @@ const config = [
         {
           selector: "NewExpression[callee.name='PrismaClient'], NewExpression[callee.property.name='PrismaClient']",
           message: "Do not create a PrismaClient here. Use the shared client from src/lib/prisma.ts (allowlist: scripts/prisma-client-allowlist.json)."
+        }
+      ]
+    }
+  },
+  {
+    files: ["**/*.{js,cjs,mjs,ts,tsx}"],
+    ignores: [...unscopedPrismaAllowlist, "src/lib/db/unscoped.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/db/unscoped", "**/db/unscoped.ts", "@/lib/db/unscoped"],
+              message: "The unscoped Prisma client skips the company scope. Use `prisma` from src/lib/prisma.ts (allowlist: scripts/unscoped-prisma-allowlist.json)."
+            }
+          ]
         }
       ]
     }

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { checkRepoCfk } from "./lib/cfk-guard";
-import { checkRepoPrismaClients } from "./lib/prisma-client-guard";
+import { checkRepoPrismaClients, checkRepoUnscopedImports } from "./lib/prisma-client-guard";
 import { checkRepoRawSql } from "./lib/raw-sql-guard";
 import { checkRepoTenantSchema } from "./lib/tenant-schema-guard";
 
@@ -71,6 +71,7 @@ function main() {
   const tenantSchema = checkRepoTenantSchema(repoRoot);
   failures.push(...tenantSchema.failures.map((message) => `tenant-schema: ${message}`));
   failures.push(...checkRepoPrismaClients(repoRoot).map((message) => `prisma-client: ${message}`));
+  failures.push(...checkRepoUnscopedImports(repoRoot).map((message) => `unscoped-prisma: ${message}`));
   failures.push(...checkRepoRawSql(repoRoot).map((message) => `raw-sql: ${message}`));
   const cfk = checkRepoCfk(repoRoot);
   failures.push(...cfk.failures.map((message) => `composite-fk: ${message}`));

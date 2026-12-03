@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { chromium, type BrowserContext, type Page } from "playwright";
 import { requireQaEnv } from "./lib/qa-credentials";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const prisma = new PrismaClient();
 
@@ -1405,7 +1406,7 @@ function resolveInteractionViewport() {
   };
 }
 
-main().catch((error) => {
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 });

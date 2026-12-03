@@ -4,6 +4,7 @@
 // Spending, Profit and rig views agree. An approved-but-unposted request and a stock purchase are not costs.
 import assert from "node:assert/strict";
 import { openGf7TestDb } from "./lib/gf7-route-test-harness";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const FILE = "/api/receipts/files/gf7-owner/22222222-3333-4444-8555-666666666666.pdf";
 
@@ -152,4 +153,4 @@ async function main() {
   }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; });

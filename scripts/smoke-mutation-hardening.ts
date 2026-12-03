@@ -6,6 +6,7 @@ import {
 } from "../src/lib/requisition-workflow";
 import { purgeDanglingSmokeArtifacts } from "./smoke-isolation";
 import { requireQaEnv } from "./lib/qa-credentials";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const prisma = new PrismaClient();
 
@@ -296,7 +297,7 @@ async function main() {
   }
 }
 
-main().catch((error) => {
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => {
   console.error("❌ Mutation hardening smoke checks failed.");
   console.error(formatError(error));
   process.exit(1);

@@ -11,7 +11,16 @@ export class TenantScopeError extends Error {
   }
 }
 
-type CompanyContext = { readonly companyId: string };
+/**
+ * Two kinds of context:
+ * - "run": entered by runAsCompany(id, fn) for exactly the duration of fn (scripts, seeds, background work);
+ * - "request": entered by the API guard / page session (enterRequestCompanyContext) at the start of a
+ *   request and bound to the session's company once the session has been checked against the DB
+ *   (bindRequestCompany). Until it is bound, scoped queries throw.
+ */
+type RunContext = { readonly kind: "run"; readonly companyId: string };
+type RequestContext = { readonly kind: "request"; readonly runCompanyId: string | undefined; companyId: string | undefined };
+type CompanyContext = RunContext | RequestContext;
 
 const storage = new AsyncLocalStorage<CompanyContext>();
 const COMPANY_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -22,11 +31,40 @@ export function runAsCompany<T>(companyId: string, fn: () => T): T {
     throw new TenantScopeError("runAsCompany needs a company id");
   }
   const current = storage.getStore();
-  if (current && current.companyId !== companyId) {
+  const outer = current?.kind === "request" ? current.companyId ?? current.runCompanyId : current?.companyId;
+  if (outer && outer !== companyId) {
     // No in-request company switching (spec 3.1): a nested call for another company is a bug.
     throw new TenantScopeError("already running as another company");
   }
-  return storage.run(Object.freeze({ companyId }), fn);
+  return storage.run(Object.freeze({ kind: "run" as const, companyId }), fn);
+}
+
+/**
+ * Called as the FIRST, synchronous statement of every session entry point (API guard, page session).
+ * `enterWith` in the synchronous part of the call puts a fresh, unbound request context on the
+ * caller's async context, so the rest of the route handler (after its `await`) sees it. Each call
+ * makes a new context; a context left over from an earlier request in the same async chain (only
+ * possible in tests that call handlers in sequence) is replaced, never reused. Inside runAsCompany
+ * (scripts/tests) the run company is kept as the starting value and a different session company throws.
+ */
+export function enterRequestCompanyContext(): void {
+  const current = storage.getStore();
+  const runCompanyId = current?.kind === "run" ? current.companyId : current?.kind === "request" ? current.runCompanyId : undefined;
+  storage.enterWith({ kind: "request", runCompanyId, companyId: runCompanyId });
+}
+
+/** Binds the current request context to the checked session's company. Rebinding to another company throws. */
+export function bindRequestCompany(companyId: string): void {
+  if (typeof companyId !== "string" || !COMPANY_ID_PATTERN.test(companyId)) throw new TenantScopeError("bindRequestCompany needs a company id");
+  const current = storage.getStore();
+  if (!current) return; // called outside a request entry point (e.g. a unit test of the resolver): nothing to bind
+  if (current.kind === "run") {
+    if (current.companyId !== companyId) throw new TenantScopeError("already running as another company");
+    return;
+  }
+  if (current.runCompanyId && current.runCompanyId !== companyId) throw new TenantScopeError("already running as another company");
+  if (current.companyId && current.companyId !== companyId) throw new TenantScopeError("request is already bound to another company");
+  current.companyId = companyId;
 }
 
 /** The current company id, or undefined outside runAsCompany. */

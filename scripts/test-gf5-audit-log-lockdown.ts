@@ -2,6 +2,7 @@
 // employee-access history from GET /api/audit-logs.
 import assert from "node:assert/strict";
 import { openGf5TestDb } from "./lib/gf5-route-test-harness";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
   const { prisma, user, request, call, params, baseFixtures } = await openGf5TestDb();
@@ -58,4 +59,4 @@ async function main() {
   }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; });

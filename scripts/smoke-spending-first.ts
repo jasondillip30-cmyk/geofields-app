@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { chromium, type BrowserContext, type Page } from "playwright";
 import { requireQaEnv } from "./lib/qa-credentials";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const prisma = new PrismaClient();
 
@@ -190,7 +191,7 @@ async function main() {
   }
 }
 
-main().catch(async (error) => {
+runAsCompany(SINGLE_COMPANY_ID, main).catch(async (error) => {
   console.error(error instanceof Error ? error.message : String(error));
   await prisma.$disconnect();
   process.exitCode = 1;

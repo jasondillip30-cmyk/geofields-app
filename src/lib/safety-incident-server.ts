@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { resolveActiveSession } from "@/lib/auth/active-session";
 import { getSessionFromRequest } from "@/lib/auth/session";
+import { enterRequestCompanyContext } from "@/lib/db/company-context";
 import { prisma } from "@/lib/prisma";
 import { isSafetyReviewerEligible } from "@/lib/safety-incident-policy";
 
@@ -17,8 +19,12 @@ export function safetyFailure(error: unknown) {
 }
 
 export async function safetyActor(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session) throw new SafetyInputError("Sign in to continue.", 401);
+  enterRequestCompanyContext(); // first, synchronous statement: request company context for the caller
+  // The DB re-check binds the context to the user's company; inactive keeps its 403.
+  const active = await resolveActiveSession(await getSessionFromRequest(request));
+  if (active.status === "missing") throw new SafetyInputError("Sign in to continue.", 401);
+  if (active.status === "inactive") throw new SafetyInputError("This account is not active.", 403);
+  const session = active.session;
   const user = await prisma.user.findUnique({
     where: { id: session.userId },
     select: { id: true, role: true, isActive: true, isSafetyReviewer: true }

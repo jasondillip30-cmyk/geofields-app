@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { openGf5TestDb } from "./lib/gf5-route-test-harness";
 import { applyPayVisibility, redactAuditValueForViewer } from "../src/lib/pay-visibility";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const PERSON = "GF5 Synthetic Person Zulu";
 const RATE = 17.25;
@@ -215,4 +216,4 @@ async function main() {
   }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; });

@@ -3,6 +3,7 @@
 // Uses an approved legacy LIVE_PROJECT_PURCHASE requisition written directly (new ones can't be created).
 import assert from "node:assert/strict";
 import { openGf7TestDb } from "./lib/gf7-route-test-harness";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
   const { prisma, user, request, call, baseFixtures } = await openGf7TestDb();
@@ -63,4 +64,4 @@ async function main() {
   }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; });

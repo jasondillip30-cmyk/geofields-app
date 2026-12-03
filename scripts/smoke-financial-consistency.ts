@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { purgeDanglingSmokeArtifacts } from "./smoke-isolation";
 import { requireQaEnv } from "./lib/qa-credentials";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const prisma = new PrismaClient();
 
@@ -331,7 +332,7 @@ function roundCurrency(value: number) {
   return Math.round(value * 100) / 100;
 }
 
-main()
+runAsCompany(SINGLE_COMPANY_ID, main)
   .catch(async (error) => {
     console.error("❌ Financial consistency smoke checks failed.");
     console.error(formatError(error));

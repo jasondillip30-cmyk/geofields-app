@@ -3,19 +3,21 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
 import { isSafetyTaskOverdue } from "@/lib/safety-incident-policy";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
   assert.equal(process.env.GEOFIELDS_QA, "1");
   assert.equal(process.env.DATABASE_URL, "postgresql://shiftqa@127.0.0.1:55450/geofields_offline_test");
   process.env.AUTH_SECRET = randomBytes(32).toString("hex");
   const { prisma } = await import("@/lib/prisma");
+  const { unscopedPrisma } = await import("@/lib/db/unscoped");
   const { signSessionToken } = await import("@/lib/auth/session");
   const list = await import("@/app/api/safety-incidents/route");
   const detail = await import("@/app/api/safety-incidents/[incidentId]/route");
   const employees = await import("@/app/api/employees/route");
   const employeeEdit = await import("@/app/api/employees/[employeeId]/route");
   try {
-    const [identity] = await prisma.$queryRaw<Array<{ db: string; account: string }>>`
+    const [identity] = await unscopedPrisma.$queryRaw<Array<{ db: string; account: string }>>`
       SELECT current_database() AS db, current_user AS account
     `;
     assert.deepEqual(identity, { db: "geofields_offline_test", account: "shiftqa" });
@@ -165,4 +167,4 @@ async function main() {
   } finally { await prisma.$disconnect(); }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { PrismaClient, type Prisma } from "@prisma/client";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const base = "http://localhost:3011";
 const database = new URL(process.env.DATABASE_URL || "postgresql://invalid");
@@ -195,7 +196,7 @@ async function main() {
   console.log("Simultaneous approve/reject: exactly one decision posted");
 }
 
-main().finally(() => db.$disconnect()).catch((error) => {
+runAsCompany(SINGLE_COMPANY_ID, main).finally(() => db.$disconnect()).catch((error) => {
   console.error(error instanceof Error ? error.message : "QA stock concurrency check failed.");
   process.exitCode = 1;
 });

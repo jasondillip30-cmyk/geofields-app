@@ -19,7 +19,9 @@ export async function openGf7TestDb() {
   if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = randomBytes(32).toString("hex");
   const { prisma } = await import("../../src/lib/prisma");
   const { signSessionToken } = await import("../../src/lib/auth/session");
-  const [db] = await prisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
+  // The scoped client refuses raw SQL without a company filter; the DB-name check runs on the base client.
+  const { unscopedPrisma } = await import("../../src/lib/db/unscoped");
+  const [db] = await unscopedPrisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
   assert.equal("/" + db.name, url.pathname);
   assert.equal(await prisma.user.count(), 0, "Start with an empty disposable database.");
 
@@ -68,5 +70,5 @@ export async function openGf7TestDb() {
     return { client, rig, project, rate, location };
   }
 
-  return { prisma, user, token, request, call, params, baseFixtures };
+  return { prisma, rawDb: unscopedPrisma, user, token, request, call, params, baseFixtures };
 }

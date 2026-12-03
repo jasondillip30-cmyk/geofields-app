@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { requireQaEnv } from "./lib/qa-credentials";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const prisma = new PrismaClient();
 
@@ -238,7 +239,7 @@ async function main() {
   );
 }
 
-main()
+runAsCompany(SINGLE_COMPANY_ID, main)
   .catch((error) => {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

@@ -14,6 +14,7 @@ import {
   scrubOutput,
   type PreviewDbDeps
 } from "./lib/preview-db-setup";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const PROD_HOST = "ep-fake-alpha-00000000.c-5.us-east-1.aws.neon.tech";
 const PROD_POOLER = "ep-fake-alpha-00000000-pooler.c-5.us-east-1.aws.neon.tech";
@@ -243,4 +244,4 @@ async function main() {
   console.log("Preview database setup checks passed: preview runs it, production skips it, prod hosts refused, missing list fails closed, seed idempotent.");
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; });

@@ -22,8 +22,7 @@
 // There is no bypass on this client. Unscoped access (login, signup, platform, seeds, migrations) uses
 // the plain PrismaClient, which phase 2 exports as `unscopedPrisma` behind an ESLint allowlist.
 //
-// Phase 1: NOT wired into src/lib/prisma.ts yet. Phase 2 swaps the exported `prisma` for this client
-// and enters the context in the API guard.
+// Phase 2: src/lib/prisma.ts exports this client; the API guard and page session enter the context.
 import { Prisma, type PrismaClient } from "@prisma/client";
 
 import { TenantScopeError, requireCompanyId } from "./company-context";
@@ -407,11 +406,16 @@ function hideParent<T extends object>(client: T, wrapTransaction: boolean): T {
   });
 }
 
-export function createScopedPrisma(base: PrismaClient) {
-  return hideParent(extendScoped(base), true);
+/**
+ * The scoped client. Its static type is the plain PrismaClient shape (the extension only adds a query
+ * hook, so the runtime surface is the same minus `$parent` / `$extends`, which throw); this keeps every
+ * existing `PrismaClient` / `Prisma.TransactionClient` parameter working with it and with its `tx`.
+ */
+export function createScopedPrisma(base: PrismaClient): ScopedPrismaClient {
+  return hideParent(extendScoped(base), true) as unknown as ScopedPrismaClient;
 }
 
-export type ScopedPrismaClient = ReturnType<typeof createScopedPrisma>;
+export type ScopedPrismaClient = PrismaClient;
 
 /** Delegate name on the client for a model (e.g. "InventoryItem" -> "inventoryItem"); used by tests. */
 export const delegateName = lowerFirst;

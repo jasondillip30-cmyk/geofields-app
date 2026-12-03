@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import type { AuthSession } from "@/lib/auth/session-types";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
   const target = new URL(process.env.DATABASE_URL || "postgresql://invalid");
@@ -12,11 +13,12 @@ async function main() {
   ], "Refusing to write outside the explicitly designated QA database.");
   process.env.AUTH_SECRET = randomBytes(32).toString("hex");
   const { prisma } = await import("@/lib/prisma");
+  const { unscopedPrisma } = await import("@/lib/db/unscoped");
   const { signSessionToken } = await import("@/lib/auth/session");
   const { POST } = await import("@/app/api/inventory/receipt-intake/commit/route");
   const requisitions = await import("@/app/api/requisitions/route");
   const requisitionStatus = await import("@/app/api/requisitions/[requisitionId]/status/route");
-  const [identity] = await prisma.$queryRaw<Array<{ db: string; account: string }>>`
+  const [identity] = await unscopedPrisma.$queryRaw<Array<{ db: string; account: string }>>`
     SELECT current_database() AS db, current_user AS account
   `;
   assert.deepEqual(identity, { db: "geofields_offline_test", account: "shiftqa" });
@@ -133,4 +135,4 @@ async function main() {
   }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; });
