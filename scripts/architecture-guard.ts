@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { checkRepoTenantSchema } from "./lib/tenant-schema-guard";
+
 type FileSizeRule = {
   file: string;
   maxLines: number;
@@ -63,6 +65,9 @@ function main() {
     return { ...rule, lines };
   });
 
+  const tenantSchema = checkRepoTenantSchema(repoRoot, { requireNotNull: false });
+  failures.push(...tenantSchema.failures.map((message) => `tenant-schema: ${message}`));
+
   if (failures.length > 0) {
     fail(failures.join("\n"));
   }
@@ -73,6 +78,7 @@ function main() {
         ok: true,
         guard: "file-size",
         files: results,
+        tenantModels: tenantSchema.tenantModels.length,
         warnings
       },
       null,
