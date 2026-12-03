@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
@@ -17,7 +17,12 @@ export default function ResetPasswordPage() {
 // Spec 3.1 password reset, step 2: the emailed link opens this page; nothing is used until the form is sent.
 function ResetPasswordContent() {
   const router = useRouter();
-  const token = useSearchParams().get("token") || "";
+  const searchParams = useSearchParams();
+  // Read the token once, then take it out of the address bar and history (Sentinel B2-09).
+  const [token] = useState(() => searchParams.get("token") || "");
+  useEffect(() => {
+    if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);

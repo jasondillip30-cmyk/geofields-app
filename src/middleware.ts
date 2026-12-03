@@ -15,6 +15,13 @@ function isPublicPath(pathname: string) {
   return publicPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
+// Pages whose URL carries a secret token (Sentinel B2-09): never send it on as a Referer to images, links or fonts.
+const tokenPages = ["/reset-password", "/invite/", "/join/"];
+
+function isTokenPage(pathname: string) {
+  return tokenPages.some((path) => (path.endsWith("/") ? pathname.startsWith(path) : pathname === path || pathname.startsWith(`${path}/`)));
+}
+
 function normalizeAuthPath(pathname: string) {
   const match = pathname.match(/^\/(login|unauthorized|workspace-launch)\.+(?=\/|$)/i);
   if (!match) {
@@ -61,7 +68,9 @@ export async function middleware(request: NextRequest) {
   }
 
   if (isPublicAsset(pathname) || isPublicPath(pathname)) {
-    return pass(request, null);
+    const response = pass(request, null);
+    if (isTokenPage(pathname)) response.headers.set("Referrer-Policy", "no-referrer");
+    return response;
   }
 
   if (pathname.startsWith("/api/auth/") || pathname.startsWith("/api/account/") || pathname === "/api/invites/accept" || pathname === "/api/join/accept") {

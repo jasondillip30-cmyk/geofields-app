@@ -159,7 +159,10 @@ async function main() {
     assert.equal((await json(listLinks(req("/api/join-links", tManagerA)))).status, 403);
     for (const role of ["ADMIN", "MANAGER"]) assert.equal((await json(createLink(req("/api/join-links", tAdminA, "POST", { role })))).status, 400, `join link ${role}`);
     assert.equal((await json(createLink(req("/api/join-links", tAdminB, "POST", { role: "STAFF" })))).status, 400, "STAFF only in company #1");
-    assert.equal((await json(createLink(req("/api/join-links", tAdminA, "POST", { role: "FIELD", expiresInDays: 31 })))).status, 400);
+    assert.equal((await json(createLink(req("/api/join-links", tAdminA, "POST", { role: "FIELD", expiresInDays: 15 })))).status, 400, "join links last 14 days at most (B2-09)");
+    const longest = await json(createLink(req("/api/join-links", tAdminA, "POST", { role: "FIELD", expiresInDays: 14 })));
+    assert.equal(longest.status, 201, "14 days is allowed");
+    await base.joinLink.update({ where: { tokenHash: sha256(String(longest.body.data.path).replace("/join/", "")) }, data: { revokedAt: new Date() } });
     assert.equal((await json(createLink(req("/api/join-links", tAdminA, "POST", { role: "FIELD", maxUses: 0 })))).status, 400);
     await assert.rejects(base.$executeRawUnsafe(`INSERT INTO "JoinLink" (id, "companyId", "tokenHash", role, "expiresAt", "createdById") VALUES ('jl_bad', $1, 'h-bad', 'MANAGER', now() + interval '1 day', $2)`, A, adminA.id), /JoinLink_role_check/);
     const made = await json(createLink(req("/api/join-links", tAdminA, "POST", { role: "OFFICE", maxUses: 5, companyId: B })));

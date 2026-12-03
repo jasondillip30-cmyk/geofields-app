@@ -14,7 +14,7 @@ import { prisma } from "@/lib/prisma";
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const INVITE_SENT_MESSAGE = "Invite sent.";
 export const JOIN_LINK_DEFAULT_DAYS = 7;
-export const JOIN_LINK_MAX_DAYS = 30;
+export const JOIN_LINK_MAX_DAYS = 14; // Sentinel B2-09: a shared link is a standing credential; two weeks at most
 export const INVITE_PAGE = "/invite";
 export const JOIN_PAGE = "/join";
 
