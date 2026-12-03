@@ -3,6 +3,7 @@ import { UserRole } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { sessionVersionBump } from "@/lib/auth/session-version";
 import { assertEmployeeChangeAllowed, auditSafetyReviewerChange, EmployeeAccessError, employeeAccessFailure, lockEmployeeAccess, resolveSafetyReviewerFlag } from "@/lib/employee-reviewer-access";
 import { prisma } from "@/lib/prisma";
 import { withCompanyRequest } from "@/lib/db/company-context";
@@ -63,7 +64,7 @@ async function handlePUT(
           isSafetyReviewer,
           ...(passwordHash ? { passwordHash } : {}),
           // Spec 3.2/3.3: role change, (de)activation and password change end that user's sessions.
-          ...(role !== target.role || isActive !== target.isActive || passwordHash ? { sessionVersion: { increment: 1 } } : {})
+          ...sessionVersionBump({ roleChanged: role !== target.role, activeChanged: isActive !== target.isActive, passwordChanged: Boolean(passwordHash) })
         },
         select: {
           id: true,

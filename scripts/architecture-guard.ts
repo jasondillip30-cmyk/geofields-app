@@ -5,6 +5,7 @@ import { checkRepoCfk } from "./lib/cfk-guard";
 import { checkRepoPrismaClients, checkRepoUnscopedImports } from "./lib/prisma-client-guard";
 import { checkRepoRawSql } from "./lib/raw-sql-guard";
 import { checkRepoRouteEntries } from "./lib/route-entry-guard";
+import { checkRepoSessionVersion } from "./lib/session-version-guard";
 import { checkRepoTenantSchema } from "./lib/tenant-schema-guard";
 
 type FileSizeRule = {
@@ -75,6 +76,7 @@ function main() {
   failures.push(...checkRepoUnscopedImports(repoRoot).map((message) => `unscoped-prisma: ${message}`));
   failures.push(...checkRepoRawSql(repoRoot).map((message) => `raw-sql: ${message}`));
   failures.push(...checkRepoRouteEntries(repoRoot).map((message) => `route-entry: ${message}`));
+  failures.push(...checkRepoSessionVersion(repoRoot).map((message) => `session-version: ${message}`));
   const cfk = checkRepoCfk(repoRoot);
   failures.push(...cfk.failures.map((message) => `composite-fk: ${message}`));
 
