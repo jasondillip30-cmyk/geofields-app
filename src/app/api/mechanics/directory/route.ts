@@ -53,7 +53,9 @@ async function handleGET(request: NextRequest) {
     }),
     prisma.user.findMany({
       where: {
-        role: "MECHANIC"
+        role: "MECHANIC",
+        // Sentinel B2-02: never list a PENDING (not yet approved) or REMOVED membership.
+        status: "ACTIVE"
       },
       select: {
         id: true,

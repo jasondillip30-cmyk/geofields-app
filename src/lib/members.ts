@@ -19,7 +19,8 @@ export async function approveMembership(actorId: string, membershipId: string, r
     const roleRef = await tx.role.findUnique({ where: { name: role }, select: { id: true } });
     const updated = await tx.user.update({
       where: { id: target.id },
-      data: { status: "ACTIVE", role, roleId: roleRef?.id ?? null, ...sessionVersionBump({ roleChanged: role !== target.role, activeChanged: true }) },
+      // Sentinel B2-02: PENDING members are created inactive; approval activates them.
+      data: { status: "ACTIVE", isActive: true, role, roleId: roleRef?.id ?? null, ...sessionVersionBump({ roleChanged: role !== target.role, activeChanged: true }) },
       select: { id: true, fullName: true, role: true, status: true }
     });
     await recordAuditLog({

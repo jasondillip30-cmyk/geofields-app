@@ -81,14 +81,15 @@ async function upsertMembership(
   if (existing) {
     await tx.user.update({
       where: { id: existing.id, companyId },
-      data: { role, roleId: roleRef?.id ?? null, status, isActive: true, removedAt: null, ...source, ...sessionVersionBump({ roleChanged: true, activeChanged: true }) }
+      data: { role, roleId: roleRef?.id ?? null, status, isActive: status === "ACTIVE", removedAt: null, ...source, ...sessionVersionBump({ roleChanged: true, activeChanged: true }) }
     });
     return { id: existing.id, status, created: true };
   }
   const created = await tx.user.create({
     data: {
       companyId, accountId: account.id, email: account.email, fullName: `${account.firstName} ${account.surname}`.trim(), passwordHash: MEMBERSHIP_NO_PASSWORD,
-      role, roleId: roleRef?.id ?? null, status, isActive: true, ...source
+      // Sentinel B2-02: a PENDING member is inactive until approved, so it stays out of pickers and lists.
+      role, roleId: roleRef?.id ?? null, status, isActive: status === "ACTIVE", ...source
     },
     select: { id: true }
   });

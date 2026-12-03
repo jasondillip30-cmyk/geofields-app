@@ -17,6 +17,8 @@ import { POST as acceptInviteRoute } from "../src/app/api/invites/accept/route";
 import { POST as joinRoute } from "../src/app/api/join/accept/route";
 import { GET as listLinks, POST as createLink } from "../src/app/api/join-links/route";
 import { DELETE as revokeLinkRoute } from "../src/app/api/join-links/[linkId]/route";
+import { PUT as updateEmployee } from "../src/app/api/employees/[employeeId]/route";
+import { GET as listMemberships } from "../src/app/api/account/memberships/route";
 import { POST as approveRoute } from "../src/app/api/members/[membershipId]/approve/route";
 import { setAccountMailerForTests, type AccountMail } from "../src/lib/auth/accounts/mailer";
 import { INVITE_FAILURE_MESSAGE, JOIN_FAILURE_MESSAGE } from "../src/lib/auth/accounts/joining";
@@ -187,6 +189,16 @@ async function main() {
     const pendingRows = await base.user.findMany({ where: { companyId: A, joinLinkId: linkRow.id } });
     assert.equal(pendingRows.length, 5);
     assert.ok(pendingRows.every((m) => m.status === "PENDING" && m.role === "OFFICE"));
+    // Sentinel B2-02: PENDING members are inactive (out of every isActive picker) and cannot be edited back on.
+    assert.ok(pendingRows.every((m) => m.isActive === false), "PENDING is created inactive");
+    const editPending = await json(updateEmployee(req(`/api/employees/${pendingRows[1].id}`, tAdminA, "PUT", { fullName: "Edited", role: "OFFICE", isActive: true }), { params: Promise.resolve({ employeeId: pendingRows[1].id }) }));
+    assert.equal(editPending.status, 409, "PUT refuses a PENDING membership");
+    assert.deepEqual(await base.user.findUniqueOrThrow({ where: { id: pendingRows[1].id }, select: { status: true, isActive: true } }), { status: "PENDING", isActive: false });
+    const pendingAccount = await base.account.findUniqueOrThrow({ where: { id: pendingRows[1].accountId! } });
+    const pickers = await json(listMemberships(req("/api/account/memberships", await signIn(pendingAccount.email))));
+    assert.equal(pickers.status, 200);
+    const pendingEntry = pickers.body.memberships.find((m: { id: string }) => m.id === pendingRows[1].id);
+    assert.deepEqual([pendingEntry.state, pendingEntry.available], ["pending", false], "picker shows it as waiting, not enterable");
     const winner = joinTokens[results.findIndex((r) => r.status === 200)];
     const again = await json(joinRoute(req("/api/join/accept", winner, "POST", { token: linkToken })));
     assert.equal(again.status, 200, "same account twice: no-op");
@@ -200,7 +212,7 @@ async function main() {
     const approved = await json(approveRoute(req(`/api/members/${pend.id}/approve`, tManagerA, "POST", { role: "FIELD" }), { params: Promise.resolve({ membershipId: pend.id }) }));
     assert.equal(approved.status, 200);
     const after = await base.user.findUniqueOrThrow({ where: { id: pend.id } });
-    assert.deepEqual([after.status, after.role, after.sessionVersion], ["ACTIVE", "FIELD", pend.sessionVersion + 1]);
+    assert.deepEqual([after.status, after.isActive, after.role, after.sessionVersion], ["ACTIVE", true, "FIELD", pend.sessionVersion + 1]);
     assert.equal((await json(approveRoute(req(`/api/members/${pend.id}/approve`, tAdminA, "POST", {}), { params: Promise.resolve({ membershipId: pend.id }) }))).status, 409);
     assert.ok(await base.auditLog.findFirst({ where: { companyId: A, action: "membership_approved", entityId: pend.id } }));
 

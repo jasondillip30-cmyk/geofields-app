@@ -42,6 +42,9 @@ async function handlePUT(
     const updated = await prisma.$transaction(async (tx) => {
       const { actor, target, activeAdminIds } = await lockEmployeeAccess(tx, auth.session.userId, employeeId);
       if (!target) throw new EmployeeAccessError("Employee not found.", 404);
+      // Sentinel B2-02: a PENDING (or REMOVED) membership is changed by approval, not here (an edit would flip
+      // isActive back on and put a not-yet-approved person into pickers).
+      if (target.status !== "ACTIVE") throw new EmployeeAccessError("This person has not been approved yet. Approve them first.", 409);
       const nextRole = role ?? target.role;
       const isActive = body?.isActive !== false;
       const isSafetyReviewer = resolveSafetyReviewerFlag(body?.isSafetyReviewer, nextRole, isActive, target.isSafetyReviewer);
