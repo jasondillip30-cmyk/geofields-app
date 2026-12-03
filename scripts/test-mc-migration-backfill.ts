@@ -90,7 +90,7 @@ async function main() {
     await db.$executeRawUnsafe(`INSERT INTO "Company" (id, name, code, "blobPrefix", "updatedAt") VALUES ('cmp_acme', 'Acme', 'acme-drilling', 'c/cmp_acme/', now())`);
     assert.equal((await db.$queryRawUnsafe<Array<{ status: string }>>(`SELECT status::text AS status FROM "Company" WHERE id = 'cmp_acme'`))[0].status, "PENDING_PAYMENT", "new companies default to PENDING_PAYMENT");
     await assert.rejects(db.$executeRawUnsafe(`INSERT INTO "Company" (id, name, code, "blobPrefix", "updatedAt") VALUES ('cmp_acme2', 'Acme 2', 'acme-drilling', 'c/cmp_acme2/', now())`), /23505/);
-    await assert.rejects(db.$executeRawUnsafe(`DELETE FROM "Company" WHERE id = $1`, C1), /23503/, "company #1 cannot be deleted while it owns rows");
+    await assert.rejects(db.$executeRawUnsafe(`DELETE FROM "Company" WHERE id = $1`, C1), /23001|23503/, "company #1 cannot be deleted while it owns rows"); // PG17: 23503, PG19: 23001 (ON DELETE RESTRICT)
 
     // 7. No drift between the migrated DB and schema.prisma, except the composite tenant FKs that
     //    Prisma cannot express (named cfk_*, see the composite FK migration).
