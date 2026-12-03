@@ -83,6 +83,9 @@ export async function confirmPasswordReset(token: unknown, newPassword: string, 
     });
     await tx.loginSession.updateMany({ where: { accountId: row.accountId, revokedAt: null }, data: { revokedAt: now } });
     await tx.accountToken.updateMany({ where: { accountId: row.accountId, kind: "PASSWORD_RESET", usedAt: null, revokedAt: null }, data: { revokedAt: now } });
+    // Wave 1 (Sentinel block 8 should-fix, as 07d1670): the reset filled emailVerifiedAt, so a verification code or link still
+    // live from before must not outlive it (finish() could otherwise clear the password just set).
+    if (!account.emailVerifiedAt) await tx.accountToken.updateMany({ where: { accountId: row.accountId, kind: "VERIFY_EMAIL", usedAt: null, revokedAt: null }, data: { revokedAt: now } });
     return account.email;
   });
   if (!done) return { ok: false };

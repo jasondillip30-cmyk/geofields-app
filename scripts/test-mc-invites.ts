@@ -131,8 +131,12 @@ async function main() {
     }
     const tOffice = await signIn(officeA.email);
     assert.deepEqual((await json(acceptInviteRoute(req("/api/invites/accept", tOffice, "POST", { token: newbieToken })))).body, { message: INVITE_FAILURE_MESSAGE }, "wrong email");
+    // Wave 1 (Sentinel block 8 should-fix): a code live from before the accept must be dead after it.
+    await base.accountToken.create({ data: { kind: "VERIFY_EMAIL", accountId: newbie.id, email: newbie.email, linkTokenHash: sha256("b8-live-verify-row"), codeHash: sha256("b8-code"), expiresAt: new Date(Date.now() + 600_000) } });
+    assert.equal(await base.accountToken.count({ where: { accountId: newbie.id, kind: "VERIFY_EMAIL", usedAt: null, revokedAt: null } }), 1, "one live verification row before the accept");
     const ok = await json(acceptInviteRoute(req("/api/invites/accept", tNewbie, "POST", { token: newbieToken })));
     assert.equal(ok.status, 200);
+    assert.equal(await base.accountToken.count({ where: { accountId: newbie.id, kind: "VERIFY_EMAIL", usedAt: null, revokedAt: null } }), 0, "accepting the invite revoked the live verification rows");
     assert.equal(ok.body.state, "active");
     const joined = await base.user.findUniqueOrThrow({ where: { id: ok.body.membershipId } });
     assert.deepEqual([joined.companyId, joined.role, joined.status, joined.accountId, joined.inviteId], [A, "FIELD", "ACTIVE", newbie.id, invRow.id]);

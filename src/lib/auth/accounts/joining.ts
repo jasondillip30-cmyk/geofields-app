@@ -154,7 +154,14 @@ export async function acceptInvite(accountId: string, token: unknown, options: {
     throw error;
   }
   // The invite link counts as email verification for the invited address only (spec 3.1).
-  if (!account.emailVerifiedAt) await unscopedPrisma.account.updateMany({ where: { id: account.id, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
+  // Wave 1 (Sentinel block 8 should-fix, as 07d1670): in one transaction the address is verified AND any code or link still
+  // live from before is revoked, so an old code used from another browser cannot reach finish() and clear the password.
+  if (!account.emailVerifiedAt) {
+    await unscopedPrisma.$transaction(async (tx) => {
+      await tx.account.updateMany({ where: { id: account.id, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
+      await tx.accountToken.updateMany({ where: { accountId: account.id, kind: "VERIFY_EMAIL", usedAt: null, revokedAt: null }, data: { revokedAt: now } });
+    });
+  }
   if (result.created) await recordAccountEvent(account.id, "membership_joined", { ip: options.ip, details: { via: "invite", companyId: invite.companyId } });
   const alreadyMember = !result.created && result.status === "ACTIVE" ? { role: result.role } : undefined;
   return { ok: true, membershipId: result.id, companyId: invite.companyId, state: result.status === "ACTIVE" ? "active" : "pending", ...(alreadyMember ? { alreadyMember } : {}) };

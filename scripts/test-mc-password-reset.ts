@@ -91,8 +91,12 @@ async function main() {
       assert.equal(r.status, 400, String(bad).slice(0, 8));
       assert.deepEqual(r.body, { message: RESET_FAILURE_MESSAGE });
     }
+    // Wave 1 (Sentinel block 8 should-fix): the account is unverified; a verification row live before the reset is dead after it.
+    await base.accountToken.create({ data: { kind: "VERIFY_EMAIL", accountId: acct.id, email: acct.email, linkTokenHash: sha256("b8-live-verify-row"), codeHash: sha256("b8-code"), expiresAt: new Date(Date.now() + 600_000) } });
+    assert.equal(await base.accountToken.count({ where: { accountId: acct.id, kind: "VERIFY_EMAIL", usedAt: null, revokedAt: null } }), 1);
     const ok = await set(t2, NEW);
     assert.equal(ok.status, 200);
+    assert.equal(await base.accountToken.count({ where: { accountId: acct.id, kind: "VERIFY_EMAIL", usedAt: null, revokedAt: null } }), 0, "the reset revoked the live verification rows");
     assert.equal(ok.body.next, "/login");
     assert.equal(ok.cookie, undefined, "no session issued");
     const after = await base.account.findUniqueOrThrow({ where: { id: acct.id } });
