@@ -4,8 +4,9 @@ import { requireApiPermission } from "@/lib/auth/api-guard";
 import { isUserAssignedToProject } from "@/lib/auth/field-project-assignment";
 import { canAccess } from "@/lib/auth/permissions";
 import { buildProjectConsumablesPool } from "@/lib/project-consumables-pool";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "drilling:view");
   if (!auth.ok) {
     return auth.response;
@@ -40,3 +41,5 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({ data: rows });
 }
+
+export const GET = withCompanyRequest(handleGET);

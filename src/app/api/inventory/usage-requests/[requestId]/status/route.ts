@@ -11,6 +11,7 @@ import { roundCurrency } from "@/lib/inventory-server";
 import { lockInventoryStock } from "@/lib/inventory-stock-lock";
 import { crossCompanyNotFound, isCrossCompanyReferenceError } from "@/lib/db/tenant-errors";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const includeRequest = {
   item: {
@@ -52,7 +53,7 @@ const includeRequest = {
   }
 } as const;
 
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   context: { params: Promise<{ requestId: string }> }
 ) {
@@ -447,3 +448,5 @@ function isBreakdownLinkageSchemaMismatch(error: unknown) {
     (message.includes("does not exist") || message.includes("unknown"))
   );
 }
+
+export const POST = withCompanyRequest(handlePOST);

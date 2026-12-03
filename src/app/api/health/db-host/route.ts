@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { parseDatabaseUrl } from "@/lib/prod-db-guard";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -9,7 +10,7 @@ export const runtime = "nodejs";
  * Host fingerprint for Preview isolation checks. Returns only { vercelEnv, dbHost }:
  * never a user, password, or URL. 404 in production so the production host is not exposed here.
  */
-export async function GET() {
+async function handleGET() {
   if (process.env.VERCEL_ENV === "production") {
     return NextResponse.json({ message: "Not found" }, { status: 404 });
   }
@@ -29,3 +30,5 @@ export async function GET() {
     dbHost
   });
 }
+
+export const GET = withCompanyRequest(handleGET);

@@ -11,6 +11,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { resolveProjectOperationalStatus, resolveScheduledProjectStatus, scheduledProjectCloseout } from "@/lib/project-status-policy";
 import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const PROJECT_SETUP_REPORT_TYPE = "PROJECT_SETUP_PROFILE";
 
@@ -82,7 +83,7 @@ function parseProjectContractType(value: unknown): ProjectContractType {
   return ProjectContractType.PER_METER;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, ["projects:view", "inventory:view"]);
   if (!auth.ok) {
     return auth.response;
@@ -156,7 +157,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ data: filteredProjects });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "projects:manage");
   if (!auth.ok) {
     return auth.response;
@@ -513,3 +514,6 @@ function parseDateOrNull(value: string | null, endOfDay = false) {
 function nullableFilter(value: string | null) {
   return value && value !== "all" ? value : null;
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

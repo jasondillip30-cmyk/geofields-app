@@ -37,6 +37,7 @@ import {
   suggestSupplier,
   truncateLogValue
 } from "@/app/api/inventory/receipt-intake/extract/extract-route-helpers";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 
@@ -324,7 +325,7 @@ function finalizeDecodeOnlyResponse({
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   let savedFile: { receiptUrl: string; receiptFileName: string } | null = null;
   const routeLabel = "src/app/api/inventory/receipt-intake/extract/route.ts";
   logRouteStage("request_started");
@@ -809,3 +810,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withCompanyRequest(handlePOST);

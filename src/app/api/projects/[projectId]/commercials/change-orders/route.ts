@@ -3,8 +3,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireAnyApiPermission, requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string }> }
 ) {
@@ -30,7 +31,7 @@ export async function GET(
   return NextResponse.json({ data: changeOrders });
 }
 
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string }> }
 ) {
@@ -134,3 +135,6 @@ function parseOptionalNonNegativeNumber(value: unknown) {
 function isProvidedNumberInput(value: unknown) {
   return value !== null && value !== undefined && value !== "";
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

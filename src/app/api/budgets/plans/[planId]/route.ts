@@ -6,10 +6,11 @@ import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { normalizePlanName, parseDateOrNull, parseNumeric } from "@/lib/budget-vs-actual";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const LEGACY_ROUTE = "/api/budgets/plans/[planId]";
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   context: { params: Promise<{ planId: string }> }
 ) {
@@ -51,7 +52,7 @@ export async function GET(
   });
 }
 
-export async function PATCH(
+async function handlePATCH(
   request: NextRequest,
   context: { params: Promise<{ planId: string }> }
 ) {
@@ -201,7 +202,7 @@ export async function PATCH(
   return deprecatedJson("/api/budgets/plans/[planId]", { data: updated });
 }
 
-export async function DELETE(
+async function handleDELETE(
   request: NextRequest,
   context: { params: Promise<{ planId: string }> }
 ) {
@@ -291,3 +292,7 @@ function deprecatedJson(route: string, body: unknown, init?: ResponseInit) {
     route
   );
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const PATCH = withCompanyRequest(handlePATCH);
+export const DELETE = withCompanyRequest(handleDELETE);

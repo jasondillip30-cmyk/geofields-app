@@ -52,8 +52,9 @@ import {
   parseLinkContext,
   parseReceiptSnapshot
 } from "./commit-request-parsing";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, ["inventory:view", "requisitions:view"]);
   if (!auth.ok) {
     return auth.response;
@@ -953,3 +954,5 @@ export async function POST(request: NextRequest) {
     }
   });
 }
+
+export const POST = withCompanyRequest(handlePOST);

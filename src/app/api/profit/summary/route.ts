@@ -13,6 +13,7 @@ import {
   resolveSpendingExpenseCategory,
   resolveSpendingMovementCategory
 } from "@/lib/spending-expense-category";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 interface AggregateRowBase {
   id: string;
@@ -640,4 +641,4 @@ const COST_GROUP_LABELS: Record<CostGroupKey, string> = {
 };
 
 // Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
-export const GET = withPayVisibility(getHandler);
+export const GET = withCompanyRequest(withPayVisibility(getHandler));

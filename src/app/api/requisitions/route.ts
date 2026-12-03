@@ -35,6 +35,7 @@ import {
   parsePurchaseRequisitionSetupPayload,
   PURCHASE_REQUISITION_SETUP_REPORT_TYPE
 } from "@/lib/requisition-master-data";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 
@@ -109,7 +110,7 @@ interface RequisitionRowOutput {
   updatedAt: string;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "requisitions:view");
   if (!auth.ok) {
     return auth.response;
@@ -343,7 +344,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "requisitions:view");
   if (!auth.ok) {
     return auth.response;
@@ -1144,3 +1145,6 @@ function asRecord(value: unknown) {
   }
   return value as Record<string, unknown>;
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

@@ -4,6 +4,7 @@ import { requireApiPermission } from "@/lib/auth/api-guard";
 import { withPayVisibility } from "@/lib/pay-visibility-server";
 import { prisma } from "@/lib/prisma";
 import { parseReceiptSubmissionPayload } from "@/lib/receipt-intake-submission";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const RECEIPT_SUBMISSION_REPORT_TYPE = "INVENTORY_RECEIPT_SUBMISSION";
 
@@ -177,4 +178,4 @@ function startOfUtcWeek(date: Date) {
 }
 
 // Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
-export const GET = withPayVisibility(getHandler);
+export const GET = withCompanyRequest(withPayVisibility(getHandler));

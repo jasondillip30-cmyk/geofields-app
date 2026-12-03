@@ -12,6 +12,7 @@ import {
 } from "@/lib/maintenance-workflow";
 import { prisma } from "@/lib/prisma";
 import { unclosedProjectWhere } from "@/lib/project-status-policy";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const maintenanceInclude = {
   rig: { select: { id: true, rigCode: true, status: true } },
@@ -23,7 +24,7 @@ const maintenanceInclude = {
 
 type MaintenanceWithRelations = Prisma.MaintenanceRequestGetPayload<{ include: typeof maintenanceInclude }>;
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, ["maintenance:view", "inventory:view"]);
   if (!auth.ok) {
     return auth.response;
@@ -69,7 +70,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "maintenance:submit");
   if (!auth.ok) {
     return auth.response;
@@ -293,7 +294,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function PATCH(request: NextRequest) {
+async function handlePATCH(request: NextRequest) {
   const auth = await requireApiPermission(request, "maintenance:submit");
   if (!auth.ok) {
     return auth.response;
@@ -584,3 +585,7 @@ function maintenanceAuditSnapshot(requestRow: {
     estimatedDowntimeHrs: requestRow.estimatedDowntimeHrs
   };
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);
+export const PATCH = withCompanyRequest(handlePATCH);

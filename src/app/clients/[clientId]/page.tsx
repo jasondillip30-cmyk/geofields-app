@@ -6,8 +6,9 @@ import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { requirePageSession } from "@/lib/auth/page-session";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export default async function ClientWorkspacePage({
+async function ClientWorkspacePage({
   params
 }: {
   params: Promise<{ clientId: string }>;
@@ -104,3 +105,5 @@ export default async function ClientWorkspacePage({
     </AccessGate>
   );
 }
+
+export default withCompanyRequest(ClientWorkspacePage);

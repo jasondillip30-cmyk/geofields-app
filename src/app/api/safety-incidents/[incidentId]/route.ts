@@ -2,10 +2,11 @@ import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isIncidentImpact, safetyCloseoutProblem } from "@/lib/safety-incident-policy";
 import { SafetyInputError, safetyActor, safetyBody, safetyDate, safetyFailure, safetyResponse, safetyText } from "@/lib/safety-incident-server";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 type RouteContext = { params: Promise<{ incidentId: string }> };
 
-export async function GET(request: NextRequest, { params }: RouteContext) {
+async function handleGET(request: NextRequest, { params }: RouteContext) {
   try {
     const actor = await safetyActor(request);
     const { incidentId } = await params;
@@ -57,7 +58,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
   } catch (error) { return safetyFailure(error); }
 }
 
-export async function PATCH(request: NextRequest, { params }: RouteContext) {
+async function handlePATCH(request: NextRequest, { params }: RouteContext) {
   try {
     const actor = await safetyActor(request);
     const { incidentId } = await params;
@@ -150,3 +151,6 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     return safetyResponse({ ok: true });
   } catch (error) { return safetyFailure(error); }
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const PATCH = withCompanyRequest(handlePATCH);

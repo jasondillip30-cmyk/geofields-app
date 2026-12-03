@@ -4,8 +4,9 @@ import { requireAnyApiPermission } from "@/lib/auth/api-guard";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { andWhere, cursorFromRow, keysetWhere, listPagingMeta, parseListPaging, prismaPageArgs, sliceListPage, windowedDateFilter } from "@/lib/list-paging";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, ["finance:view", "drilling:view"]);
   if (!auth.ok) {
     return auth.response;
@@ -145,3 +146,5 @@ function formatCrewSummary(report: {
   }
   return "Crew not recorded";
 }
+
+export const GET = withCompanyRequest(handleGET);

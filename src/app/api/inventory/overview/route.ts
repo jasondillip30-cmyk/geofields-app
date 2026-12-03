@@ -10,10 +10,11 @@ import {
 import { prisma } from "@/lib/prisma";
 import { buildProjectConsumablesPool } from "@/lib/project-consumables-pool";
 import { summarizeInventoryValuation } from "@/lib/inventory-valuation";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "inventory:view");
   if (!auth.ok) {
     return auth.response;
@@ -408,3 +409,5 @@ function formatInventoryCategoryLabel(value: string) {
     .toLowerCase()
     .replace(/(^|\s)\w/g, (char) => char.toUpperCase());
 }
+
+export const GET = withCompanyRequest(handleGET);

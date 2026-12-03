@@ -1,0 +1,8 @@
+{
+  "_comment": "Routes that may run without a company guard (scripts/lib/route-entry-guard.ts, arch:guard). They are still wrapped in withCompanyRequest, so their context is fresh and unbound: any scoped query in them throws. Adding a route needs a reason and a Sentinel review.",
+  "routes": {
+    "src/app/api/auth/login/route.ts": "public sign-in: looks up the company by code (unscoped), then binds the context itself before the scoped user lookup",
+    "src/app/api/auth/logout/route.ts": "public: only clears the session cookie; no database access",
+    "src/app/api/health/db-host/route.ts": "public Preview-isolation check: returns the database host name from env (404 in production); no database query"
+  }
+}

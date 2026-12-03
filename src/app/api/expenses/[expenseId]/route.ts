@@ -6,6 +6,7 @@ import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { isSupportedExpenseCategory } from "@/lib/expense-categories";
 import { PROJECT_OPERATING_COST_SOURCE } from "@/lib/project-operating-cost-policy";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const expenseInclude = {
   client: { select: { id: true, name: true } },
@@ -37,7 +38,7 @@ async function getHandler(
   return NextResponse.json({ data: serializeExpenseForClient(expense) });
 }
 
-export async function PUT(
+async function handlePUT(
   request: NextRequest,
   { params }: { params: Promise<{ expenseId: string }> }
 ) {
@@ -145,7 +146,7 @@ export async function PUT(
   return NextResponse.json({ data: serializeExpenseForClient(updated) });
 }
 
-export async function DELETE(
+async function handleDELETE(
   request: NextRequest,
   { params }: { params: Promise<{ expenseId: string }> }
 ) {
@@ -402,4 +403,7 @@ function expenseAuditSnapshot(expense: {
 }
 
 // Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
-export const GET = withPayVisibility(getHandler);
+export const GET = withCompanyRequest(withPayVisibility(getHandler));
+
+export const PUT = withCompanyRequest(handlePUT);
+export const DELETE = withCompanyRequest(handleDELETE);

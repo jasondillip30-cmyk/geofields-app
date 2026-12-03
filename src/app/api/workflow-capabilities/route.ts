@@ -3,13 +3,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getWorkflowSettings, WorkflowSettingsUnavailableError } from "@/lib/app-settings/read";
 import { requireActiveApiSession } from "@/lib/auth/api-guard";
 import { canManageDrillingApprovalActions, canManageInventoryApprovalActions } from "@/lib/auth/approval-policy";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // GF-6 spec 5.3: UI hints only, for the signed-in user. Never returns setting keys, reasons or
 // history. The server still enforces every rule on each action.
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireActiveApiSession(request);
   if (!auth.ok) return auth.response;
 
@@ -41,3 +42,5 @@ export async function GET(request: NextRequest) {
     { headers: { "Cache-Control": "private, no-store" } }
   );
 }
+
+export const GET = withCompanyRequest(handleGET);

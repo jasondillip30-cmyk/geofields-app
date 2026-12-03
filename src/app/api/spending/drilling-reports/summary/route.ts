@@ -12,6 +12,7 @@ import {
   normalizeSpendingStageBands,
   type SpendingStageBandInput
 } from "@/lib/spending-stage-progress";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 interface DrillingTimePeriodBucket {
   bucketKey: string;
@@ -295,4 +296,4 @@ function formatMonthlyLabel(bucketKey: string) {
 }
 
 // Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
-export const GET = withPayVisibility(getHandler);
+export const GET = withCompanyRequest(withPayVisibility(getHandler));

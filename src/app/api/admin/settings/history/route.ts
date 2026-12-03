@@ -5,12 +5,13 @@ import { ADMIN_SETTINGS_AUDIT_MODULE } from "@/lib/app-settings/write";
 import { parseAuditJson } from "@/lib/audit";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // GF-6 Q4: settings history is Admin only.
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "settings:manage");
   if (!auth.ok) return auth.response;
 
@@ -48,3 +49,5 @@ export async function GET(request: NextRequest) {
     { headers: { "Cache-Control": "private, no-store" } }
   );
 }
+
+export const GET = withCompanyRequest(handleGET);

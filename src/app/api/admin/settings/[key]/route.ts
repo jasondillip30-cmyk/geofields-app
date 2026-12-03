@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isAppSettingKey } from "@/lib/app-settings/registry";
 import { changeAppSetting, validateSettingChangeBody } from "@/lib/app-settings/write";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
 // GF-6: change one workflow switch. Admin only; a reason is always required; audited.
-export async function PUT(request: NextRequest, { params }: { params: Promise<{ key: string }> }) {
+async function handlePUT(request: NextRequest, { params }: { params: Promise<{ key: string }> }) {
   const auth = await requireApiPermission(request, "settings:manage");
   if (!auth.ok) return auth.response;
   // Explicit second check: the role read from the database must be ADMIN.
@@ -36,3 +37,5 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     { headers: NO_STORE }
   );
 }
+
+export const PUT = withCompanyRequest(handlePUT);

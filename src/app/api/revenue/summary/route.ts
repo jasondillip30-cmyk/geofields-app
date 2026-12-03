@@ -4,8 +4,9 @@ import { logLegacyFinanceApiUsage, withLegacyFinanceDeprecationHeaders } from "@
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:view");
   if (!auth.ok) {
     return auth.response;
@@ -155,3 +156,5 @@ function formatBucketLabel(bucketStart: string, granularity: "day" | "month") {
     timeZone: "UTC"
   }).format(date);
 }
+
+export const GET = withCompanyRequest(handleGET);

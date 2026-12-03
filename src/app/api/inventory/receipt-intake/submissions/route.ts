@@ -5,10 +5,11 @@ import { canAccess } from "@/lib/auth/permissions";
 import { requireAnyApiPermission } from "@/lib/auth/api-guard";
 import { prisma } from "@/lib/prisma";
 import { parseReceiptSubmissionPayload, type ReceiptSubmissionStatus } from "@/lib/receipt-intake-submission";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const RECEIPT_SUBMISSION_REPORT_TYPE = "INVENTORY_RECEIPT_SUBMISSION";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, ["inventory:view", "requisitions:view"]);
   if (!auth.ok) {
     return auth.response;
@@ -122,3 +123,5 @@ function parseDate(value: string | null, endOfDay = false) {
   }
   return parsed;
 }
+
+export const GET = withCompanyRequest(handleGET);

@@ -18,6 +18,7 @@ import {
 } from "@/lib/requisition-workflow";
 import type { UserRole } from "@/lib/types";
 import { formatCurrency, formatNumber, formatPercent } from "@/lib/utils";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 interface LinkedRequisitionRow {
   id: string;
@@ -29,7 +30,7 @@ interface LinkedRequisitionRow {
   projectId: string | null;
 }
 
-export default async function RigProfilePage({
+async function RigProfilePage({
   params,
   searchParams
 }: {
@@ -570,3 +571,5 @@ function parseDateOrNull(value: string | null, endOfDay = false) {
   }
   return parsed;
 }
+
+export default withCompanyRequest(RigProfilePage);

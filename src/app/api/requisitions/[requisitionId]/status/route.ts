@@ -15,12 +15,13 @@ import {
   type PurchaseRequisitionPayload
 } from "@/lib/requisition-workflow";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 type RequisitionStatusAction = "approve" | "reject" | "reopen";
 
 export const runtime = "nodejs";
 
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   { params }: { params: Promise<{ requisitionId: string }> }
 ) {
@@ -287,3 +288,5 @@ function buildAuditDescription(
   }
   return `${actorName} reopened requisition ${requisitionCode}.`;
 }
+
+export const POST = withCompanyRequest(handlePOST);

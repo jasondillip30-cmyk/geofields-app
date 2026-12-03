@@ -8,6 +8,7 @@ import { parseDateOrNull } from "@/lib/inventory-server";
 import { andWhere, cursorFromRow, keysetWhere, listPagingMeta, parseListPaging, prismaPageArgs, sliceListPage, windowedDateFilter } from "@/lib/list-paging";
 import { prisma } from "@/lib/prisma";
 import { resolveProjectOperationalStatus, unclosedProjectWhere } from "@/lib/project-status-policy";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 function parseSeverity(value: unknown): UrgencyLevel {
   if (typeof value !== "string") {
@@ -21,7 +22,7 @@ function parseSeverity(value: unknown): UrgencyLevel {
   return UrgencyLevel.MEDIUM;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, ["breakdowns:view", "inventory:view"]);
   if (!auth.ok) {
     return auth.response;
@@ -100,7 +101,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "breakdowns:submit");
   if (!auth.ok) {
     return auth.response;
@@ -286,3 +287,6 @@ function breakdownCounts(
   }
   return { total: rows.length, open, resolved, criticalOpen, blockedProjects: blocked.size, downtimeHours, byRig };
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

@@ -2,8 +2,9 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { AuthConfigurationError } from "@/lib/auth/secret";
 import { getActiveSessionFromRequest } from "@/lib/auth/active-session";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   let session = null;
   try {
     session = await getActiveSessionFromRequest(request);
@@ -31,3 +32,5 @@ export async function GET(request: NextRequest) {
     }
   });
 }
+
+export const GET = withCompanyRequest(handleGET);

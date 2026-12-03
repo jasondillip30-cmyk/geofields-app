@@ -6,6 +6,7 @@ import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { isBreakdownOpenStatus, normalizeBreakdownStatus } from "@/lib/breakdown-lifecycle";
 import { prisma } from "@/lib/prisma";
 import { unclosedProjectWhere } from "@/lib/project-status-policy";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 interface RouteParams {
   params: Promise<{
@@ -13,7 +14,7 @@ interface RouteParams {
   }>;
 }
 
-export async function GET(request: NextRequest, context: RouteParams) {
+async function handleGET(request: NextRequest, context: RouteParams) {
   const auth = await requireApiPermission(request, "breakdowns:view");
   if (!auth.ok) {
     return auth.response;
@@ -47,7 +48,7 @@ export async function GET(request: NextRequest, context: RouteParams) {
   });
 }
 
-export async function PATCH(request: NextRequest, context: RouteParams) {
+async function handlePATCH(request: NextRequest, context: RouteParams) {
   const auth = await requireApiPermission(request, "breakdowns:submit");
   if (!auth.ok) {
     return auth.response;
@@ -242,3 +243,6 @@ function normalizeNullableText(value: unknown) {
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const PATCH = withCompanyRequest(handlePATCH);

@@ -12,6 +12,7 @@ import {
   parseDrillReportConsumablesUsedInput,
   postDrillReportConsumablesUsage
 } from "@/lib/drill-report-consumables";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const reportInclude = {
   client: { select: { id: true, name: true } },
@@ -23,7 +24,7 @@ const reportInclude = {
 
 type StatusAction = "submit" | "approve" | "reject" | "reopen";
 
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   { params }: { params: Promise<{ reportId: string }> }
 ) {
@@ -327,3 +328,5 @@ function reportAuditSnapshot(report: {
     rejectionReason: report.rejectionReason
   };
 }
+
+export const POST = withCompanyRequest(handlePOST);

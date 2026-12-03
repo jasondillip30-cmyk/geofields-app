@@ -10,8 +10,9 @@ import {
   serializeUsageRequestBatchForClient,
   usageRequestBatchInclude
 } from "../shared";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   context: { params: Promise<{ batchId: string }> }
 ) {
@@ -86,3 +87,5 @@ export async function GET(
     data: serializeUsageRequestBatchForClient(row)
   });
 }
+
+export const GET = withCompanyRequest(handleGET);

@@ -8,8 +8,9 @@ import {
   mapScopeToDb
 } from "@/lib/ai/copilot-chat";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ threadId: string }> }
 ) {
@@ -54,7 +55,7 @@ export async function GET(
   });
 }
 
-export async function PATCH(
+async function handlePATCH(
   request: NextRequest,
   { params }: { params: Promise<{ threadId: string }> }
 ) {
@@ -131,7 +132,7 @@ export async function PATCH(
   });
 }
 
-export async function DELETE(
+async function handleDELETE(
   request: NextRequest,
   { params }: { params: Promise<{ threadId: string }> }
 ) {
@@ -160,3 +161,7 @@ export async function DELETE(
   await prisma.copilotChatThread.delete({ where: { id: threadId } });
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const PATCH = withCompanyRequest(handlePATCH);
+export const DELETE = withCompanyRequest(handleDELETE);

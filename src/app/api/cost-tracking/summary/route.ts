@@ -21,6 +21,7 @@ import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
 import { buildLinkedCostByRequest } from "@/lib/approved-spend-classification";
 import { buildRecognizedSpendContext } from "@/lib/recognized-spend-context";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const UNASSIGNED_RIG_ID = "__unassigned_rig__";
 const UNASSIGNED_RIG_NAME = "Unassigned Rig";
@@ -370,4 +371,4 @@ async function getHandler(request: NextRequest) {
 }
 
 // Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
-export const GET = withPayVisibility(getHandler);
+export const GET = withCompanyRequest(withPayVisibility(getHandler));

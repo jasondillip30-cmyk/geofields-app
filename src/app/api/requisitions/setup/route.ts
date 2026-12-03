@@ -17,6 +17,7 @@ import {
   type RequisitionSubcategorySetupRecord
 } from "@/lib/requisition-master-data";
 import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 
@@ -25,7 +26,7 @@ type SetupSummaryRow = {
   payloadJson: string;
 };
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "requisitions:view");
   if (!auth.ok) {
     return auth.response;
@@ -38,7 +39,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "requisitions:view");
   if (!auth.ok) {
     return auth.response;
@@ -217,3 +218,6 @@ class ApiError extends Error {
     this.status = status;
   }
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { AuthConfigurationError } from "@/lib/auth/secret";
 import { signSessionToken, setSessionCookie } from "@/lib/auth/session";
 import { normalizeCompanyCode } from "@/lib/company-code";
-import { bindRequestCompany, enterRequestCompanyContext } from "@/lib/db/company-context";
+import { bindRequestCompany, enterRequestCompanyContext, withCompanyRequest } from "@/lib/db/company-context";
 import { unscopedPrisma } from "@/lib/db/unscoped";
 import { prisma } from "@/lib/prisma";
 
@@ -15,7 +15,7 @@ let dummyHash: Promise<string> | null = null;
 const getDummyHash = () => (dummyHash ??= hash(randomBytes(24).toString("hex"), 10));
 const INVALID = "Invalid company code, email or password."; // spec 3.1: one message for every failure
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   enterRequestCompanyContext(); // fresh, unbound company context for this request (first, synchronous statement)
   const body = await request.json().catch(() => null);
   const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
@@ -79,3 +79,5 @@ export async function POST(request: Request) {
   setSessionCookie(response, token);
   return response;
 }
+
+export const POST = withCompanyRequest(handlePOST);

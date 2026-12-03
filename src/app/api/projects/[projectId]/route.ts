@@ -10,6 +10,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { resolveProjectOperationalStatus, scheduledProjectCloseout } from "@/lib/project-status-policy";
 import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const PROJECT_SETUP_REPORT_TYPE = "PROJECT_SETUP_PROFILE";
 
@@ -32,7 +33,7 @@ function parseProjectContractType(value: unknown): ProjectContractType {
   return ProjectContractType.PER_METER;
 }
 
-export async function PUT(
+async function handlePUT(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string }> }
 ) {
@@ -154,7 +155,7 @@ export async function PUT(
   return NextResponse.json({ data: { ...updated, status: resolveProjectOperationalStatus(updated) } });
 }
 
-export async function DELETE(
+async function handleDELETE(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string }> }
 ) {
@@ -185,7 +186,7 @@ export async function DELETE(
   return NextResponse.json({ ok: true });
 }
 
-export async function PATCH(
+async function handlePATCH(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string }> }
 ) {
@@ -487,3 +488,7 @@ async function upsertProjectSetupArtifacts(
     }
   }
 }
+
+export const PUT = withCompanyRequest(handlePUT);
+export const DELETE = withCompanyRequest(handleDELETE);
+export const PATCH = withCompanyRequest(handlePATCH);

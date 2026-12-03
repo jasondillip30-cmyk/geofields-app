@@ -16,6 +16,7 @@ import {
   serializeUsageRequestBatchForClient,
   usageRequestBatchInclude
 } from "../../shared";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 type BatchDecisionAction = "approve" | "reject";
 
@@ -25,7 +26,7 @@ type BatchLineDecision = {
   note: string;
 };
 
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   context: { params: Promise<{ batchId: string }> }
 ) {
@@ -462,3 +463,5 @@ export async function POST(
     );
   }
 }
+
+export const POST = withCompanyRequest(handlePOST);

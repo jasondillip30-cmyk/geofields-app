@@ -13,7 +13,7 @@ import {
   roundCurrency
 } from "@/lib/inventory-server";
 import { prisma } from "@/lib/prisma";
-import { requireCompanyId } from "@/lib/db/company-context";
+import { requireCompanyId, withCompanyRequest } from "@/lib/db/company-context";
 
 const itemInclude = {
   supplier: { select: { id: true, name: true } },
@@ -34,7 +34,7 @@ const movementInclude = {
   locationTo: { select: { id: true, name: true } }
 } as const;
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ itemId: string }> }
 ) {
@@ -197,7 +197,7 @@ export async function GET(
   });
 }
 
-export async function PATCH(
+async function handlePATCH(
   request: NextRequest,
   { params }: { params: Promise<{ itemId: string }> }
 ) {
@@ -358,3 +358,6 @@ export async function PATCH(
     }
   });
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const PATCH = withCompanyRequest(handlePATCH);

@@ -9,8 +9,9 @@ import {
   resolveSpendingExpenseCategory,
   resolveSpendingMovementCategory
 } from "@/lib/spending-expense-category";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:view");
   if (!auth.ok) {
     return auth.response;
@@ -195,3 +196,5 @@ function roundCurrency(value: number) {
 function roundNumber(value: number) {
   return Math.round(safeNumber(value) * 100) / 100;
 }
+
+export const GET = withCompanyRequest(handleGET);

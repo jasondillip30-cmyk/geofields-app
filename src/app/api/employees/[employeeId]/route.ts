@@ -5,6 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { assertEmployeeChangeAllowed, auditSafetyReviewerChange, EmployeeAccessError, employeeAccessFailure, lockEmployeeAccess, resolveSafetyReviewerFlag } from "@/lib/employee-reviewer-access";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 function parseRole(value: unknown): UserRole {
   if (typeof value !== "string") {
@@ -17,7 +18,7 @@ function parseRole(value: unknown): UserRole {
   return UserRole.FIELD;
 }
 
-export async function PUT(
+async function handlePUT(
   request: NextRequest,
   { params }: { params: Promise<{ employeeId: string }> }
 ) {
@@ -84,7 +85,7 @@ export async function PUT(
   } catch (error) { return employeeAccessFailure(error); }
 }
 
-export async function DELETE(
+async function handleDELETE(
   request: NextRequest,
   { params }: { params: Promise<{ employeeId: string }> }
 ) {
@@ -105,3 +106,6 @@ export async function DELETE(
     return NextResponse.json({ ok: true });
   } catch (error) { return employeeAccessFailure(error); }
 }
+
+export const PUT = withCompanyRequest(handlePUT);
+export const DELETE = withCompanyRequest(handleDELETE);

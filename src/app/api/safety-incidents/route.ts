@@ -3,8 +3,9 @@ import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isIncidentKind } from "@/lib/safety-incident-policy";
 import { SafetyInputError, safetyActor, safetyBody, safetyDate, safetyFailure, safetyResponse, safetyText } from "@/lib/safety-incident-server";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   try {
     const actor = await safetyActor(request);
     const scope = request.nextUrl.searchParams.get("scope");
@@ -45,7 +46,7 @@ export async function GET(request: NextRequest) {
   } catch (error) { return safetyFailure(error); }
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   try {
     const actor = await safetyActor(request);
     const input = await safetyBody(request);
@@ -92,3 +93,6 @@ export async function POST(request: NextRequest) {
     }
   } catch (error) { return safetyFailure(error); }
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

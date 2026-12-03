@@ -4,8 +4,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function PATCH(
+async function handlePATCH(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string; invoiceId: string }> }
 ) {
@@ -127,3 +128,5 @@ function parseNullableText(value: unknown) {
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
+
+export const PATCH = withCompanyRequest(handlePATCH);

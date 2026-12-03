@@ -13,10 +13,11 @@ import { formatProjectContractRateDisplay } from "@/lib/project-contract-display
 import { resolveProjectOperationalStatus, scheduledProjectCloseout } from "@/lib/project-status-policy";
 import { ProjectRecordDrilling } from "./project-record-drilling";
 import { ProjectShiftGrid } from "./project-shift-grid";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 type ContractType = "PER_METER" | "DAY_RATE" | "LUMP_SUM";
 
-export default async function ProjectWorkspacePage({
+async function ProjectWorkspacePage({
   params
 }: {
   params: Promise<{ projectId: string }>;
@@ -213,3 +214,5 @@ function formatStatus(value: string) {
 function formatDate(value: Date) {
   return value.toISOString().slice(0, 10);
 }
+
+export default withCompanyRequest(ProjectWorkspacePage);

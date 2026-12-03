@@ -6,11 +6,12 @@ import { requireApiPermission } from "@/lib/auth/api-guard";
 import { parseAuditJson } from "@/lib/audit";
 import { canViewIndividualPay, redactAuditValueForViewer } from "@/lib/pay-visibility";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const RESTRICTED_AUDIT_ENTITY_TYPES = ["project_labor_entry", "project_operating_cost"] as const;
 const RESTRICTED_AUDIT_MODULES = ["employees"] as const;
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "reports:view");
   if (!auth.ok) {
     return auth.response;
@@ -141,3 +142,5 @@ function parseLimit(value: string | null) {
   }
   return Math.min(500, Math.max(1, Math.round(parsed)));
 }
+
+export const GET = withCompanyRequest(handleGET);

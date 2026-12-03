@@ -5,13 +5,14 @@ import {
   type ExecutiveCopilotContext
 } from "@/lib/ai/manager-copilot";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 interface ExecutiveCopilotRequestBody {
   context?: ExecutiveCopilotContext;
   question?: string;
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:view");
   if (!auth.ok) {
     return auth.response;
@@ -34,3 +35,5 @@ export async function POST(request: NextRequest) {
     data: output
   });
 }
+
+export const POST = withCompanyRequest(handlePOST);

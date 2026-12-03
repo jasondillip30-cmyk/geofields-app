@@ -11,8 +11,9 @@ import {
 } from "@/lib/project-commercials";
 import { prisma } from "@/lib/prisma";
 import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string }> }
 ) {
@@ -104,7 +105,7 @@ export async function GET(
   });
 }
 
-export async function PUT(
+async function handlePUT(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string }> }
 ) {
@@ -228,3 +229,6 @@ function validateCommercialTerms(options: {
   }
   return null;
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const PUT = withCompanyRequest(handlePUT);

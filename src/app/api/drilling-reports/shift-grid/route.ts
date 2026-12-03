@@ -3,8 +3,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { recentShiftWeekStart, shiftWeek } from "@/lib/drilling-shifts";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "drilling:view");
   if (!auth.ok) return auth.response;
   const projectId = request.nextUrl.searchParams.get("projectId")?.trim();
@@ -36,3 +37,5 @@ export async function GET(request: NextRequest) {
     reports
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
+
+export const GET = withCompanyRequest(handleGET);

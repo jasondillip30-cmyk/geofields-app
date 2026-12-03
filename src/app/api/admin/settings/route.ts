@@ -4,6 +4,7 @@ import { getWorkflowSettingsState, WorkflowSettingsUnavailableError } from "@/li
 import { APP_SETTINGS } from "@/lib/app-settings/registry";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
 // GF-6: Admin only (settings:manage; role and active status re-checked in the database).
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "settings:manage");
   if (!auth.ok) return auth.response;
 
@@ -64,3 +65,5 @@ export async function GET(request: NextRequest) {
     { headers: NO_STORE }
   );
 }
+
+export const GET = withCompanyRequest(handleGET);

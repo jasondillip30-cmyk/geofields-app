@@ -5,6 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
 import { canRaiseOrPostServiceRequisition } from "@/lib/service-requisition";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 
@@ -19,7 +20,7 @@ const ALLOWED_TYPES = new Set([
   "image/heif"
 ]);
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "requisitions:view");
   if (!auth.ok) {
     return auth.response;
@@ -48,3 +49,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ message: "The invoice file could not be saved. Try again." }, { status: 503 });
   }
 }
+
+export const POST = withCompanyRequest(handlePOST);

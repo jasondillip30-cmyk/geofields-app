@@ -1,6 +1,9 @@
 // Per-request company context for the scoped Prisma client (spec multi-company.md section 2.2, layer 1).
-// The context is entered once (phase 2: in the API guard and requirePageSession) and read by the
-// extension in ./scoped-prisma.ts. No context = every scoped query throws (fail closed).
+// Every route handler and DB-reading page is wrapped in withCompanyRequest (enforced by arch:guard,
+// scripts/lib/route-entry-guard.ts): AsyncLocalStorage.run gives each request its own fresh, unbound
+// context that ends with the handler, so nothing carries over to the next request on the connection.
+// The guard (API guard / requirePageSession) binds it to the checked session's company. The extension
+// in ./scoped-prisma.ts reads it. No context, or an unbound one = every scoped query throws (fail closed).
 import { AsyncLocalStorage } from "node:async_hooks";
 
 export class TenantScopeError extends Error {
@@ -19,10 +22,20 @@ export class TenantScopeError extends Error {
  *   (bindRequestCompany). Until it is bound, scoped queries throw.
  */
 type RunContext = { readonly kind: "run"; readonly companyId: string };
-type RequestContext = { readonly kind: "request"; readonly runCompanyId: string | undefined; companyId: string | undefined };
+type RequestContext = {
+  readonly kind: "request";
+  readonly runCompanyId: string | undefined;
+  /** true when created by withCompanyRequest (AsyncLocalStorage.run, ends with the handler). */
+  readonly scoped: boolean;
+  companyId: string | undefined;
+};
 type CompanyContext = RunContext | RequestContext;
 
-const storage = new AsyncLocalStorage<CompanyContext>();
+// One store per process even if Next.js bundles this module into more than one layer (Sentinel F7):
+// a second copy would otherwise see no context and throw.
+const STORAGE_KEY = Symbol.for("geofields.companyContext.v1");
+const storage: AsyncLocalStorage<CompanyContext> = ((globalThis as Record<symbol, unknown>)[STORAGE_KEY] ??=
+  new AsyncLocalStorage<CompanyContext>()) as AsyncLocalStorage<CompanyContext>;
 const COMPANY_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** Run `fn` with `companyId` as the company for every scoped query (background work too, spec 2.3). */
@@ -47,18 +60,33 @@ export function runAsCompany<T>(companyId: string, fn: () => T): T {
   });
 }
 
+function freshRequestContext(scoped: boolean): RequestContext {
+  const current = storage.getStore();
+  // Only a surrounding runAsCompany (scripts/tests) carries over; an earlier request's binding never does.
+  const runCompanyId = current?.kind === "run" ? current.companyId : current?.kind === "request" ? current.runCompanyId : undefined;
+  return { kind: "request", runCompanyId, scoped, companyId: runCompanyId };
+}
+
+/**
+ * Wraps a route handler or a DB-reading page: each call runs in its own fresh, unbound request context
+ * (AsyncLocalStorage.run), which ends when the handler's work ends. Required on every exported handler
+ * of src/app/**\/route.ts and on those pages (arch:guard).
+ */
+export function withCompanyRequest<A extends unknown[], R>(handler: (...args: A) => R): (...args: A) => R {
+  return (...args: A) => storage.run(freshRequestContext(true), () => handler(...args));
+}
+
 /**
  * Called as the FIRST, synchronous statement of every session entry point (API guard, page session).
- * `enterWith` in the synchronous part of the call puts a fresh, unbound request context on the
- * caller's async context, so the rest of the route handler (after its `await`) sees it. Each call
- * makes a new context; a context left over from an earlier request in the same async chain (only
- * possible in tests that call handlers in sequence) is replaced, never reused. Inside runAsCompany
- * (scripts/tests) the run company is kept as the starting value and a different session company throws.
+ * Inside withCompanyRequest it keeps that request's context (nothing to do). Outside one (a test or
+ * script calling a guard or handler body directly) it falls back to `enterWith` a fresh, unbound
+ * context on the caller's async chain, replacing any earlier one; production code is always wrapped.
+ * Inside runAsCompany the run company is the starting value and a different session company throws.
  */
 export function enterRequestCompanyContext(): void {
   const current = storage.getStore();
-  const runCompanyId = current?.kind === "run" ? current.companyId : current?.kind === "request" ? current.runCompanyId : undefined;
-  storage.enterWith({ kind: "request", runCompanyId, companyId: runCompanyId });
+  if (current?.kind === "request" && current.scoped) return;
+  storage.enterWith(freshRequestContext(false));
 }
 
 /** Binds the current request context to the checked session's company. Rebinding to another company throws. */

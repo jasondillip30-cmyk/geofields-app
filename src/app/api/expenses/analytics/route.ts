@@ -7,6 +7,7 @@ import { withFinancialExpenseApproval } from "@/lib/financial-approval-policy";
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
 import { buildRecognizedSpendContext } from "@/lib/recognized-spend-context";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 interface AggregateBucket {
   id?: string;
@@ -273,4 +274,4 @@ function formatBucketLabel(bucketStart: string, granularity: "day" | "month") {
 }
 
 // Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
-export const GET = withPayVisibility(getHandler);
+export const GET = withCompanyRequest(withPayVisibility(getHandler));

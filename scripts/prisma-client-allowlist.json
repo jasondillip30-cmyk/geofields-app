@@ -28,6 +28,7 @@
     "scripts/test-mc-route-scope.ts": "multi-company test: base client builds two companies, real routes run on the scoped client",
     "scripts/test-mc-cross-company-decisions.ts": "multi-company test: base client seeds two companies and provokes a composite-FK error",
     "scripts/test-mc-tenant-lists.ts": "multi-company test: base client seeds every table for two companies",
+    "scripts/test-mc-context-isolation.ts": "multi-company test: base client seeds two companies",
     "scripts/test-mc-session.ts": "multi-company test: base client builds two companies and changes their status",
     "scripts/test-mc-unique-swap.ts": "multi-company test: base client to build two companies, scoped client and login route on top"
   }

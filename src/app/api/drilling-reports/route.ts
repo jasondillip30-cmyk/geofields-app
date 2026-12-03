@@ -28,6 +28,7 @@ import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
 import { canSyncOfflineDrilling, offlineBillingSelect, offlineBillingVersion, offlineDigest } from "@/lib/offline-drilling-server";
 import { buildGuidedBillableLineInputs } from "@/lib/drilling-report-guided-inputs";
 import { parseDrillingShift } from "@/lib/drilling-shifts";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 class OfflineSubmissionAlreadySaved extends Error {}
 
@@ -93,7 +94,7 @@ const reportInclude = {
   }
 } as const;
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "drilling:view");
   if (!auth.ok) {
     return auth.response;
@@ -168,7 +169,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "drilling:submit");
   if (!auth.ok) {
     return auth.response;
@@ -666,3 +667,6 @@ function reportAuditSnapshot(report: {
     assistantCount: report.assistantCount
   };
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

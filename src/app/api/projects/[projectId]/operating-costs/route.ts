@@ -4,6 +4,7 @@ import { requireApiPermission } from "@/lib/auth/api-guard";
 import { canAccess } from "@/lib/auth/permissions";
 import { changeProjectOperatingCosts, OperatingCostError, readProjectOperatingCosts } from "@/lib/project-operating-costs";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 type Context = { params: Promise<{ projectId: string }> };
 
@@ -24,7 +25,7 @@ function responseError(error: unknown) {
   throw error;
 }
 
-export async function GET(request: NextRequest, { params }: Context) {
+async function handleGET(request: NextRequest, { params }: Context) {
   const auth = await authorize(request);
   if (!auth.ok) return auth.response;
   const { projectId } = await params;
@@ -40,7 +41,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   }
 }
 
-export async function POST(request: NextRequest, { params }: Context) {
+async function handlePOST(request: NextRequest, { params }: Context) {
   const auth = await authorize(request);
   if (!auth.ok) return auth.response;
   const { projectId } = await params;
@@ -54,3 +55,6 @@ export async function POST(request: NextRequest, { params }: Context) {
     return responseError(error);
   }
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

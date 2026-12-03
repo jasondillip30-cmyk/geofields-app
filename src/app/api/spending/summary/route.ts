@@ -15,6 +15,7 @@ import {
   buildSpendingMovementCategories,
   resolveSpendingExpenseCategory
 } from "@/lib/spending-expense-category";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 interface RevenueTrendPoint {
   bucketStart: string;
@@ -672,4 +673,4 @@ function formatDateLabel(date: Date) {
 }
 
 // Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
-export const GET = withPayVisibility(getHandler);
+export const GET = withCompanyRequest(withPayVisibility(getHandler));

@@ -5,6 +5,7 @@ import { requireApiPermission } from "@/lib/auth/api-guard";
 import { nullableFilter, parseDateOrNull, roundCurrency } from "@/lib/inventory-server";
 import type { MechanicDirectoryRow, MechanicsDirectoryPayload } from "@/lib/mechanics-directory";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const OPEN_MAINTENANCE_STATUSES: MaintenanceStatus[] = [
   "OPEN",
@@ -13,7 +14,7 @@ const OPEN_MAINTENANCE_STATUSES: MaintenanceStatus[] = [
 ];
 const OVERDUE_THRESHOLD_HOURS = 72;
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "mechanics:view");
   if (!auth.ok) {
     return auth.response;
@@ -280,3 +281,5 @@ function deriveRepairIndicator({
   }
   return "No repair history in scope";
 }
+
+export const GET = withCompanyRequest(handleGET);

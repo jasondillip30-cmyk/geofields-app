@@ -6,8 +6,9 @@ import { prisma } from "@/lib/prisma";
 import { unclosedProjectWhere } from "@/lib/project-status-policy";
 import { buildGuidedBillableInputsModel } from "@/lib/drilling-report-guided-inputs";
 import { rawScoped } from "@/lib/db/raw-scoped";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "drilling:submit");
   if (!auth.ok) return auth.response;
   const headers = { "Cache-Control": "private, no-store" };
@@ -67,3 +68,5 @@ export async function GET(request: NextRequest) {
     }))
   }, { headers });
 }
+
+export const GET = withCompanyRequest(handleGET);

@@ -5,6 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { assertEmployeeChangeAllowed, auditSafetyReviewerChange, employeeAccessFailure, lockEmployeeAccess, resolveSafetyReviewerFlag } from "@/lib/employee-reviewer-access";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 function parseRole(value: unknown): UserRole {
   if (typeof value !== "string") {
@@ -17,7 +18,7 @@ function parseRole(value: unknown): UserRole {
   return UserRole.FIELD;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "employees:view");
   if (!auth.ok) {
     return auth.response;
@@ -43,7 +44,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ data: employees });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "employees:manage");
   if (!auth.ok) {
     return auth.response;
@@ -105,3 +106,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ data: created }, { status: 201 });
   } catch (error) { return employeeAccessFailure(error); }
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

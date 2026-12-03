@@ -3,10 +3,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireAnyApiPermission } from "@/lib/auth/api-guard";
 import { canAccess } from "@/lib/auth/permissions";
 import { isReceiptFileKey, privateReceiptContentType, readPrivateReceipt } from "@/lib/private-receipt-storage";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest, { params }: { params: Promise<{ owner: string; file: string }> }) {
+async function handleGET(request: NextRequest, { params }: { params: Promise<{ owner: string; file: string }> }) {
   const auth = await requireAnyApiPermission(request, ["inventory:view", "requisitions:view", "expenses:manual", "finance:view"]);
   if (!auth.ok) return auth.response;
 
@@ -32,3 +33,5 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ message: "Receipt storage is unavailable." }, { status: 503 });
   }
 }
+
+export const GET = withCompanyRequest(handleGET);

@@ -17,6 +17,7 @@ import { prisma } from "@/lib/prisma";
 import { postStockCorrection } from "@/lib/inventory-stock-corrections";
 import { lockInventoryStock } from "@/lib/inventory-stock-lock";
 import { savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 
@@ -71,7 +72,7 @@ interface ParsedMovementInput {
   allowNegativeStock: boolean;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "inventory:view");
   if (!auth.ok) {
     return auth.response;
@@ -161,7 +162,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "inventory:manage");
   if (!auth.ok) {
     return auth.response;
@@ -655,3 +656,6 @@ function nullableNumber(value: string) {
   }
   return parsed;
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

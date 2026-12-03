@@ -11,6 +11,7 @@ import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
 import { savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
 import type { ScopedInput } from "@/lib/db/scoped-prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
 
@@ -145,7 +146,7 @@ async function getHandler(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "expenses:manual");
   if (!auth.ok) {
     return auth.response;
@@ -613,4 +614,6 @@ function expenseAuditSnapshot(expense: {
 }
 
 // Office and other roles without pay access never receive labour/crew-pay detail (A6, Sentinel H4).
-export const GET = withPayVisibility(getHandler);
+export const GET = withCompanyRequest(withPayVisibility(getHandler));
+
+export const POST = withCompanyRequest(handlePOST);

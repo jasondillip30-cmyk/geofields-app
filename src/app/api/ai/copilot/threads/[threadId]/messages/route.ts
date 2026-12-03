@@ -17,8 +17,9 @@ import {
 } from "@/lib/ai/copilot-chat";
 import { getActiveSessionFromRequest } from "@/lib/auth/active-session";
 import { prisma } from "@/lib/prisma";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
-export async function POST(
+async function handlePOST(
   request: NextRequest,
   { params }: { params: Promise<{ threadId: string }> }
 ) {
@@ -163,3 +164,5 @@ export async function POST(
     }
   });
 }
+
+export const POST = withCompanyRequest(handlePOST);

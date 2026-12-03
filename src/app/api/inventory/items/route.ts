@@ -12,7 +12,7 @@ import {
 } from "@/lib/inventory-server";
 import { prisma } from "@/lib/prisma";
 import { buildProjectConsumablesPool } from "@/lib/project-consumables-pool";
-import { requireCompanyId } from "@/lib/db/company-context";
+import { requireCompanyId, withCompanyRequest } from "@/lib/db/company-context";
 
 const itemInclude = {
   supplier: { select: { id: true, name: true } },
@@ -22,7 +22,7 @@ const itemInclude = {
 
 type StockFilter = "all" | "low" | "out" | "healthy";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "inventory:view");
   if (!auth.ok) {
     return auth.response;
@@ -188,7 +188,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await requireApiPermission(request, "inventory:manage");
   if (!auth.ok) {
     return auth.response;
@@ -319,3 +319,6 @@ function parseStockFilter(value: string | null): StockFilter {
   }
   return "all";
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);

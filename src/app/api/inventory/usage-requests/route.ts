@@ -24,6 +24,7 @@ import {
   PURCHASE_REQUISITION_REPORT_TYPE,
   type PurchaseRequisitionPayload
 } from "@/lib/requisition-workflow";
+import { withCompanyRequest } from "@/lib/db/company-context";
 
 const requestInclude = {
   item: {
@@ -73,7 +74,7 @@ type UsageRequestWithRelations = Prisma.InventoryUsageRequestGetPayload<{
   include: typeof requestInclude;
 }>;
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, ["inventory:view", "reports:view"]);
   if (!auth.ok) {
     return auth.response;
@@ -183,7 +184,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   // Field usage requests (Jason, 2026-12-01 19:28 CST): Field may create drilling usage requests for
   // projects they are assigned to, without gaining inventory:view. Everyone else still needs it.
   const auth = await requireAnyApiPermission(request, ["inventory:view", "drilling:submit"]);
@@ -870,3 +871,6 @@ function getErrorMessage(error: unknown) {
   }
   return String(error);
 }
+
+export const GET = withCompanyRequest(handleGET);
+export const POST = withCompanyRequest(handlePOST);
