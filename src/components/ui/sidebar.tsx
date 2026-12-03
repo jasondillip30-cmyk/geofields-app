@@ -214,10 +214,12 @@ export function SessionNavBar({
       }}
     >
       <motion.div className="relative z-40 flex h-full shrink-0 flex-col bg-white text-slate-600" animate={sidebarState}>
-        <div className="flex h-[54px] shrink-0 items-center border-b border-slate-200 px-2">
+        {/* Bore 2: about 0.5X (9 px) of clear space around the 64 px wordmark: 60 px header, 12 px to the monogram,
+            the tenant name (data, not part of the mark) 4 px lower. */}
+        <div className="flex h-[60px] shrink-0 items-center border-b border-slate-200 px-2">
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger className="w-full" asChild>
-              <Button variant="ghost" size="sm" className={cn("flex w-full items-center gap-2 px-2", !showText && "justify-center")}>
+              <Button variant="ghost" size="sm" className={cn("flex h-auto w-full items-center gap-3 px-2 py-1", !showText && "justify-center")}>
                 <AppIcon size={20} className="h-5 w-5 shrink-0 rounded" />
                 <motion.div variants={motionVariants} className="flex min-w-0 flex-1 items-center gap-2">
                   {showText ? (
@@ -225,7 +227,7 @@ export function SessionNavBar({
                       <div className="min-w-0">
                         <Wordmark width={64} className="block h-auto" />
                         {/* Tenant name is data (the session's company), shown apart from the wordmark (guidelines 4). */}
-                        <p className="truncate text-[11px] text-slate-500">{tenantName ?? "\u00a0"}</p>
+                        <p className="mt-1 truncate text-[11px] text-slate-500">{tenantName ?? "\u00a0"}</p>
                       </div>
                       <ChevronsUpDown className="ml-auto h-4 w-4 text-slate-400" />
                     </>
