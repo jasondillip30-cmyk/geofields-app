@@ -5,6 +5,7 @@ import { verifySecondFactor } from "@/lib/auth/accounts/two-factor";
 import { AuthConfigurationError } from "@/lib/auth/secret";
 import { setSessionCookie, signSessionToken, verifyTwoFactorChallenge } from "@/lib/auth/session";
 import { enterRequestCompanyContext, withCompanyRequest } from "@/lib/db/company-context";
+import { clearTwoFactorThrottle, LOGIN_THROTTLED_MESSAGE, loginClientIp, reserveTwoFactorAttempt, twoFactorThrottleKeys } from "@/lib/db/login-throttle";
 
 const INVALID = "That code is not valid or has expired."; // one answer for a bad challenge, code or account
 
@@ -19,8 +20,12 @@ async function handlePOST(request: Request) {
     if (!challenge || typeof body?.code !== "string" || !body.code.trim()) {
       return NextResponse.json({ message: INVALID }, { status: 401 });
     }
+    // Throttle (droppable): t: / ti: per account (+ IP) and tc: 5 attempts per challenge, before the code check.
+    const throttleKeys = twoFactorThrottleKeys({ accountId: challenge.accountId, ip: loginClientIp(request), challengeId: challenge.challengeId });
+    if (!(await reserveTwoFactorAttempt(throttleKeys))) return NextResponse.json({ message: LOGIN_THROTTLED_MESSAGE }, { status: 429 });
     const result = await verifySecondFactor(challenge.accountId, body.code);
     if (!result.ok) return NextResponse.json({ message: INVALID }, { status: 401 });
+    await clearTwoFactorThrottle(throttleKeys);
     const { token, session } = await signSessionToken({ membershipId: challenge.membershipId, accountId: challenge.accountId, amr: ["pwd", "totp"] });
     const response = NextResponse.json({
       user: { id: session.userId, name: session.name, email: session.email, role: session.role },

@@ -4,6 +4,7 @@ import { requireAccountApiSession } from "@/lib/auth/api-guard";
 import { accountJson, reissueSession } from "@/lib/auth/account-route";
 import { confirmTotpEnrollment } from "@/lib/auth/accounts/two-factor";
 import { withCompanyRequest } from "@/lib/db/company-context";
+import { clearTwoFactorThrottle, LOGIN_THROTTLED_MESSAGE, loginClientIp, reserveTwoFactorAttempt, twoFactorThrottleKeys } from "@/lib/db/login-throttle";
 
 // Spec 3.1: finish setup with the ticket from /enroll and the first code. Stores the encrypted secret, creates 10
 // recovery codes (returned once), bumps Account.sessionVersion (every session of the person ends, so a stolen
@@ -15,8 +16,12 @@ async function handlePOST(request: NextRequest) {
   const ticket = typeof body?.ticket === "string" ? body.ticket : "";
   const code = typeof body?.code === "string" ? body.code.trim() : "";
   if (!ticket || !/^\d{6}$/.test(code)) return accountJson({ message: "That code is not valid or has expired." }, 400);
+  // Throttle (droppable): t: / ti: of spec 3.1, checked and counted before the code check.
+  const throttleKeys = twoFactorThrottleKeys({ accountId: auth.session.accountId, ip: loginClientIp(request) });
+  if (!(await reserveTwoFactorAttempt(throttleKeys))) return accountJson({ message: LOGIN_THROTTLED_MESSAGE }, 429);
   const recoveryCodes = await confirmTotpEnrollment(auth.session.accountId, ticket, code);
   if (!recoveryCodes) return accountJson({ message: "That code is not valid or has expired." }, 400);
+  await clearTwoFactorThrottle(throttleKeys);
   const amr = auth.session.amr.includes("google") ? auth.session.amr : (["pwd", "totp"] as const);
   return reissueSession(accountJson({ recoveryCodes }), auth.session, [...new Set([...amr, "totp" as const])]);
 }
