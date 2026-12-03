@@ -17,6 +17,9 @@ export const CSP_REPORT_ONLY = [
   "font-src 'self' data:", "connect-src 'self'", "media-src 'self' blob:", "worker-src 'self' blob:", "manifest-src 'self'",
   "frame-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"
 ].join("; ");
+// Sentinel should-fix: the three directives that cannot break Next's inline scripts or styles are ENFORCED now
+// (no framing, no plugins, no <base> hijack); everything else stays Report-Only above until it is tuned.
+export const CSP_ENFORCED = ["frame-ancestors 'none'", "object-src 'none'", "base-uri 'self'"].join("; ");
 // Token pages keep the stricter no-referrer (middleware sets it too); listed last so it wins over the default.
 export const TOKEN_PAGE_SOURCES = ["/reset-password", "/invite", "/invite/:token*", "/join", "/join/:token*"];
 
@@ -25,6 +28,7 @@ export const SECURITY_HEADERS = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: PERMISSIONS_POLICY },
+  { key: "Content-Security-Policy", value: CSP_ENFORCED },
   { key: "Content-Security-Policy-Report-Only", value: CSP_REPORT_ONLY }
 ];
 

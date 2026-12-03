@@ -3,7 +3,7 @@
 // The live check (next start + curl) is in the security-fixes report.
 import assert from "node:assert/strict";
 
-import nextConfig, { CSP_REPORT_ONLY, PERMISSIONS_POLICY } from "../next.config";
+import nextConfig, { CSP_ENFORCED, CSP_REPORT_ONLY, PERMISSIONS_POLICY } from "../next.config";
 
 async function main() {
   assert.equal(nextConfig.poweredByHeader, false);
@@ -20,14 +20,17 @@ async function main() {
   assert.equal(get("Content-Security-Policy-Report-Only"), CSP_REPORT_ONLY);
   assert.match(CSP_REPORT_ONLY, /frame-ancestors 'none'/);
   assert.match(CSP_REPORT_ONLY, /object-src 'none'/);
-  assert.equal(get("Content-Security-Policy"), undefined, "enforced CSP comes later; Report-Only first");
+  // Sentinel should-fix: an ENFORCED policy with only these three directives; the rest stays Report-Only.
+  assert.equal(get("Content-Security-Policy"), "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
+  assert.equal(CSP_ENFORCED, get("Content-Security-Policy"));
+  assert.doesNotMatch(CSP_ENFORCED, /script-src|style-src|default-src|connect-src/, "nothing that could break the app is enforced");
   const allIndex = rules.indexOf(all!);
   for (const source of ["/reset-password", "/invite", "/invite/:token*", "/join", "/join/:token*"]) {
     const rule = rules.find((r) => r.source === source);
     assert.ok(rule && rules.indexOf(rule) > allIndex, `${source} after the default rule`);
     assert.deepEqual(rule!.headers, [{ key: "Referrer-Policy", value: "no-referrer" }]);
   }
-  console.log("security headers passed: no x-powered-by; frame, nosniff, referrer, permissions and report-only CSP on every route; no-referrer on token pages");
+  console.log("security headers passed: no x-powered-by; frame, nosniff, referrer, permissions, enforced frame-ancestors/object-src/base-uri CSP and report-only CSP on every route; no-referrer on token pages");
 }
 
 main().catch((error) => {
