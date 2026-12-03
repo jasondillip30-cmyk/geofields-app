@@ -115,7 +115,7 @@ export default function EmployeesPage() {
               href="/employees/setup"
               className="rounded-lg border border-brand-300 bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-800 hover:bg-brand-100"
             >
-              Invite employee
+              Create invite link
             </Link>
           </section>
         </AccessGate>

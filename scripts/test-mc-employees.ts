@@ -47,7 +47,7 @@ async function main() {
     const fresh = (id: string) => base.user.findUniqueOrThrow({ where: { id } });
     const profile = async (id: string, extra: object = {}) => { const u = await fresh(id); return { fullName: u.fullName, role: u.role, isActive: u.isActive, ...extra }; };
 
-    // POST = create invite: 202 "Invite sent.", the mail is the invite, no membership row is created.
+    // POST = create invite: 202 "Invite created...", the copied link is the invite, no membership row is created.
     const usersBefore = await base.user.count();
     const r = await post(manager1.id, { email: "new.field@example.invalid", role: "FIELD" });
     assert.equal(r.status, 202, r.body.message);

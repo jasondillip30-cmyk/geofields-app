@@ -53,7 +53,7 @@ export function ShownOnceLink({ url, heading = "Copy this link now. It is shown 
 type OpenInviteRow = { id: string; email: string; role: UserRole; expiresAt: string; createdAt: string };
 
 /**
- * Open email invites (Admin or Manager). Nothing is mailed yet (Resend is deferred), so the person gets their link from you:
+ * Open invites (Admin or Manager). Nothing is mailed yet (Resend is deferred), so the person gets their link from you:
  * "New link" replaces the open invite for that address with a fresh one and shows its link once (the old link stops working);
  * "Revoke" ends it. The server applies rule 2 to both.
  */
@@ -98,12 +98,12 @@ export function OpenInvitesPanel() {
   }
 
   return (
-    <Card title="Open invites" subtitle={`Send each person the link yourself. It is also what confirms their email address in ${PRODUCT_NAME}.`}>
+    <Card title="Open invites" subtitle={`Copy each link and send it to the person yourself. The link is also what confirms their email address in ${PRODUCT_NAME}.`}>
       <Feedback error={error} notice={notice} />
       {shown ? <ShownOnceLink url={shown.url} heading={`New link for ${shown.email}. Copy it now; it is shown only once.`} testId="open-invite-link" /> : null}
       <div className={shown ? "mt-4" : ""}>
         {invites.length === 0 ? (
-          <p className="text-sm text-ink-600">No open invites. Use Invite employee to make one.</p>
+          <p className="text-sm text-ink-600">No open invites. Use Create invite link to make one.</p>
         ) : (
           <DataTable
             columns={["Email", "Role", "Expires", "Actions"]}

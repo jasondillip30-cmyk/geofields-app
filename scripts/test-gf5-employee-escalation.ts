@@ -16,7 +16,7 @@ async function main() {
       user("ADMIN"), user("ADMIN", "admin2"), user("MANAGER"), user("MANAGER", "manager2"), user("OFFICE"), user("FIELD")
     ]);
     const newEmployee = (role: string, extra: object = {}) => ({
-      // Spec 3.3: POST /api/employees is "create invite" (no password; 202 "Invite sent.").
+      // Spec 3.3: POST /api/employees is "create invite" (no password; 202 "Invite created. Copy its link and send it to the person.").
       email: `gf5-new-${randomUUID().slice(0, 8)}@example.invalid`, role, ...extra
     });
     type Row = Awaited<ReturnType<typeof user>>;

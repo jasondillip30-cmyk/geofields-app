@@ -98,6 +98,16 @@ async function main() {
     assert.match(setup, /ShownOnceLink/);
     assert.ok(!/link in the email/i.test(setup), "the page no longer says the link was emailed");
     assert.ok(!/localStorage/.test(panels + setup), "the link is held in memory only");
+    // Scout F3: the invite flow talks about a link to copy and send, never about an email being sent.
+    assert.match(setup, /Create invite link/);
+    assert.match(setup, /Copy this link and send it to them/);
+    assert.match(page, /Create invite link/);
+    assert.match(panels, /Use Create invite link to make one/);
+    const inviteTexts = [setup, panels, page].join("\n");
+    for (const old of [/Send invite/i, /We email them/i, /email(ed)? (them|a link|the link)/i, /Invite sent/i, /invitation email/i, /check your email/i]) assert.ok(!old.test(inviteTexts), `old email wording is gone: ${old}`);
+    assert.ok(!/Open email invites|Invite employee\b/.test(inviteTexts), "no 'email invites' / old button name");
+    const { INVITE_SENT_MESSAGE } = await import("../src/lib/invites");
+    assert.ok(!/email|mail/i.test(INVITE_SENT_MESSAGE), "the API answer has no mail wording: " + INVITE_SENT_MESSAGE);
 
     console.log("invite copy link passed: the invite answer carries its own link once (not cached, not listed, not audited); a new link replaces the old; reach rule keeps higher invites; the Employees page has Open invites with New link / Copy / Revoke");
   } finally {

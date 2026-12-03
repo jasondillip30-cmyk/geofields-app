@@ -149,7 +149,7 @@ function EmployeeSetupPageContent() {
       await loadEmployees();
       if (!isUpdate && created?.linkPath) {
         setInviteUrl({ email: form.email, url: `${window.location.origin}${created.linkPath}` });
-        setNotice(`Invite created. Copy the link below and send it to them yourself; they join ${PRODUCT_NAME} with it.`);
+        setNotice(`Invite link created. Copy this link and send it to them; they join ${PRODUCT_NAME} with it.`);
       } else {
         setNotice(isUpdate ? "Employee updated successfully." : "This address already has an open invite from someone with more access. Ask them, or revoke it first.");
       }
@@ -193,7 +193,7 @@ function EmployeeSetupPageContent() {
             </p>
           ) : null}
 
-          {inviteUrl ? <ShownOnceLink url={inviteUrl.url} heading={`Invite link for ${inviteUrl.email}. Copy it now; it is shown only once.`} testId="invite-link-url" /> : null}
+          {inviteUrl ? <ShownOnceLink url={inviteUrl.url} heading={`Invite link for ${inviteUrl.email}. Copy this link and send it to them; it is shown only once.`} testId="invite-link-url" /> : null}
 
           <form onSubmit={saveEmployee} className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {/* Inviting: email and role only; the person adds their name and password when they accept. Editing: the
@@ -268,7 +268,7 @@ function EmployeeSetupPageContent() {
             </div>
             </>) : (
               <p className="text-sm text-ink-700 md:col-span-2 lg:col-span-3">
-                We email them a link to join {PRODUCT_NAME}. Profile details and safety reviewer access are set after they join.
+                You get a link to copy and send to them yourself; nothing is emailed. Profile details and safety reviewer access are set after they join {PRODUCT_NAME}.
               </p>
             )}
             <div className="flex gap-2 lg:col-span-3">
@@ -277,7 +277,7 @@ function EmployeeSetupPageContent() {
                 disabled={saving}
                 className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
               >
-                {saving ? "Saving..." : form.id ? "Update Employee" : "Send invite"}
+                {saving ? "Saving..." : form.id ? "Update Employee" : "Create invite link"}
               </button>
               {form.id ? (
                 <button

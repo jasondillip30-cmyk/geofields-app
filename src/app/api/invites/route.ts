@@ -8,8 +8,8 @@ import { INVITE_SEND_THROTTLED_MESSAGE, inviteSendThrottleKeys, reserveInviteSen
 import { createInvite, INVITE_SENT_MESSAGE, listOpenInvites, revokeInvite } from "@/lib/invites";
 import { inviteActor, inviteRuleFailure } from "@/lib/invite-routes";
 
-// Spec 3.3 item 1: email invites into the caller's company (Admins and Managers; rule 2 on the role). The answer
-// is the same "Invite sent." whether or not the address has an account anywhere or is already a member.
+// Spec 3.3 item 1: invites (copied links) into the caller's company (Admins and Managers; rule 2 on the role). The answer
+// is the same "Invite created." answer whether or not the address has an account anywhere or is already a member.
 async function handleGET(request: NextRequest) {
   const auth = await requireApiPermission(request, "employees:manage");
   if (!auth.ok) return auth.response;

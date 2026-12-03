@@ -42,10 +42,10 @@ async function main() {
     await reviewerPage.locator("form select").selectOption("MANAGER");
     const [creation] = await Promise.all([
       reviewerPage.waitForResponse((response) => response.url().endsWith("/api/employees") && response.request().method() === "POST"),
-      reviewerPage.getByRole("button", { name: "Send invite", exact: true }).click()
+      reviewerPage.getByRole("button", { name: "Create invite link", exact: true }).click()
     ]);
     assert.equal(creation.status(), 202);
-    await reviewerPage.getByText(/^Invite sent\./).waitFor();
+    await reviewerPage.getByText(/^Invite link created\./).waitFor();
     assert.equal(await db.user.count({ where: { email: createEmail } }), 0, "no membership until the invite is accepted");
     // Stand-in for the accepted invite: the membership row, then the reviewer flag through the edit form.
     const created = await db.user.create({ data: { companyId: "cmp_geofields", email: createEmail, fullName: createName, role: "MANAGER", passwordHash: "account-login-only" } });
