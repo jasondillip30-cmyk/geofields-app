@@ -8,6 +8,7 @@ import {
   deriveInventoryUsageReasonType
 } from "@/lib/inventory-usage-context";
 import { roundCurrency } from "@/lib/inventory-server";
+import { crossCompanyNotFound } from "@/lib/db/tenant-errors";
 import { prisma } from "@/lib/prisma";
 import { lockInventoryStock } from "@/lib/inventory-stock-lock";
 
@@ -451,6 +452,9 @@ export async function POST(
         { status: 503 }
       );
     }
+
+    const notFound = crossCompanyNotFound(error, "Usage batch not found.");
+    if (notFound) return notFound;
 
     return NextResponse.json(
       { message: "Failed to submit usage batch decision." },

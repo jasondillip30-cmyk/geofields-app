@@ -26,6 +26,7 @@
     "scripts/test-mc-scoped-global-reads.ts": "multi-company test: base client under the scoped one",
     "scripts/test-mc-raw-sql-scope.ts": "multi-company test: base client plus a second connection to probe row locks",
     "scripts/test-mc-route-scope.ts": "multi-company test: base client builds two companies, real routes run on the scoped client",
+    "scripts/test-mc-cross-company-decisions.ts": "multi-company test: base client seeds two companies and provokes a composite-FK error",
     "scripts/test-mc-session.ts": "multi-company test: base client builds two companies and changes their status",
     "scripts/test-mc-unique-swap.ts": "multi-company test: base client to build two companies, scoped client and login route on top"
   }

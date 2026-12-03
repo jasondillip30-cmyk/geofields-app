@@ -9,6 +9,7 @@ import {
 } from "@/lib/inventory-usage-context";
 import { roundCurrency } from "@/lib/inventory-server";
 import { lockInventoryStock } from "@/lib/inventory-stock-lock";
+import { crossCompanyNotFound, isCrossCompanyReferenceError } from "@/lib/db/tenant-errors";
 import { prisma } from "@/lib/prisma";
 
 const includeRequest = {
@@ -141,7 +142,13 @@ export async function POST(
         actor: auditActorFromSession(auth.session)
       });
       return next;
+    }).catch((error: unknown) => {
+      if (isCrossCompanyReferenceError(error)) return "not_found" as const;
+      throw error;
     });
+    if (rejected === "not_found") {
+      return NextResponse.json({ message: "Usage request not found." }, { status: 404 });
+    }
     if (!rejected) {
       return NextResponse.json({ message: "Usage request has already changed. Refresh and try again." }, { status: 409 });
     }
@@ -223,6 +230,8 @@ export async function POST(
           { status: 409 }
         );
       }
+      const notFound = crossCompanyNotFound(error, "Usage request not found.");
+      if (notFound) return notFound;
       console.error("[inventory/usage-requests:status]", {
         errorName: error instanceof Error ? error.name : "UnknownError",
         message: error instanceof Error ? error.message : String(error),
@@ -405,6 +414,8 @@ export async function POST(
         { status: 500 }
       );
     }
+    const notFound = crossCompanyNotFound(error, "Usage request not found.");
+    if (notFound) return notFound;
     console.error("[inventory/usage-requests:status]", {
       errorName: error instanceof Error ? error.name : "UnknownError",
       message: error instanceof Error ? error.message : String(error),
