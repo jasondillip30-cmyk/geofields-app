@@ -26,6 +26,7 @@ import {
   resolveDevRuntimeResetCommand,
   SESSION_BOOTSTRAP_LOADING_TIMEOUT_MS
 } from "@/components/layout/session-bootstrap-recovery";
+import { AppIcon, Wordmark } from "@/components/brand/brand";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -78,6 +79,7 @@ export function SessionNavBar({
 }) {
   const pathname = usePathname();
   const { role, user, loading, bootstrapError, refreshSession, logout } = useRole();
+  const tenantName = useSessionCompanyName(user?.id ?? null);
   const { filters, scopeBootstrapped } = useAnalyticsFilters();
 
   const [inventoryExpanded, setInventoryExpanded] = useState(false);
@@ -216,15 +218,14 @@ export function SessionNavBar({
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger className="w-full" asChild>
               <Button variant="ghost" size="sm" className={cn("flex w-full items-center gap-2 px-2", !showText && "justify-center")}>
-                <Avatar className="h-5 w-5 rounded">
-                  <AvatarFallback>G</AvatarFallback>
-                </Avatar>
+                <AppIcon size={20} className="h-5 w-5 shrink-0 rounded" />
                 <motion.div variants={motionVariants} className="flex min-w-0 flex-1 items-center gap-2">
                   {showText ? (
                     <>
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-ink-900">GeoFields</p>
-                        <p className="truncate text-[11px] text-slate-500">Drilling Profitability</p>
+                        <Wordmark width={64} className="block h-auto" />
+                        {/* Tenant name is data (the session's company), shown apart from the wordmark (guidelines 4). */}
+                        <p className="truncate text-[11px] text-slate-500">{tenantName ?? "\u00a0"}</p>
                       </div>
                       <ChevronsUpDown className="ml-auto h-4 w-4 text-slate-400" />
                     </>
@@ -555,4 +556,30 @@ function isInventoryChildVisibleForMode(
     return workspaceMode !== "project";
   }
   return true;
+}
+
+/** The signed-in company's name for the nav header, from the existing memberships endpoint (DB-checked there). */
+function useSessionCompanyName(userId: string | null) {
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    if (!userId) {
+      setName(null);
+      return;
+    }
+    let cancelled = false;
+    fetch("/api/account/memberships", { credentials: "include", cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload: { currentMembershipId?: string | null; memberships?: { id: string; companyName: string }[] } | null) => {
+        if (cancelled) return;
+        const current = payload?.memberships?.find((m) => m.id === payload.currentMembershipId);
+        setName(current?.companyName ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setName(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+  return name;
 }
