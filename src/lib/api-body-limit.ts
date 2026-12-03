@@ -30,9 +30,14 @@ export function apiBodyLimited(pathname: string): boolean {
   return pathname.startsWith("/api/") && !RECEIPT_UPLOAD_PATHS.includes(pathname.replace(/\/+$/, ""));
 }
 
-/** True when the body has to be counted: a limited API route, a method with a body, and no declared length. */
+/**
+ * True when the body has to be counted: a limited API route, a method with a body, and no USABLE declared length. Wave 1
+ * (Sentinel block 8 should-fix): an empty or unparseable Content-Length ("", "abc", "1e9", "-5") is treated like a missing one,
+ * so it cannot be used to skip both the header rule (which only reads digits) and the count.
+ */
 export function needsBodyCount(pathname: string, method: string, contentLength: string | null): boolean {
-  return apiBodyLimited(pathname) && method !== "GET" && method !== "HEAD" && contentLength === null;
+  const usable = contentLength !== null && /^\d+$/.test(contentLength.trim());
+  return apiBodyLimited(pathname) && method !== "GET" && method !== "HEAD" && !usable;
 }
 
 /**

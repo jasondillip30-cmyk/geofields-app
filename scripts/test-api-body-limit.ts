@@ -60,6 +60,8 @@ async function main() {
   };
   assert.equal(needsBodyCount("/api/clients", "POST", null), true);
   assert.equal(needsBodyCount("/api/clients", "POST", "10"), false, "a declared length is the header rule's job");
+  for (const odd of ["", " ", "abc", "1e9", "-5", "12abc", "1.5", "0x10"]) assert.equal(needsBodyCount("/api/clients", "POST", odd), true, `an unusable length ${JSON.stringify(odd)} is counted like a missing one`);
+  for (const good of ["0", "10", " 10 ", "1048576", "99999999999"]) assert.equal(needsBodyCount("/api/clients", "POST", good), false, `a numeric length ${good} is the header rule's job`);
   assert.equal(needsBodyCount("/api/clients", "GET", null), false);
   assert.equal(needsBodyCount("/api/expenses", "POST", null), false, "receipt routes keep their own limit");
   assert.equal(needsBodyCount("/projects", "POST", null), false);
@@ -68,6 +70,11 @@ async function main() {
   assert.equal((await chunked("POST", "/api/requisitions", 16, 64 * 1024)).status, 401, "exactly 1 MB chunked passes the size rule (401: no session)");
   assert.equal((await chunked("POST", "/api/requisitions", 2, 50 * 1024)).status, 401, "100 KB chunked passes");
   assert.equal((await chunked("PATCH", "/api/auth/login", 40, 64 * 1024)).status, 413, "also on auth routes");
+  // Wave 1 (Sentinel block 8 should-fix): an empty or unparseable Content-Length no longer skips the count.
+  for (const odd of ["abc", "1e9", "-5", "12abc"]) {
+    assert.equal((await chunked("POST", "/api/requisitions", 20, 64 * 1024, { "content-length": odd })).status, 413, `Content-Length ${JSON.stringify(odd)} + 1.25 MB body`);
+    assert.equal((await chunked("POST", "/api/requisitions", 2, 50 * 1024, { "content-length": odd })).status, 401, `Content-Length ${JSON.stringify(odd)} + 100 KB body passes the size rule`);
+  }
   assert.equal((await chunked("POST", "/api/expenses", 60, 64 * 1024)).status, 401, "3.75 MB chunked to a receipt route is not cut here");
   // It stops reading soon after the limit (does not drain a huge stream).
   let pulls = 0;
