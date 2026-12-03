@@ -4,10 +4,13 @@
 // 202 for everything). Confirm sets the new password (spec rules), marks the email verified (the link proves the
 // mailbox), bumps Account.sessionVersion, revokes every LoginSession and every other open reset link, and writes
 // AccountEvent + a security notice. 2FA settings are untouched: the next sign-in still asks for the code.
+// Sentinel B2-03: the request must not reveal whether an account exists, so the route runs requestPasswordReset
+// after the response (lookup, issue and send alike), and a mail provider error is caught here and never surfaces.
 import { unscopedPrisma } from "@/lib/db/unscoped";
 import { recordAccountEvent } from "@/lib/auth/accounts/events";
 import { randomToken, sha256Hex } from "@/lib/auth/accounts/crypto-util";
-import { getAccountMailer } from "@/lib/auth/accounts/mailer";
+import { getAccountMailer, type AccountMail } from "@/lib/auth/accounts/mailer";
+import { runAfterResponse } from "@/lib/after-response";
 import { hashAccountPassword } from "@/lib/auth/accounts/passwords";
 import { accountSessionVersionBump } from "@/lib/auth/session-version";
 
@@ -18,7 +21,18 @@ export const RESET_REQUEST_MESSAGE = "If an account uses this address, we sent a
 export const RESET_FAILURE_MESSAGE = "This reset link is not valid or has expired.";
 export const RESET_PAGE = "/reset-password";
 
-export type ResetRequestOutcome = "sent" | "no_account" | "too_soon" | "too_many";
+export type ResetRequestOutcome = "sent" | "send_failed" | "no_account" | "too_soon" | "too_many";
+
+/** Sends without throwing: a provider error is logged by mail kind and error class only (never the link). */
+async function sendQuietly(mail: AccountMail): Promise<boolean> {
+  try {
+    await getAccountMailer().send(mail);
+    return true;
+  } catch (error) {
+    console.error(`[password-reset] ${mail.kind} mail failed (${error instanceof Error ? error.name : typeof error})`);
+    return false;
+  }
+}
 
 /** Issues and mails a reset link. The caller answers RESET_REQUEST_MESSAGE whatever the outcome. */
 export async function requestPasswordReset(email: string, options: { ip?: string | null; now?: Date } = {}): Promise<ResetRequestOutcome> {
@@ -38,8 +52,7 @@ export async function requestPasswordReset(email: string, options: { ip?: string
     await tx.accountToken.updateMany({ where: { accountId: account.id, kind: "PASSWORD_RESET", usedAt: null, revokedAt: null }, data: { revokedAt: now } });
     await tx.accountToken.create({ data: { kind: "PASSWORD_RESET", accountId: account.id, email: account.email, linkTokenHash: sha256Hex(token), sentAt: now, expiresAt } });
   });
-  await getAccountMailer().send({ kind: "password_reset", to: account.email, linkPath: `${RESET_PAGE}?token=${token}`, expiresAt });
-  return "sent";
+  return (await sendQuietly({ kind: "password_reset", to: account.email, linkPath: `${RESET_PAGE}?token=${token}`, expiresAt })) ? "sent" : "send_failed";
 }
 
 export type ResetConfirmResult = { ok: true; accountId: string } | { ok: false };
@@ -71,6 +84,6 @@ export async function confirmPasswordReset(token: unknown, newPassword: string, 
   });
   if (!done) return { ok: false };
   await recordAccountEvent(row.accountId, "password_reset", { ip: options.ip });
-  await getAccountMailer().send({ kind: "security_notice", to: done, event: "password_changed" });
+  runAfterResponse("password reset notice", () => sendQuietly({ kind: "security_notice", to: done, event: "password_changed" }));
   return { ok: true, accountId: row.accountId };
 }

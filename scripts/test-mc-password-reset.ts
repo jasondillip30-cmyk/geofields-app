@@ -13,6 +13,7 @@ import type { NextResponse } from "next/server";
 import { POST as login } from "../src/app/api/auth/login/route";
 import { POST as confirm } from "../src/app/api/auth/password-reset/confirm/route";
 import { POST as request } from "../src/app/api/auth/password-reset/request/route";
+import { settleAfterResponseForTests } from "../src/lib/after-response";
 import { setAccountMailerForTests, type AccountMail } from "../src/lib/auth/accounts/mailer";
 import { RESET_FAILURE_MESSAGE, RESET_REQUEST_MESSAGE, requestPasswordReset } from "../src/lib/auth/accounts/password-reset";
 import { middleware } from "../src/middleware";
@@ -33,7 +34,9 @@ async function main() {
     const res = await route(new Request("http://localhost" + path, {
       method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": `203.0.113.${++ip % 250}` }, body: JSON.stringify(body)
     }));
-    return { status: res.status, body: (await res.json()) as Record<string, unknown>, cookie: (res as NextResponse).cookies?.get("gf_session")?.value };
+    const out = { status: res.status, body: (await res.json()) as Record<string, unknown>, cookie: (res as NextResponse).cookies?.get("gf_session")?.value };
+    await settleAfterResponseForTests(); // reset mail is sent after the response (Sentinel B2-03)
+    return out;
   };
   const ask = (email: unknown) => post(request, "/api/auth/password-reset/request", { email });
   const set = (token: unknown, password: string) => post(confirm, "/api/auth/password-reset/confirm", { token, password });
@@ -123,6 +126,43 @@ async function main() {
     for (let i = 0; i < 6; i++) outcomes.push(await requestPasswordReset(many.email, { now: new Date(t0 + i * 61_000) }));
     assert.deepEqual(outcomes, ["sent", "sent", "sent", "sent", "sent", "too_many"]);
     assert.equal(await base.accountToken.count({ where: { accountId: many.id, usedAt: null, revokedAt: null } }), 1, "only the newest link is open");
+    // 8. Sentinel B2-03: the request does not reveal the account. A slow mailer does not slow the known-address
+    //    answer (everything runs after the response); a throwing mailer still gives the same 202 and body.
+    const known = await base.account.create({ data: { email: "known@example.invalid", firstName: "K", surname: "N", passwordHash: pw, emailVerifiedAt: new Date() } });
+    const sent: AccountMail[] = [];
+    setAccountMailerForTests({ async send(m) { await new Promise((r) => setTimeout(r, 400)); sent.push(m); } });
+    const timed = async (email: string) => {
+      const t = performance.now();
+      const res = await request(new Request("http://localhost/api/auth/password-reset/request", {
+        method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": `198.51.100.${++ip % 250}` }, body: JSON.stringify({ email })
+      }));
+      return { ms: performance.now() - t, status: res.status, text: await res.text(), headers: [...res.headers.keys()].sort().join(",") };
+    };
+    await timed("warm-up@example.invalid");
+    const kn = await timed(known.email);
+    const un = await timed("never-registered@example.invalid");
+    assert.deepEqual([kn.status, kn.text, kn.headers], [un.status, un.text, un.headers], "same status, body and header names");
+    assert.ok(kn.ms < 300, `known-address answer did not wait for the mailer (${kn.ms.toFixed(0)} ms)`);
+    assert.ok(Math.abs(kn.ms - un.ms) < 150, `known ${kn.ms.toFixed(0)} ms vs unknown ${un.ms.toFixed(0)} ms`);
+    assert.equal(sent.length, 0, "nothing sent before the response");
+    await settleAfterResponseForTests();
+    assert.deepEqual(sent.map((m) => m.to), [known.email], "sent after the response, to the known address only");
+    const errors: unknown[] = [];
+    const origError = console.error;
+    console.error = (...args: unknown[]) => { errors.push(args.join(" ")); };
+    try {
+      const known2 = await base.account.create({ data: { email: "known2@example.invalid", firstName: "K", surname: "Two", passwordHash: pw, emailVerifiedAt: new Date() } });
+      setAccountMailerForTests({ async send(m) { throw new Error("provider down for " + m.to); } });
+      const thrown = await timed(known2.email.toUpperCase());
+      assert.deepEqual([thrown.status, thrown.text], [un.status, un.text], "throwing mailer: same 202 and body");
+      await settleAfterResponseForTests();
+      assert.equal(await requestPasswordReset(known.email, { now: new Date(Date.now() + 5 * 61_000) }), "send_failed", "provider error caught");
+    } finally {
+      console.error = origError;
+    }
+    assert.ok(errors.length >= 2 && errors.every((e) => !String(e).includes("@example.invalid") && !String(e).includes("token")), "errors logged without address or link");
+    setAccountMailerForTests({ async send(m) { mail.push(m); } });
+
     console.log("password reset test passed: same 202, hashed single-use link, rules first, generic failure, sessions ended");
   } finally {
     setAccountMailerForTests(null);

@@ -1,6 +1,7 @@
 // Password reset send throttle (spec 3.1 `s:` keys, shared with signup and re-send; DROPPABLE-THROTTLE): at most
 // 10 requests per client IP and 5 per address per hour reach the mailer; over the cap the answer is the same 202 and
 // nothing is issued or mailed. Local disposable Postgres only.
+import { settleAfterResponseForTests } from "../src/lib/after-response";
 import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
 
@@ -20,6 +21,7 @@ async function main() {
     }));
     assert.equal(res.status, 202);
     assert.deepEqual(await res.json(), { message: RESET_REQUEST_MESSAGE });
+    await settleAfterResponseForTests(); // the reset mail goes out after the response (Sentinel B2-03)
   };
   try {
     assert.equal(await base.account.count(), 0, "start with an empty disposable database");
