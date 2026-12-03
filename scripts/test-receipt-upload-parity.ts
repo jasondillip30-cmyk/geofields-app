@@ -7,6 +7,7 @@ import { evaluateRequisitionComparison } from "@/components/inventory/receipt-in
 import { buildReviewStateFromPayload } from "@/components/inventory/receipt-intake-review-state";
 import type { ReceiptIntakePanelProps } from "@/components/inventory/receipt-intake-panel-types";
 import { resolveReceiptUploadIngestion } from "@/app/api/inventory/receipt-intake/extract/extract-route-helpers";
+import { resolveReceiptUploadIngestion as resolveServiceIngestion } from "../services/receipt-extractor/src/extraction/ingestion";
 import { extractReceiptData } from "@/lib/inventory-receipt-intake";
 
 type AsyncTest = () => Promise<void>;
@@ -219,6 +220,34 @@ async function main() {
     assert.equal(result.auditMetadata.normalization.resized, true);
     assert.ok((result.auditMetadata.normalized.width || 0) <= 3200);
     assert.ok((result.auditMetadata.normalized.height || 0) <= 3200);
+    // A PNG that gets resized is still converted to JPEG (block 8 keeps this when the dead size condition went).
+    assert.equal(result.auditMetadata.normalization.pngConvertedForStability, true);
+    assert.equal(result.imageVariants?.primary.mimeType, "image/jpeg");
+  });
+
+  // Block 8 (Sentinel should-fix): OVERSIZED_IMAGE_BYTES (8 MB) is gone; a PNG is converted only when it is resized. Both copies
+  // of the ingestion (the route helper and the receipt-extractor service) behave alike.
+  await run("an unresized PNG stays PNG; a resized one becomes JPEG (route helper and service copy)", async () => {
+    const fits = await sharp({ create: { width: 2000, height: 1500, channels: 3, background: { r: 200, g: 200, b: 200 } } }).png({ compressionLevel: 6 }).toBuffer();
+    const wide = await sharp({ create: { width: 3300, height: 1200, channels: 3, background: { r: 200, g: 200, b: 200 } } }).png({ compressionLevel: 6 }).toBuffer();
+    for (const [label, resolve] of [["route", resolveReceiptUploadIngestion], ["service", resolveServiceIngestion]] as const) {
+      const a = await resolve(new File([toBlobPart(fits)], "fits.png", { type: "image/png" }));
+      assert.ok(a.ok, `${label}: fits`);
+      if (a.ok) {
+        assert.equal(a.auditMetadata.normalization.pngConvertedForStability, false, `${label}: no conversion without a resize`);
+        assert.equal(a.auditMetadata.normalization.resized, false);
+        assert.equal(a.imageVariants?.primary.mimeType, "image/png", `${label}: stays PNG`);
+      }
+      const b = await resolve(new File([toBlobPart(wide)], "wide.png", { type: "image/png" }));
+      assert.ok(b.ok, `${label}: wide`);
+      if (b.ok) {
+        assert.equal(b.auditMetadata.normalization.pngConvertedForStability, true, `${label}: converted when resized`);
+        assert.equal(b.imageVariants?.primary.mimeType, "image/jpeg", `${label}: JPEG after resize`);
+      }
+    }
+    for (const path of ["src/app/api/inventory/receipt-intake/extract/extract-route-helpers.ts", "services/receipt-extractor/src/extraction/ingestion.ts"]) {
+      assert.ok(!/OVERSIZED_IMAGE_BYTES/.test(readFileSync(path, "utf8")), `${path}: no OVERSIZED_IMAGE_BYTES`);
+    }
   });
 
   // Block 7: receipts are 4 MB at most, so the old "oversized PNG is converted for stability" case (over 8 MB) can no longer

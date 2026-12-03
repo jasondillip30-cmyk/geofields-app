@@ -8,7 +8,6 @@ import { buildFallbackExtraction } from "@/app/api/inventory/receipt-intake/extr
 
 const MAX_IMAGE_LONG_EDGE_PX = 3200;
 const NORMALIZED_JPEG_QUALITY = 92;
-const OVERSIZED_IMAGE_BYTES = 8 * 1024 * 1024;
 
 const acceptedMimeTypes = new Set([
   "application/pdf",
@@ -239,9 +238,8 @@ export async function resolveReceiptUploadIngestion(receipt: File): Promise<Rece
     const orientationCorrected = Number(preMetadata.orientation || 1) > 1;
     const longEdge = Math.max(preMetadata.width, preMetadata.height);
     const resized = longEdge > MAX_IMAGE_LONG_EDGE_PX;
-    const pngConvertedForStability =
-      workingMimeType === "image/png" &&
-      (resized || workingBuffer.length > OVERSIZED_IMAGE_BYTES);
+    // A PNG is re-encoded as JPEG when it gets resized (uploads are capped at 4 MB, so size alone never triggers it).
+    const pngConvertedForStability = workingMimeType === "image/png" && resized;
     const normalizationPath = classifyNormalizationPath({
       heicConverted,
       orientationCorrected,
