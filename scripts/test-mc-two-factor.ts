@@ -119,8 +119,11 @@ async function main() {
     await ensureTestAccount(office.id);
     assert.equal((await step2(totpCode(secret), forged)).status, 401, "challenge naming another person's membership");
     await rewind();
-    const ok = await step2(totpCode(secret));
+    const once = (await loginAs(admin.email, "tfa-admin-pass")).body.challenge as string;
+    const ok = await step2(totpCode(secret), once);
     assert.equal(ok.status, 200);
+    await rewind();
+    assert.equal((await step2(totpCode(secret), once)).status, 401, "a challenge signs in once (Sentinel finding 6)");
     assert.ok(ok.cookie);
     assert.deepEqual((await verifySessionToken(ok.cookie!))!.amr, ["pwd", "totp"]);
     assert.equal((await step2(totpCode(secret))).status, 401, "a TOTP step is single use");

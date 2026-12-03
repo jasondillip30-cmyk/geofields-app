@@ -1574,6 +1574,18 @@ model LoginSession {
   @@index([membershipId, revokedAt])
 }
 
+/// Permanent attempt throttle (spec 3.1 `t:` / `ti:` / per-challenge cap; global, hashed keys only). Separate from
+/// the droppable M3 LoginThrottle so the second-factor limits always ship (src/lib/db/auth-throttle.ts).
+model AuthThrottle {
+  keyHash     String    @id
+  failures    Int       @default(0)
+  windowStart DateTime  @default(now())
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  @@index([updatedAt])
+}
+
 /// Global. Account-level security log (login, google link, 2FA change, recovery code used, password, switch).
 model AccountEvent {
   id          String   @id @default(cuid())

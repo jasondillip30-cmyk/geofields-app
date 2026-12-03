@@ -13,13 +13,6 @@
 // Every miss counts the same (unknown company, unknown or inactive user, wrong password). A correct sign-in
 // clears the pair and code+email keys. Expired rows are deleted opportunistically on writes (bounded batch).
 // The check and the count are one locked step (reserveLoginAttempt), so a parallel burst gets exactly `cap` tries. Callers answer a locked key the same way whether or not the company or user exists.
-//
-// Second factor (spec 3.1 `t:` / `ti:`, same table, same locked step, same 429 message): every authenticator or
-// recovery-code check (login step 2, enrol confirm, regenerate, disable) reserves a slot on
-// - t:  the account, across IPs, cap 5 (TOTP and recovery codes share it);
-// - ti: the account + client IP, cap 5 (skipped when the IP is unknown);
-// - tc: the login challenge token (its `cid`), cap 5 attempts, login step 2 only.
-// A correct code clears t: and ti: (tc: dies with its 5-minute challenge and is purged like any expired row).
 import { createHash } from "node:crypto";
 
 import { unscopedPrisma } from "@/lib/db/unscoped";
@@ -30,10 +23,6 @@ export const LOGIN_THROTTLE = {
   maxFailuresPerPair: 5,
   maxFailuresPerCodeEmail: 20,
   maxFailuresPerIp: 50,
-  /** Second factor (t:, ti:, tc:): wrong codes per account, per account + IP, attempts per login challenge. */
-  maxTwoFactorFailuresPerAccount: 5,
-  maxTwoFactorFailuresPerAccountIp: 5,
-  maxTwoFactorAttemptsPerChallenge: 5,
   /** Expired rows removed per cleanup run, and the chance (per recorded failure) that a run happens. */
   cleanupBatch: 100,
   cleanupChance: 0.05
@@ -97,35 +86,6 @@ type ThrottleRow = { keyHash: string; failures: number; expired: boolean; locked
 export async function reserveLoginAttempt(keys: LoginThrottleKeys, random: () => number = Math.random): Promise<boolean> {
   const caps = new Map<string, number>([[keys.pair, LOGIN_THROTTLE.maxFailuresPerPair], [keys.codeEmail, LOGIN_THROTTLE.maxFailuresPerCodeEmail]]);
   if (keys.ip) caps.set(keys.ip, LOGIN_THROTTLE.maxFailuresPerIp);
-  return reserveThrottleSlots(caps, random);
-}
-
-export type TwoFactorThrottleKeys = { account: string; accountIp: string | null; challenge: string | null };
-
-/** Keys for one second-factor check (spec 3.1 `t:` / `ti:`; `tc:` is the per-challenge attempt cap). */
-export function twoFactorThrottleKeys(input: { accountId: string; ip: string; challengeId?: string | null }): TwoFactorThrottleKeys {
-  const ip = input.ip.trim();
-  return {
-    account: "t:" + sha256(`v2|2fa|${input.accountId}`),
-    accountIp: ip && ip !== UNKNOWN_IP && ip !== "-" ? "ti:" + sha256(`v2|2fa|${input.accountId}|${ip}`) : null,
-    challenge: input.challengeId ? "tc:" + sha256(`v2|2fa-challenge|${input.challengeId}`) : null
-  };
-}
-
-/** Same locked check-and-count as reserveLoginAttempt, on the second-factor keys. False: answer 429. */
-export async function reserveTwoFactorAttempt(keys: TwoFactorThrottleKeys, random: () => number = Math.random): Promise<boolean> {
-  const caps = new Map<string, number>([[keys.account, LOGIN_THROTTLE.maxTwoFactorFailuresPerAccount]]);
-  if (keys.accountIp) caps.set(keys.accountIp, LOGIN_THROTTLE.maxTwoFactorFailuresPerAccountIp);
-  if (keys.challenge) caps.set(keys.challenge, LOGIN_THROTTLE.maxTwoFactorAttemptsPerChallenge);
-  return reserveThrottleSlots(caps, random);
-}
-
-/** A correct code clears the account keys; the challenge key keeps its count until it expires. */
-export async function clearTwoFactorThrottle(keys: TwoFactorThrottleKeys) {
-  await unscopedPrisma.loginThrottle.deleteMany({ where: { keyHash: { in: [keys.account, ...(keys.accountIp ? [keys.accountIp] : [])] } } });
-}
-
-async function reserveThrottleSlots(caps: Map<string, number>, random: () => number): Promise<boolean> {
   const ordered = [...caps.keys()].sort();
   const allowed = await unscopedPrisma.$transaction(async (tx) => {
     for (const keyHash of ordered) {

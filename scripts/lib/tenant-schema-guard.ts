@@ -15,6 +15,7 @@ export const GLOBAL_MODELS = [
   "PlatformAuditLog",
   "PlatformAccessGrant",
   "LoginThrottle",
+  "AuthThrottle",
   // Accounts (spec section 1, 3.1/3.2): one per person across companies; only src/lib/auth/accounts/* touches them.
   "Account",
   "AccountIdentity",
