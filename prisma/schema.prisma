@@ -1564,7 +1564,7 @@ model LoginSession {
   account      Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
   /// Null for a company-less (`account`) session.
   membershipId String?
-  membership   User?     @relation(fields: [membershipId], references: [id], onDelete: Restrict)
+  membership   User?     @relation(fields: [membershipId], references: [id], onDelete: Cascade)
   amr          String[]
   expiresAt    DateTime
   revokedAt    DateTime?
