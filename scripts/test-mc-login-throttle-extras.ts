@@ -1,5 +1,5 @@
 // Login throttle extras (droppable with the throttle): a per-IP cap across accounts, and cleanup of expired rows.
-// - IP key: 50 misses per 15 min from one address, across any codes and emails, lock the address (even for a
+// - IP key: 50 misses per 15 min from one address, across any emails, lock the address (even for a
 //   correct password); other addresses are unaffected; a successful sign-in does not reset it; when no client IP is
 //   known the IP key is skipped (header-less requests must not share one key).
 // - Cleanup: purgeExpiredLoginThrottle deletes expired rows in bounded batches and keeps live locks and recent
@@ -14,7 +14,7 @@ import { LOGIN_THROTTLE, LOGIN_THROTTLED_MESSAGE, loginThrottleKeys, purgeExpire
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 
 const LOCKED = { message: LOGIN_THROTTLED_MESSAGE };
-const INVALID = { message: "Invalid company code, email or password." };
+const INVALID = { message: "Invalid email or password." };
 
 async function attempt(body: Record<string, unknown>, ip: string | null) {
   const res = await login(new Request("http://localhost/api/auth/login", {
@@ -23,7 +23,7 @@ async function attempt(body: Record<string, unknown>, ip: string | null) {
   assert.equal(res.headers.get("retry-after"), null);
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 }
-const miss = (n: number, code = "geofields") => ({ companyCode: code, email: `stuff-${n}@example.invalid`, password: "x-password" });
+const miss = (n: number) => ({ email: `stuff-${n}@example.invalid`, password: "x-password" });
 
 async function main() {
   assertMcTestDatabaseUrl();
@@ -35,12 +35,12 @@ async function main() {
     // The password belongs to the personal account (spec 3.1); the User row is the membership.
     const account = await base.account.create({ data: { email, firstName: "Extras", surname: "User", passwordHash: await hash("pw-extras", 10), emailVerifiedAt: new Date() } });
     await base.user.create({ data: { companyId: "cmp_geofields", email, fullName: "Extras", passwordHash: "legacy-not-a-login", role: "FIELD", accountId: account.id } });
-    const good = { companyCode: "geofields", email, password: "pw-extras" };
+    const good = { email, password: "pw-extras" };
 
-    // 1. Per-IP cap: 50 misses on 50 different accounts / codes (so no pair or code+email key reaches its cap).
+    // 1. Per-IP cap: 50 misses on 50 different emails (so no pair or email key reaches its cap).
     const ipA = "203.0.113.77";
     for (let batch = 0; batch < 5; batch++) {
-      const results = await Promise.all(Array.from({ length: 10 }, (_, i) => attempt(miss(batch * 10 + i, i % 2 ? "geofields" : "no-such-co"), ipA)));
+      const results = await Promise.all(Array.from({ length: 10 }, (_, i) => attempt(miss(batch * 10 + i), ipA)));
       for (const r of results) assert.deepEqual(r, { status: 401, body: INVALID });
     }
     assert.deepEqual(await attempt(miss(1000), ipA), { status: 429, body: LOCKED }, "51st attempt from the address is locked");
@@ -51,13 +51,13 @@ async function main() {
     // 2. Success does not reset the IP count.
     const ipB = "203.0.113.90";
     for (let i = 0; i < 6; i++) assert.equal((await attempt(miss(3000 + i), ipB)).status, 401);
-    const ipKeyB = loginThrottleKeys({ companyCode: "x", email: "x@example.invalid", ip: ipB }).ip!;
+    const ipKeyB = loginThrottleKeys({ email: "x@example.invalid", ip: ipB }).ip!;
     assert.equal((await base.loginThrottle.findUniqueOrThrow({ where: { keyHash: ipKeyB } })).failures, 6);
     assert.equal((await attempt(good, ipB)).status, 200);
     assert.equal((await base.loginThrottle.findUniqueOrThrow({ where: { keyHash: ipKeyB } })).failures, 6, "a correct sign-in leaves the IP count alone");
 
     // 3. No client IP known: the IP key is skipped (55 misses with no address header never lock anyone).
-    assert.equal(loginThrottleKeys({ companyCode: "a", email: "b@example.invalid", ip: "unknown" }).ip, null);
+    assert.equal(loginThrottleKeys({ email: "b@example.invalid", ip: "unknown" }).ip, null);
     const before = await base.loginThrottle.count({ where: { keyHash: { startsWith: "i:" } } });
     for (let batch = 0; batch < 5; batch++) {
       const results = await Promise.all(Array.from({ length: 11 }, (_, i) => attempt(miss(4000 + batch * 11 + i), null)));
@@ -87,7 +87,7 @@ async function main() {
 
     // 5. Opportunistic: a failure write purges when the dice say so, and not otherwise.
     await base.loginThrottle.create({ data: row("p:old-again", 120, null) });
-    const keys = loginThrottleKeys({ companyCode: "geofields", email: "dice@example.invalid", ip: "203.0.113.120" });
+    const keys = loginThrottleKeys({ email: "dice@example.invalid", ip: "203.0.113.120" });
     assert.equal(await reserveLoginAttempt(keys, () => 0.99), true);
     assert.equal(await base.loginThrottle.count({ where: { keyHash: "p:old-again" } }), 1, "no purge on most writes");
     assert.equal(await reserveLoginAttempt(keys, () => 0), true);

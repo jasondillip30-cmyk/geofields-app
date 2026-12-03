@@ -9,6 +9,7 @@ import { AuthConfigurationError } from "@/lib/auth/secret";
 import { signTwoFactorChallenge } from "@/lib/auth/session";
 import { completeSignIn, requestClientIp } from "@/lib/auth/sign-in";
 import { enterRequestCompanyContext, withCompanyRequest } from "@/lib/db/company-context";
+import { clearLoginThrottle, LOGIN_THROTTLED_MESSAGE, loginClientIp, loginThrottleKeys, reserveLoginAttempt } from "@/lib/db/login-throttle";
 
 const INVALID = "Invalid email or password."; // spec 3.1: one message for every failure
 
@@ -26,12 +27,21 @@ async function handlePOST(request: Request) {
     return NextResponse.json({ message: "Email and password are required." }, { status: 400 });
   }
 
+  // Throttle (M3, DROPPABLE-THROTTLE): email + IP (5), email across IPs (20), IP alone (50), reserved before any
+  // password work; a refused attempt still pays the dummy compare so a lock looks the same for any email.
+  const throttleKeys = loginThrottleKeys({ email: rawEmail, ip: loginClientIp(request) });
+  if (!(await reserveLoginAttempt(throttleKeys))) {
+    await verifyAccountPassword(password, null);
+    return NextResponse.json({ message: LOGIN_THROTTLED_MESSAGE }, { status: 429 });
+  }
+
   const email = normaliseAccountEmail(rawEmail);
   const account = email ? await findAccountForLogin(email) : null;
   const passwordMatches = await verifyAccountPassword(password, account && !account.disabledAt ? account.passwordHash : null);
   if (!account || account.disabledAt || !passwordMatches) {
     return NextResponse.json({ message: INVALID }, { status: 401 });
   }
+  await clearLoginThrottle(throttleKeys); // the password was right (with or without a second step to come)
 
   try {
     if (account.totpEnrolledAt) {

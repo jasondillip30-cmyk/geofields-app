@@ -1,17 +1,18 @@
-// Login throttle (spec multi-company.md 3.1; M3 ported from release/security-v1 09b165f, re-keyed for
-// company codes). DROPPABLE: Jason has not confirmed M3; this file, its table and its call sites are one commit.
+// Login throttle (spec multi-company.md 3.1; M3 ported from release/security-v1 09b165f). DROPPABLE: Jason has not
+// confirmed M3; this file, its table and its call sites drop with the DROPPABLE-THROTTLE commits.
 //
-// LoginThrottle is a global table on purpose (spec 1): attempts are recorded even when the company code is
-// unknown, without confirming that a code exists. Keys are SHA-256 hashes; no raw code, email or IP is stored.
+// LoginThrottle is a global table on purpose (spec 1): attempts are recorded even when the email is unknown, without
+// confirming that an account exists. Keys are SHA-256 hashes; no raw email or IP is stored. Spec 3.1 login is
+// email + password on the personal Account (no company code), so the keys are v2 (email-based; v1 keyed the code too).
 // Three keys per attempt, rolling 15-minute windows, a 15-minute lock when a cap is reached:
-// - pair:       normalised company code + email + IP, cap 5;
-// - code+email: normalised company code + email across IPs, cap 20 (one IP cannot lock an account
-//               everywhere with 5 misses; many IPs still cannot keep guessing);
-// - ip:         the client IP alone, across all accounts and codes, cap 50 (credential stuffing from one address). It is
-//               skipped when no client IP is known (otherwise every header-less request would share one key), and a
-//               successful sign-in does NOT clear it (a valid account of the attacker must not reset the count).
-// Every miss counts the same (unknown company, unknown or inactive user, wrong password). A correct sign-in
-// clears the pair and code+email keys. Expired rows are deleted opportunistically on writes (bounded batch).
+// - pair:  normalised email + IP, cap 5;
+// - email: normalised email across IPs, cap 20 (one IP cannot lock an account everywhere with 5 misses; many IPs
+//          still cannot keep guessing);
+// - ip:    the client IP alone, across all accounts, cap 50 (credential stuffing from one address). It is
+//          skipped when no client IP is known (otherwise every header-less request would share one key), and a
+//          successful sign-in does NOT clear it (a valid account of the attacker must not reset the count).
+// Every miss counts the same (unknown, disabled or Google-only account, wrong password). A correct sign-in
+// clears the pair and email keys. Expired rows are deleted opportunistically on writes (bounded batch).
 // The check and the count are one locked step (reserveLoginAttempt), so a parallel burst gets exactly `cap` tries. Callers answer a locked key the same way whether or not the company or user exists.
 import { createHash } from "node:crypto";
 
@@ -21,21 +22,16 @@ export const LOGIN_THROTTLE = {
   windowMs: 15 * 60 * 1000,
   lockMs: 15 * 60 * 1000,
   maxFailuresPerPair: 5,
-  maxFailuresPerCodeEmail: 20,
+  maxFailuresPerEmail: 20,
   maxFailuresPerIp: 50,
   /** Expired rows removed per cleanup run, and the chance (per recorded failure) that a run happens. */
   cleanupBatch: 100,
   cleanupChance: 0.05
 } as const;
 
-export const LOGIN_THROTTLED_MESSAGE = "Too many sign-in attempts. Try again later.";
+export const LOGIN_THROTTLED_MESSAGE = "Too many attempts. Try again later."; // spec 3.1
 
-export type LoginThrottleKeys = { pair: string; codeEmail: string; ip: string | null };
-
-/** Lower-cased, trimmed code as typed (malformed codes are keyed too, so they cannot dodge the throttle). */
-export function throttleCompanyCode(raw: unknown) {
-  return typeof raw === "string" ? raw.trim().toLowerCase() : "";
-}
+export type LoginThrottleKeys = { pair: string; email: string; ip: string | null };
 
 export function loginClientIp(request: Request) {
   const real = request.headers.get("x-real-ip")?.trim();
@@ -48,19 +44,19 @@ const sha256 = (value: string) => createHash("sha256").update(value).digest("hex
 
 export const UNKNOWN_IP = "unknown";
 
-export function loginThrottleKeys(input: { companyCode: string; email: string; ip: string }): LoginThrottleKeys {
-  const code = input.companyCode.trim().toLowerCase();
+/** Email as typed, trimmed and lower-cased (malformed emails are keyed too, so they cannot dodge the throttle). */
+export function loginThrottleKeys(input: { email: string; ip: string }): LoginThrottleKeys {
   const email = input.email.trim().toLowerCase();
   const ip = input.ip.trim();
   return {
-    pair: "p:" + sha256(`v1|${code}|${email}|${ip}`),
-    codeEmail: "e:" + sha256(`v1|${code}|${email}`),
+    pair: "p:" + sha256(`v2|${email}|${ip}`),
+    email: "e:" + sha256(`v2|${email}`),
     ip: ip && ip !== UNKNOWN_IP && ip !== "-" ? "i:" + sha256(`v1|ip|${ip}`) : null
   };
 }
 
 function activeKeys(keys: LoginThrottleKeys) {
-  return [keys.pair, keys.codeEmail, ...(keys.ip ? [keys.ip] : [])];
+  return [keys.pair, keys.email, ...(keys.ip ? [keys.ip] : [])];
 }
 
 /** True when any key is locked right now (read-only; the login route uses reserveLoginAttempt). */
@@ -84,7 +80,7 @@ type ThrottleRow = { keyHash: string; failures: number; expired: boolean; locked
  * clearLoginThrottle), so only misses stay counted. Exactly `cap` attempts per window get through, even in a burst.
  */
 export async function reserveLoginAttempt(keys: LoginThrottleKeys, random: () => number = Math.random): Promise<boolean> {
-  const caps = new Map<string, number>([[keys.pair, LOGIN_THROTTLE.maxFailuresPerPair], [keys.codeEmail, LOGIN_THROTTLE.maxFailuresPerCodeEmail]]);
+  const caps = new Map<string, number>([[keys.pair, LOGIN_THROTTLE.maxFailuresPerPair], [keys.email, LOGIN_THROTTLE.maxFailuresPerEmail]]);
   if (keys.ip) caps.set(keys.ip, LOGIN_THROTTLE.maxFailuresPerIp);
   const ordered = [...caps.keys()].sort();
   const allowed = await unscopedPrisma.$transaction(async (tx) => {
@@ -144,11 +140,11 @@ export async function purgeExpiredLoginThrottle(limit: number = LOGIN_THROTTLE.c
 }
 
 /**
- * A correct sign-in clears the pair and code+email keys, and gives back the slot it reserved on the IP key (the IP
+ * A correct sign-in clears the pair and email keys, and gives back the slot it reserved on the IP key (the IP
  * count is not cleared: an attacker's own valid account must not reset it).
  */
 export async function clearLoginThrottle(keys: LoginThrottleKeys) {
-  await unscopedPrisma.loginThrottle.deleteMany({ where: { keyHash: { in: [keys.pair, keys.codeEmail] } } });
+  await unscopedPrisma.loginThrottle.deleteMany({ where: { keyHash: { in: [keys.pair, keys.email] } } });
   if (keys.ip) {
     await unscopedPrisma.loginThrottle.updateMany({ where: { keyHash: keys.ip, failures: { gt: 0 } }, data: { failures: { decrement: 1 } } });
   }
