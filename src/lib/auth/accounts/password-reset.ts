@@ -66,9 +66,11 @@ const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 export async function confirmPasswordReset(token: unknown, newPassword: string, options: { ip?: string | null; now?: Date } = {}): Promise<ResetConfirmResult> {
   const now = options.now ?? new Date();
   if (typeof token !== "string" || !TOKEN_SHAPE.test(token)) return { ok: false };
+  // Look the link up before the bcrypt work (Sentinel B2-08): a stream of made-up tokens costs one indexed read each,
+  // not a password hash. The single-use update below re-checks the same conditions inside the transaction.
+  const row = await unscopedPrisma.accountToken.findUnique({ where: { linkTokenHash: sha256Hex(token) }, select: { id: true, kind: true, accountId: true, usedAt: true, revokedAt: true, expiresAt: true } });
+  if (!row || row.kind !== "PASSWORD_RESET" || row.usedAt || row.revokedAt || row.expiresAt <= now) return { ok: false };
   const passwordHash = await hashAccountPassword(newPassword);
-  const row = await unscopedPrisma.accountToken.findUnique({ where: { linkTokenHash: sha256Hex(token) }, select: { id: true, kind: true, accountId: true } });
-  if (!row || row.kind !== "PASSWORD_RESET") return { ok: false };
   const done = await unscopedPrisma.$transaction(async (tx) => {
     const used = await tx.accountToken.updateMany({ where: { id: row.id, usedAt: null, revokedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
     if (used.count !== 1) return null;

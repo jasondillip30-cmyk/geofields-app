@@ -56,6 +56,7 @@
     "scripts/test-mc-invites.ts": "multi-company test: base client seeds a second company, accounts and memberships, and reads UserInvite, JoinLink, User and AuditLog rows written by the invite and join routes",
     "scripts/test-mc-employees.ts": "multi-company test: base client seeds accounts and memberships, and reads User, UserInvite and AuditLog rows written by the employees routes",
     "scripts/test-mc-invite-authority.ts": "multi-company test: base client seeds accounts, memberships, invites and join links, and reads them back (Sentinel B2-01)",
-    "scripts/test-mc-reinvite-scope.ts": "multi-company test: base client seeds memberships and reads UserInvite rows (Sentinel B2-05)"
+    "scripts/test-mc-reinvite-scope.ts": "multi-company test: base client seeds memberships and reads UserInvite rows (Sentinel B2-05)",
+    "scripts/test-mc-reset-confirm-cost.ts": "multi-company test: base client seeds an Account and expired/used AccountToken rows (Sentinel B2-08)"
   }
 }
