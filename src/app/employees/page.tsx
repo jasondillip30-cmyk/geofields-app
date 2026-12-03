@@ -155,7 +155,7 @@ export default function EmployeesPage() {
                       Edit
                     </Link>
                   </AccessGate>
-                  {viewerRole === "ADMIN" && employee.status === "ACTIVE" ? (
+                  {viewerRole === "ADMIN" && employee.status === "ACTIVE" && employee.role !== "ADMIN" ? (
                     <button
                       type="button"
                       className="rounded-md border border-slate-200 px-2 py-1 text-xs text-ink-700 hover:bg-slate-50"

@@ -57,6 +57,14 @@ async function main() {
     const shared = await make(tAdminA, staffA.id);
     assert.equal(shared.status, 409, "also a member of company B: refused");
     assert.match(String(shared.body.message), /another company/);
+    // Sentinel S3: an Admin cannot make a link for ANOTHER Admin (403, nothing made); a second Admin in the same company is the case.
+    const adminA2 = await fx.member(COMPANY_A, "rl-admin-a2", "ADMIN");
+    const peer = await make(tAdminA, adminA2.id);
+    assert.equal(peer.status, 403, "an Admin cannot reset a peer Admin");
+    assert.match(String(peer.body.message), /another Admin/);
+    assert.equal(await base.accountToken.count({ where: { account: { email: adminA2.email } } }), 0, "no token for the peer");
+    assert.equal(await base.auditLog.count({ where: { action: "password_reset_link_issued", entityId: adminA2.id } }), 0);
+    assert.equal(mail.filter((m) => m.kind === "password_reset").length, 0);
     assert.equal(await base.accountToken.count({ where: { kind: "PASSWORD_RESET" } }), 0, "nothing was made by any refusal");
     await base.user.update({ where: { id: sharedB.id }, data: { status: "REMOVED", isActive: false, removedAt: new Date() } }); // only a REMOVED membership elsewhere: fine
 
@@ -113,6 +121,26 @@ async function main() {
     const token3 = tokenFromLinkPath(String(third.body.data.path));
     await base.accountToken.update({ where: { linkTokenHash: sha(token3) }, data: { expiresAt: new Date(Date.now() - 1000) } });
     assert.equal((await confirmCall(token3, "too late for this one")).status, 400, "expired");
+
+    // 5b. Sentinel S3: an Admin may make a link for themselves; the token and its audit row are ONE transaction: when the audit insert
+    //     fails (forced here with a trigger on AuditLog), no token is left behind and the call fails.
+    const selfLink = await make(tAdminA, adminA.id);
+    assert.equal(selfLink.status, 200, "an Admin can make a link for their own membership");
+    const tokensBefore = await base.accountToken.count();
+    const liveBefore = await base.accountToken.count({ where: { accountId: sharedAccount.id, kind: "PASSWORD_RESET", revokedAt: null } });
+    const auditBefore = await base.auditLog.count({ where: { action: "password_reset_link_issued" } });
+    await base.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION mc_fail_reset_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW."action" = 'password_reset_link_issued' THEN RAISE EXCEPTION 'forced audit failure'; END IF; RETURN NEW; END $$`);
+    await base.$executeRawUnsafe(`CREATE TRIGGER mc_fail_reset_audit_trg BEFORE INSERT ON "AuditLog" FOR EACH ROW EXECUTE FUNCTION mc_fail_reset_audit()`);
+    try {
+      const failed = await make(tAdminA, staffA.id).catch((e) => ({ status: 500, error: String(e) }));
+      assert.notEqual(failed.status, 200, "the call fails when the audit row cannot be written");
+    } finally {
+      await base.$executeRawUnsafe(`DROP TRIGGER mc_fail_reset_audit_trg ON "AuditLog"`);
+      await base.$executeRawUnsafe(`DROP FUNCTION mc_fail_reset_audit()`);
+    }
+    assert.equal(await base.accountToken.count(), tokensBefore, "no token was left behind by the failed audit");
+    assert.equal(await base.accountToken.count({ where: { accountId: sharedAccount.id, kind: "PASSWORD_RESET", revokedAt: null } }), liveBefore, "and the account's other links were not revoked either (one transaction)");
+    assert.equal(await base.auditLog.count({ where: { action: "password_reset_link_issued" } }), auditBefore);
 
     // 6. The link is never logged; the Employees page has the Admin-only action; the forgot-password page points to the Admin.
     assert.ok(!logs.join("\n").includes(token1) && !logs.join("\n").includes(token2) && !logs.join("\n").includes(token3), "no link in any log line");

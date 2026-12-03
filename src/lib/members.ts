@@ -150,10 +150,14 @@ export async function issueMemberResetLink(actorId: string, membershipId: string
     const { actor, target } = await lockEmployeeAccess(tx, actorId, membershipId);
     if (actor.role !== "ADMIN") throw new EmployeeAccessError("Only an Admin can make a password reset link.", 403);
     if (!target) throw new EmployeeAccessError("Member not found.", 404);
+    // Sentinel S3: an Admin cannot make a reset link for ANOTHER Admin (that would let one Admin take over a peer's account; the
+    // second factor is not cleared, but the password is). An Admin may still make one for themselves.
+    if (target.role === "ADMIN" && target.id !== actor.id) throw new EmployeeAccessError("A reset link cannot be made for another Admin.", 403);
     const row = await tx.user.findFirst({ where: { id: target.id }, select: { accountId: true, status: true } });
     if (!row?.accountId || row.status !== "ACTIVE") throw new EmployeeAccessError("A reset link can only be made for an active member.", 409);
     const companyId = requireCompanyId("issueMemberResetLink");
-    const issued = await issueAdminResetLink(row.accountId, companyId);
+    // Sentinel S3: the token is written in THIS transaction (scoped raw SQL), next to the audit row below: both or neither.
+    const issued = await issueAdminResetLink(tx, target.id);
     if (!issued.ok) {
       throw new EmployeeAccessError(
         issued.reason === "shared_account"
