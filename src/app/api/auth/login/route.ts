@@ -10,6 +10,15 @@ import { AuthConfigurationError } from "@/lib/auth/secret";
 import { setSessionCookie, signSessionToken, signTwoFactorChallenge } from "@/lib/auth/session";
 import { normalizeCompanyCode } from "@/lib/company-code";
 import { bindRequestCompany, enterRequestCompanyContext, withCompanyRequest } from "@/lib/db/company-context";
+import {
+  clearLoginThrottle,
+  isLoginThrottled,
+  LOGIN_THROTTLED_MESSAGE,
+  loginClientIp,
+  loginThrottleKeys,
+  recordLoginFailure,
+  throttleCompanyCode
+} from "@/lib/db/login-throttle";
 import { unscopedPrisma } from "@/lib/db/unscoped";
 import { prisma } from "@/lib/prisma";
 
@@ -25,6 +34,14 @@ async function handlePOST(request: Request) {
 
   if (!email || !password) {
     return NextResponse.json({ message: "Email and password are required." }, { status: 400 });
+  }
+
+  // Throttle (M3, droppable): code + email + IP (5) and code + email across IPs (20), checked before any
+  // lookup. A locked key gets the same answer and the same bcrypt work whether or not the company or user exists.
+  const throttleKeys = loginThrottleKeys({ companyCode: throttleCompanyCode(body?.companyCode), email, ip: loginClientIp(request) });
+  if (await isLoginThrottled(throttleKeys)) {
+    await verifyAccountPassword(password, null);
+    return NextResponse.json({ message: LOGIN_THROTTLED_MESSAGE }, { status: 429 });
   }
 
   // Company first. The code is required: a missing, empty, whitespace-only, malformed or non-string code fails like
@@ -48,8 +65,10 @@ async function handlePOST(request: Request) {
   // password) or a wrong password: the same 401 after the same bcrypt work.
   const passwordMatches = await verifyAccountPassword(password, account && !account.disabledAt ? account.passwordHash : null);
   if (!usable || !account || account.disabledAt || !passwordMatches) {
+    await recordLoginFailure(throttleKeys); // every miss counts the same
     return NextResponse.json({ message: INVALID }, { status: 401 });
   }
+  await clearLoginThrottle(throttleKeys);
 
   try {
     if (account.totpEnrolledAt) {

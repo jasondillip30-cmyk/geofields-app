@@ -1629,3 +1629,16 @@ model JoinLink {
   @@unique([companyId, id])
   @@index([companyId, createdAt])
 }
+
+/// Login throttle (spec multi-company.md 1 and 3.1). Global on purpose: no companyId, so attempts are counted
+/// even for unknown company codes without confirming that a code exists. keyHash = SHA-256 of the normalised
+/// code + email (+ IP); no raw values are stored. Written only by src/lib/db/login-throttle.ts.
+model LoginThrottle {
+  keyHash     String    @id
+  failures    Int       @default(0)
+  windowStart DateTime  @default(now())
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  @@index([updatedAt])
+}

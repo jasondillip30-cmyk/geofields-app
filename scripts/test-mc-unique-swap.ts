@@ -61,7 +61,13 @@ function staticCheck() {
   assert.deepEqual(found.sort(), Object.keys(KEPT_NON_COMPANY_UNIQUES).sort(), "non-company uniques on tenant models are only the reviewed ones");
 }
 
+// The login throttle (5 misses per code+email+IP) would answer 429 in the middle of these cases; this test is
+// about the 401 semantics, so each attempt starts with an empty throttle (scripts/test-mc-login-throttle.ts
+// covers the throttle).
+let clearThrottle: () => Promise<unknown> = async () => undefined;
+
 async function postLogin(body: Record<string, unknown>) {
+  await clearThrottle();
   const res = await login(new Request("http://localhost/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
   return { status: res.status, body: (await res.json()) as { message?: string; user?: { id: string } } };
 }
@@ -71,6 +77,7 @@ async function main() {
 
   assertMcTestDatabaseUrl();
   const base = new PrismaClient();
+  clearThrottle = () => base.loginThrottle.deleteMany();
   try {
     assert.equal(await base.user.count(), 0, "start with an empty disposable database");
     await base.$executeRawUnsafe(`INSERT INTO "Company" (id, name, code, status, "blobPrefix", "updatedAt") VALUES ($1, 'MC Test B', 'mc-test-b', 'ACTIVE', 'c/' || $1 || '/', now())`, B);
