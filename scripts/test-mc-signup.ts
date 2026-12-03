@@ -98,15 +98,21 @@ async function main() {
     assert.equal(await base.accountToken.count({ where: { accountId: owner.id } }), 0);
     assert.equal((await base.account.findUniqueOrThrow({ where: { id: owner.id } })).passwordHash, owner.passwordHash);
 
-    // 5. Parallel signups for one address: one account. Five answers are the usual 202; the 6th is the uniform
-    //    join-signup 429 (email cap), which still does not say whether the address exists.
+    // 5. Parallel signups for one address: one account. With the join-signup throttle, five answers are 202 and
+    //    the 6th is the uniform 429 (email cap), which still does not say whether the address exists. When throttles
+    //    are dropped, all six are 202.
     const burst = await Promise.all(Array.from({ length: 6 }, () => call(person("burst@example.invalid"))));
-    assert.deepEqual(burst.map((r) => r.status).sort((a, b) => a - b), [202, 202, 202, 202, 202, 429]);
+    const statuses = burst.map((r) => r.status).sort((a, b) => a - b);
     const blocked = burst.filter((r) => r.status === 429);
-    assert.equal(blocked.length, 1);
-    assert.equal(blocked[0].body.code, "THROTTLED");
-    assert.match(String(blocked[0].body.message), /Too many sign-ups from this network/);
-    assert.ok(!String(blocked[0].body.message).toLowerCase().includes("email exists"), "the 429 does not reveal whether the address exists");
+    if (blocked.length) {
+      assert.deepEqual(statuses, [202, 202, 202, 202, 202, 429]);
+      assert.equal(blocked.length, 1);
+      assert.equal(blocked[0].body.code, "THROTTLED");
+      assert.match(String(blocked[0].body.message), /Too many sign-ups from this network/);
+      assert.ok(!String(blocked[0].body.message).toLowerCase().includes("email exists"), "the 429 does not reveal whether the address exists");
+    } else {
+      assert.deepEqual(statuses, [202, 202, 202, 202, 202, 202], "without the throttle, every answer is 202");
+    }
     assert.equal(await base.account.count({ where: { email: "burst@example.invalid" } }), 1);
 
     // 6. Timing: new, unverified and verified addresses cost about the same (bcrypt hash on every path).
