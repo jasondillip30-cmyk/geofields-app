@@ -34,12 +34,12 @@ async function mw(method: string, path: string, headers: Record<string, string>)
 
 async function checkOrigin() {
   for (const [method, path] of ROUTES) {
-    for (const headers of [{ origin: "https://evil.example" }, { "sec-fetch-site": "cross-site" }, { "sec-fetch-site": "same-site", origin: "https://sub.app.example" }, { origin: "null" }]) {
+    for (const headers of <Array<Record<string, string>>>[{ origin: "https://evil.example" }, { "sec-fetch-site": "cross-site" }, { "sec-fetch-site": "same-site", origin: "https://sub.app.example" }, { origin: "null" }]) {
       const r = await mw(method, path, headers);
       assert.equal(r.status, 403, `${method} ${path} ${JSON.stringify(headers)}`);
       assert.deepEqual(r.body, { message: CROSS_SITE_MESSAGE });
     }
-    for (const headers of [{ origin: "https://app.example", "sec-fetch-site": "same-origin" }, {}, { "x-forwarded-host": "app.example", origin: "https://app.example" }]) {
+    for (const headers of <Array<Record<string, string>>>[{ origin: "https://app.example", "sec-fetch-site": "same-origin" }, {}, { "x-forwarded-host": "app.example", origin: "https://app.example" }]) {
       assert.notEqual((await mw(method, path, headers)).status, 403, `${method} ${path} same-origin ${JSON.stringify(headers)}`);
     }
   }
@@ -72,7 +72,8 @@ async function main() {
     ]);
     const before = await snapshot();
 
-    const member = (h: typeof remove, id: string, p: string) => h(fx.req(`/api/members/${id}/${p}`, t, "POST", {}), fx.params({ membershipId: id }));
+    type MemberHandler = (request: NextRequest, context: { params: Promise<{ membershipId: string }> }) => Promise<Response>;
+    const member = (h: MemberHandler, id: string, p: string) => h(fx.req(`/api/members/${id}/${p}`, t, "POST", {}), fx.params({ membershipId: id }));
     const results: Record<string, number> = {
       remove: (await member(remove, memberB.id, "remove")).status,
       deny: (await member(deny, pendingB.id, "deny")).status,
