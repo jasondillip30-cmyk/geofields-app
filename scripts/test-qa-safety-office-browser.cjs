@@ -14,7 +14,7 @@ async function main() {
   assert.deepEqual(identity, { db: "geofields_offline_test", account: "shiftqa" });
   assert.equal(await db.user.count({ where: { NOT: { email: { endsWith: "@example.invalid" } } } }), 0);
   const [reviewer, office, mechanic] = await Promise.all([
-    db.user.findUniqueOrThrow({ where: { email: "receipt-preview@example.invalid" } }),
+    db.user.findUniqueOrThrow({ where: { companyId_email: { companyId: "cmp_geofields", email: "receipt-preview@example.invalid" } } }),
     db.user.findFirstOrThrow({ where: { role: "OFFICE", isActive: true } }),
     db.user.findFirstOrThrow({ where: { role: "MECHANIC", isActive: true } })
   ]);
@@ -47,7 +47,7 @@ async function main() {
     ]);
     assert.equal(creation.status(), 201);
     await reviewerPage.getByText("Employee created successfully.", { exact: true }).waitFor();
-    const created = await db.user.findUniqueOrThrow({ where: { email: createEmail } });
+    const created = await db.user.findUniqueOrThrow({ where: { companyId_email: { companyId: "cmp_geofields", email: createEmail } } });
     assert.equal(created.isSafetyReviewer, true);
     const page = await openAs(office);
     await page.goto("/employees?workspace=all-projects");

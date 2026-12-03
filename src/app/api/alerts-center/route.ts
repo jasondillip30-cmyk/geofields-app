@@ -19,6 +19,7 @@ import { deriveBudgetRowState } from "@/lib/budget-vs-actual";
 import { withFinancialExpenseApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
 import { parseReceiptSubmissionPayload } from "@/lib/receipt-intake-submission";
+import { transitionalCompanyId } from "@/lib/db/company-context";
 
 const RECEIPT_SUBMISSION_REPORT_TYPE = "INVENTORY_RECEIPT_SUBMISSION";
 const UNASSIGNED_RIG_ID = "__unassigned_rig__";
@@ -640,6 +641,7 @@ async function getHandler(request: NextRequest) {
   const states = alertKeys.length
     ? await prisma.alertCenterState.findMany({
         where: {
+          companyId: transitionalCompanyId("alert states"),
           alertKey: { in: alertKeys }
         }
       })
@@ -765,8 +767,9 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ message: "Unsupported action. Use RESOLVE, SNOOZE, REOPEN, or ASSIGN_OWNER." }, { status: 400 });
   }
 
+  const alertCompanyId = transitionalCompanyId("alert state");
   const previous = await prisma.alertCenterState.findUnique({
-    where: { alertKey }
+    where: { companyId_alertKey: { companyId: alertCompanyId, alertKey } }
   });
   const now = new Date();
   const assignedOwnerUserId = ownerUserId.length > 0 ? ownerUserId : null;
@@ -797,7 +800,7 @@ export async function PATCH(request: NextRequest) {
 
   const updated = await prisma.$transaction(async (tx) => {
     const row = await tx.alertCenterState.upsert({
-      where: { alertKey },
+      where: { companyId_alertKey: { companyId: alertCompanyId, alertKey } },
       update:
         action === "RESOLVE"
           ? {
@@ -831,6 +834,7 @@ export async function PATCH(request: NextRequest) {
         action === "RESOLVE"
           ? {
               alertKey,
+              companyId: alertCompanyId,
               status: "RESOLVED",
               resolvedAt: now,
               resolvedByUserId: auth.session.userId,
@@ -839,6 +843,7 @@ export async function PATCH(request: NextRequest) {
           : action === "SNOOZE"
             ? {
                 alertKey,
+                companyId: alertCompanyId,
                 status: "SNOOZED",
                 snoozedUntil: addHours(now, clamp(snoozeHours, 1, 168)),
                 note: note || null
@@ -846,11 +851,13 @@ export async function PATCH(request: NextRequest) {
             : action === "REOPEN"
               ? {
                   alertKey,
+                  companyId: alertCompanyId,
                   status: "OPEN",
                   note: note || null
                 }
               : {
                   alertKey,
+                  companyId: alertCompanyId,
                   status: "OPEN",
                   metadataJson: metadataForAssignment,
                   note: note || null

@@ -1,0 +1,148 @@
+// Sentinel F3: business uniques are per company (Jason, 2 Dec 2026 12:45 CST: login = company code + email +
+// password; one email may belong to several companies). Checks:
+// 1) Static: every unique on a tenant model is (companyId, x) or on the reviewed "kept" list below.
+// 2) DB: the same business values can exist in two companies; a duplicate inside one company is refused.
+// 3) The scoped client lifts { email } to companyId_email and finds only the current company's row.
+// 4) Login resolves the company code first, then (companyId, email); every failure is the same 401.
+// Local disposable Postgres only (see scripts/lib/mc-test-db.ts).
+import assert from "node:assert/strict";
+import { Prisma, PrismaClient } from "@prisma/client";
+import { hash } from "bcryptjs";
+
+import { POST as login } from "../src/app/api/auth/login/route";
+import { runAsCompany } from "../src/lib/db/company-context";
+import { createScopedPrisma } from "../src/lib/db/scoped-prisma";
+import { assertMcTestDatabaseUrl, seedSyntheticRows } from "./lib/mc-test-db";
+
+const A = "cmp_geofields";
+const B = "cmp_mc_b";
+
+/** Uniques on tenant models that are NOT company-prefixed, with the reason they are safe. */
+const KEPT_NON_COMPANY_UNIQUES: Record<string, string> = {
+  "ProjectBillingRateItem:projectId+itemCode": "keyed by a project (global cuid) that belongs to one company",
+  "OfflineDrillingSubmission:userId+key (pk)": "keyed by a user (global cuid) that belongs to one company",
+  "ProjectOperatingCostDraft:planId+costDate": "keyed by a plan (global cuid)",
+  "ProjectOperatingCostDraft:projectId+employeeId+costDate": "keyed by project/employee (global cuids)",
+  "ProjectOperatingCostCorrection:expenseId": "one-to-one with an expense (global cuid)",
+  "InventoryMovement:reversalOfId": "one-to-one with the reversed movement (global cuid)",
+  "InventoryUsageRequestBatchLine:batchId+itemId": "keyed by a batch (global cuid)",
+  "SafetyIncident:reportedById+submissionKey": "idempotency key per reporting user (global cuid)"
+};
+
+/** (table, column) pairs that were global before this change and are (companyId, column) now. */
+const SWAPPED: Array<[string, string]> = [
+  ["User", "email"], ["Client", "name"], ["ProjectInvoice", "invoiceNumber"], ["Rig", "rigCode"], ["Rig", "serialNumber"],
+  ["Mechanic", "email"], ["MaintenanceRequest", "requestCode"], ["InventorySupplier", "name"], ["InventoryLocation", "name"],
+  ["InventoryItem", "sku"], ["AlertCenterState", "alertKey"], ["AppSetting", "key"]
+];
+
+function staticCheck() {
+  const found: string[] = [];
+  for (const m of Prisma.dmmf.datamodel.models) {
+    if (!m.fields.some((f) => f.name === "companyId")) continue;
+    const keys = [
+      ...m.fields.filter((f) => f.isUnique || f.isId).map((f) => ({ fields: [f.name], pk: f.isId })),
+      ...m.uniqueFields.map((fields) => ({ fields, pk: false })),
+      ...(m.primaryKey ? [{ fields: m.primaryKey.fields, pk: true }] : [])
+    ];
+    for (const k of keys) {
+      if (k.fields[0] === "companyId") continue;
+      if (k.fields.length === 1 && k.fields[0] === "id") continue; // cuid primary keys are global by construction
+      found.push(`${m.name}:${k.fields.join("+")}${k.pk ? " (pk)" : ""}`);
+    }
+    for (const [table, col] of SWAPPED.filter(([t]) => t === m.name)) {
+      const compound = [...m.uniqueFields, ...(m.primaryKey ? [m.primaryKey.fields] : [])].some((f) => f.join("+") === `companyId+${col}`);
+      assert.ok(compound, `${table}.${col} is unique per company`);
+    }
+  }
+  assert.deepEqual(found.sort(), Object.keys(KEPT_NON_COMPANY_UNIQUES).sort(), "non-company uniques on tenant models are only the reviewed ones");
+}
+
+async function postLogin(body: Record<string, unknown>) {
+  const res = await login(new Request("http://localhost/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+  return { status: res.status, body: (await res.json()) as { message?: string; user?: { id: string } } };
+}
+
+async function main() {
+  staticCheck();
+
+  assertMcTestDatabaseUrl();
+  const base = new PrismaClient();
+  try {
+    assert.equal(await base.user.count(), 0, "start with an empty disposable database");
+    await base.$executeRawUnsafe(`INSERT INTO "Company" (id, name, code, status, "blobPrefix", "updatedAt") VALUES ($1, 'MC Test B', 'mc-test-b', 'ACTIVE', 'c/' || $1 || '/', now())`, B);
+    await seedSyntheticRows(base, { companyId: A, prefix: "uqa", skipTables: ["Role"] });
+    await seedSyntheticRows(base, { companyId: B, prefix: "uqb", skipTables: ["Role"] });
+
+    // DB shape: new composite uniques exist, old global ones are gone, AppSetting PK is (companyId, key).
+    const indexes = new Set((await base.$queryRawUnsafe<Array<{ indexname: string }>>(`SELECT indexname FROM pg_indexes WHERE schemaname = 'public'`)).map((r) => r.indexname));
+    for (const [table, col] of SWAPPED) {
+      if (table === "AppSetting") continue;
+      assert.ok(indexes.has(`${table}_companyId_${col}_key`), `${table}_companyId_${col}_key exists`);
+      assert.ok(!indexes.has(`${table}_${col}_key`), `${table}_${col}_key is gone`);
+    }
+    assert.ok(!indexes.has("AppSetting_companyId_key_key"));
+    const pk = await base.$queryRawUnsafe<Array<{ cols: string[] }>>(
+      `SELECT array_agg(a.attname::text ORDER BY k.o) AS cols FROM pg_constraint c, unnest(c.conkey) WITH ORDINALITY k(n, o), pg_attribute a WHERE c.conname = 'AppSetting_pkey' AND a.attrelid = c.conrelid AND a.attnum = k.n`
+    );
+    assert.deepEqual(pk[0].cols, ["companyId", "key"]);
+
+    // Same values in both companies are allowed; a duplicate inside one company is refused (23505).
+    for (const [table, col] of SWAPPED) {
+      for (const company of [A, B]) {
+        const n = await base.$executeRawUnsafe(
+          `UPDATE "${table}" t SET "${col}" = 'shared-' || s.rn FROM (SELECT ctid AS c, row_number() OVER (ORDER BY ctid) AS rn FROM "${table}" WHERE "companyId" = $1) s WHERE t.ctid = s.c`,
+          company
+        );
+        assert.ok(n >= 2, `${table}: at least two rows per company`);
+      }
+      const shared = await base.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(DISTINCT "companyId") AS n FROM "${table}" WHERE "${col}" = 'shared-1'`);
+      assert.equal(Number(shared[0].n), 2, `${table}.${col}: the same value lives in both companies`);
+      await assert.rejects(
+        base.$executeRawUnsafe(`UPDATE "${table}" SET "${col}" = 'shared-1' WHERE "companyId" = $1 AND "${col}" = 'shared-2'`, A),
+        (e: unknown) => /23505|Unique constraint/.test(String(e)),
+        `${table}.${col}: duplicate inside one company is refused`
+      );
+    }
+
+    // Prisma compound unique and the scoped client's { email } lift.
+    const [ua, ub] = await Promise.all([
+      base.user.findUniqueOrThrow({ where: { companyId_email: { companyId: A, email: "shared-1" } } }),
+      base.user.findUniqueOrThrow({ where: { companyId_email: { companyId: B, email: "shared-1" } } })
+    ]);
+    assert.notEqual(ua.id, ub.id);
+    const db = createScopedPrisma(base);
+    assert.equal((await runAsCompany(B, async () => await db.user.findUniqueOrThrow({ where: { email: "shared-1" } as never }))).id, ub.id);
+    assert.equal((await runAsCompany(A, async () => await db.inventoryItem.findUniqueOrThrow({ where: { sku: "shared-2" } as never }))).companyId, A);
+    assert.equal((await runAsCompany(A, async () => await db.appSetting.findUniqueOrThrow({ where: { key: "shared-1" } as never }))).companyId, A);
+
+    // Login: company code first, then (companyId, email). Synthetic passwords only.
+    const email = "same.person@example.invalid";
+    await base.user.update({ where: { id: ua.id }, data: { email, passwordHash: await hash("pw-company-a", 4), isActive: true } });
+    await base.user.update({ where: { id: ub.id }, data: { email, passwordHash: await hash("pw-company-b", 4), isActive: true } });
+    let r = await postLogin({ email, password: "pw-company-a" });
+    assert.equal(r.status, 200, "no code: transitional default company #1");
+    assert.equal(r.body.user?.id, ua.id);
+    r = await postLogin({ companyCode: "geofields", email: "Same.Person@example.invalid ", password: "pw-company-a" });
+    assert.equal(r.body.user?.id, ua.id);
+    r = await postLogin({ companyCode: "  MC-Test-B ", email, password: "pw-company-b" });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.user?.id, ub.id, "the code picks company B's user");
+    const generic = { status: 401, body: { message: "Invalid login credentials." } };
+    assert.deepEqual(await postLogin({ companyCode: "mc-test-b", email, password: "pw-company-a" }), generic, "A's password does not open B");
+    assert.deepEqual(await postLogin({ email, password: "pw-company-b" }), generic, "B's password does not open A");
+    assert.deepEqual(await postLogin({ companyCode: "no-such-co", email, password: "pw-company-b" }), generic);
+    assert.deepEqual(await postLogin({ companyCode: "x", email, password: "pw-company-b" }), generic);
+    await base.company.update({ where: { id: B }, data: { status: "SUSPENDED" } });
+    assert.deepEqual(await postLogin({ companyCode: "mc-test-b", email, password: "pw-company-b" }), generic, "non-ACTIVE company: no login (phase 3 adds lock handling)");
+
+    console.log("test-mc-unique-swap: OK (12 per-company uniques, kept list, scoped lift, login by company code)");
+  } finally {
+    await base.$disconnect();
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

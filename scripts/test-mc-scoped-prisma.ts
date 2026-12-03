@@ -127,12 +127,19 @@ async function main() {
       await assert.rejects(db.inventorySupplier.createMany({ data: [{ name: "mc-s3" }, { name: "mc-s4", companyId: B }] }), isScopeError);
       const returned = await db.inventoryLocation.createManyAndReturn({ data: [{ name: "mc-l1" }] });
       assert.equal(returned[0].companyId, A);
-      // Upsert: B's AppSetting key is never read or overwritten (the global PK refuses the create instead).
-      const bKey = b.ids.get("AppSetting")![0];
-      await assert.rejects(db.appSetting.upsert({ where: { key: bKey }, create: { key: bKey, valueJson: "{}" }, update: { valueJson: '{"x":1}' } }));
-      const up = await db.appSetting.upsert({ where: { key: "mc-a-setting" }, create: { key: "mc-a-setting", valueJson: "{}" }, update: { valueJson: "{}" } });
+      // Upsert: B's AppSetting key is never read or overwritten; with the per-company PK (companyId, key)
+      // the same key becomes A's own row. A plain { key } where is lifted to companyId_key.
+      const bKey = "mcb-AppSetting-key-1"; // synthetic seeder value (AppSetting has no id column)
+      assert.ok(await base.appSetting.findUnique({ where: { companyId_key: { companyId: B, key: bKey } } }), "B has the key");
+      const bBefore = await base.appSetting.findUnique({ where: { companyId_key: { companyId: B, key: bKey } } });
+      const sameKey = await db.appSetting.upsert({ where: { key: bKey } as never, create: { key: bKey, valueJson: "{}" }, update: { valueJson: '{"x":1}' } });
+      assert.equal(sameKey.companyId, A);
+      assert.equal(sameKey.valueJson, "{}", "B's row was not the one updated");
+      assert.deepEqual(await base.appSetting.findUnique({ where: { companyId_key: { companyId: B, key: bKey } } }), bBefore);
+      await assert.rejects(db.appSetting.upsert({ where: { companyId_key: { companyId: B, key: bKey } }, create: { key: bKey, valueJson: "{}" }, update: {} }), isScopeError);
+      const up = await db.appSetting.upsert({ where: { companyId_key: { companyId: A, key: "mc-a-setting" } }, create: { key: "mc-a-setting", valueJson: "{}" }, update: { valueJson: "{}" } });
       assert.equal(up.companyId, A);
-      await assert.rejects(db.appSetting.upsert({ where: { key: "mc-a-setting" }, create: { key: "x", valueJson: "{}" }, update: { companyId: B } }), isScopeError);
+      await assert.rejects(db.appSetting.upsert({ where: { key: "mc-a-setting" } as never, create: { key: "x", valueJson: "{}" }, update: { companyId: B } }), isScopeError);
       // Global models: Role read-only; Company read-only and only the current company.
       await assert.rejects(db.role.create({ data: { name: "mc-role" } }), isScopeError);
       assert.deepEqual((await db.company.findMany()).map((c2) => c2.id), [A]);

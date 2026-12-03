@@ -7,6 +7,7 @@ import {
   roundCurrency
 } from "@/lib/inventory-server";
 import { prisma } from "@/lib/prisma";
+import { transitionalCompanyId } from "@/lib/db/company-context";
 
 import type {
   DuplicateLinkedRecord,
@@ -171,7 +172,7 @@ export async function resolveIntakeItem({
   const minimumStockLevel = parseNumeric(line.newItem?.minimumStockLevel);
 
   const skuConflict = await tx.inventoryItem.findUnique({
-    where: { sku: newItemSku },
+    where: { companyId_sku: { companyId: transitionalCompanyId("sku check"), sku: newItemSku } },
     select: { id: true }
   });
   const finalSku = skuConflict ? `${newItemSku}-${Math.random().toString(36).slice(2, 6).toUpperCase()}` : newItemSku;

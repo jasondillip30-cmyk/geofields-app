@@ -953,7 +953,7 @@ async function fetchProjectRigCount(page: Page, baseUrl: string, projectId: stri
 
 async function createFixtures(baseUrl: string, sessionCookie: string, runToken: string): Promise<InteractionFixtures> {
   const adminUser = await prisma.user.findUnique({
-    where: { email: DEFAULT_ADMIN_EMAIL.toLowerCase() },
+    where: { companyId_email: { companyId: "cmp_geofields", email: DEFAULT_ADMIN_EMAIL.toLowerCase() } },
     select: { id: true, fullName: true }
   });
   const mechanic = await prisma.mechanic.findFirst({

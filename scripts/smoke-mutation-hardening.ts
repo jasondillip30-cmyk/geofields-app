@@ -125,7 +125,7 @@ async function main() {
     );
     const [adminUser, project] = await Promise.all([
       prisma.user.findUnique({
-        where: { email: adminEmail.toLowerCase() },
+        where: { companyId_email: { companyId: "cmp_geofields", email: adminEmail.toLowerCase() } },
         select: { id: true }
       }),
       prisma.project.findFirst({

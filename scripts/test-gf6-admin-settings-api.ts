@@ -126,16 +126,16 @@ async function main() {
     await prisma.$executeRawUnsafe(`CREATE FUNCTION gf6_fail_audit() RETURNS trigger AS $$ BEGIN IF NEW.module = 'admin_settings' THEN RAISE EXCEPTION 'gf6 simulated audit failure'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`);
     await prisma.$executeRawUnsafe(`CREATE TRIGGER gf6_fail_audit BEFORE INSERT ON "AuditLog" FOR EACH ROW EXECUTE FUNCTION gf6_fail_audit()`);
     const auditCount = await settingsAudit();
-    const s5Before = await prisma.appSetting.findUnique({ where: { key: S5 } });
+    const s5Before = await prisma.appSetting.findUnique({ where: { companyId_key: { companyId: "cmp_geofields", key: S5 } } });
     await put(admin, S5, valid(false, true), 500, "audit failure");
-    assert.deepEqual(await prisma.appSetting.findUnique({ where: { key: S5 } }), s5Before);
+    assert.deepEqual(await prisma.appSetting.findUnique({ where: { companyId_key: { companyId: "cmp_geofields", key: S5 } } }), s5Before);
     assert.equal(valueOf(await get(admin, 200), S5).value, true);
     await prisma.$executeRawUnsafe(`DROP TRIGGER gf6_fail_audit ON "AuditLog"`);
     await prisma.$executeRawUnsafe(`DROP FUNCTION gf6_fail_audit()`);
     assert.equal(await settingsAudit(), auditCount);
 
     // 8.5.1 corrupted value: stricter value, flagged as needing attention; an Admin can repair it.
-    await prisma.appSetting.upsert({ where: { key: S5 }, create: { key: S5, valueJson: "banana" }, update: { valueJson: "banana" } });
+    await prisma.appSetting.upsert({ where: { companyId_key: { companyId: "cmp_geofields", key: S5 } }, create: { key: S5, valueJson: "banana" }, update: { valueJson: "banana" } });
     const corrupt = valueOf(await get(admin, 200), S5);
     assert.equal(corrupt.value, false); assert.equal(corrupt.needsAttention, true); assert.equal(corrupt.isDefault, false);
     await put(admin, S5, valid(true, false), 200, "repair corrupt");

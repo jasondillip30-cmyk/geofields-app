@@ -2,6 +2,7 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { NextResponse } from "next/server";
 
 import { prisma } from "@/lib/prisma";
+import { transitionalCompanyId } from "@/lib/db/company-context";
 
 import {
   APP_SETTINGS,
@@ -60,7 +61,7 @@ export async function getWorkflowSettingsState(db: SettingsDb = prisma): Promise
   let tableMissing = false;
   try {
     rows = await db.appSetting.findMany({
-      where: { key: { in: [...APP_SETTING_KEYS] } },
+      where: { companyId: transitionalCompanyId("settings read"), key: { in: [...APP_SETTING_KEYS] } },
       select: { key: true, valueJson: true, version: true, updatedAt: true, updatedById: true }
     });
   } catch (error) {

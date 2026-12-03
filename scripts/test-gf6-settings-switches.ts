@@ -181,9 +181,9 @@ async function main() {
     assert.equal((await lastAudit(batch.id)).rule, S5);
 
     // ---- Corrupt stored value -> stricter (OFF) ----
-    await prisma.appSetting.update({ where: { key: S1 }, data: { valueJson: "banana" } });
+    await prisma.appSetting.update({ where: { companyId_key: { companyId: "cmp_geofields", key: S1 } }, data: { valueJson: "banana" } });
     r = await report(field); await decideReport(o1, r, "approve", 403); await decideReport(managerA, r, "approve", 200);
-    await prisma.appSetting.update({ where: { key: S1 }, data: { valueJson: "true" } });
+    await prisma.appSetting.update({ where: { companyId_key: { companyId: "cmp_geofields", key: S1 } }, data: { valueJson: "true" } });
 
     // ---- Settings read error -> decision endpoints 503, nothing approved ----
     const pendingReport = await report(o1);

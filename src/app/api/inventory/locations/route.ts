@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
+import { transitionalCompanyId } from "@/lib/db/company-context";
 
 export async function GET(request: NextRequest) {
   const auth = await requireApiPermission(request, "inventory:view");
@@ -51,7 +52,7 @@ export async function POST(request: NextRequest) {
   }
 
   const existing = await prisma.inventoryLocation.findUnique({
-    where: { name },
+    where: { companyId_name: { companyId: transitionalCompanyId("location name check"), name } },
     select: { id: true }
   });
   if (existing) {

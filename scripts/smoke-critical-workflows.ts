@@ -67,8 +67,8 @@ async function main() {
     );
 
     const [adminUser, mechanicUser, client, project, rig, inventoryItem, supplier] = await Promise.all([
-      prisma.user.findUnique({ where: { email: adminEmail.toLowerCase() }, select: { id: true, role: true } }),
-      prisma.user.findUnique({ where: { email: mechanicEmail.toLowerCase() }, select: { id: true, role: true } }),
+      prisma.user.findUnique({ where: { companyId_email: { companyId: "cmp_geofields", email: adminEmail.toLowerCase() } }, select: { id: true, role: true } }),
+      prisma.user.findUnique({ where: { companyId_email: { companyId: "cmp_geofields", email: mechanicEmail.toLowerCase() } }, select: { id: true, role: true } }),
       prisma.client.findFirst({ select: { id: true } }),
       prisma.project.findFirst({ select: { id: true, clientId: true, assignedRigId: true } }),
       prisma.rig.findFirst({ select: { id: true, rigCode: true } }),

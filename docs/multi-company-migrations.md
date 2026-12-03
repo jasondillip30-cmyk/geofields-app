@@ -1,6 +1,6 @@
 # Multi-company migrations: run and rollback
 
-Phase 1 adds four migrations, applied in order by `prisma migrate deploy`. None has been applied to a real database. Every production migration needs Jason's approval on the day.
+Phase 1 adds five migrations, applied in order by `prisma migrate deploy`. None has been applied to a real database. Every production migration needs Jason's approval on the day.
 
 | Migration | What | Locks |
 |---|---|---|
@@ -8,8 +8,9 @@ Phase 1 adds four migrations, applied in order by `prisma migrate deploy`. None 
 | `20261203100100_mc_company_backfill_not_null` (B1) | Backfills `companyId` to `cmp_geofields`; sets NOT NULL and the transitional default | `ROW EXCLUSIVE` while updating, then a scan under `ACCESS EXCLUSIVE` for each `SET NOT NULL` |
 | `20261203100200_mc_composite_tenant_fks` (B2) | 102 composite `cfk_*` FKs, `NOT VALID` (no scan) | brief `SHARE ROW EXCLUSIVE` on child and parent |
 | `20261203100300_mc_validate_composite_tenant_fks` (B3) | `VALIDATE CONSTRAINT` for each `cfk_*`, in its own transaction | `SHARE UPDATE EXCLUSIVE`; reads and writes continue |
+| `20261203100400_mc_company_scoped_uniques` (C) | Business uniques become `(companyId, x)` (email, rigCode, serialNumber, invoiceNumber, sku, requestCode, client/supplier/location names, alertKey, Mechanic email); new indexes first, then old ones dropped; `AppSetting` primary key becomes `(companyId, key)` | `SHARE` per table while each index builds (writes wait, small tables); brief `ACCESS EXCLUSIVE` for the drops and the AppSetting PK swap |
 
-Each file starts with `SET LOCAL lock_timeout = '5s'` and a `statement_timeout`. If a long query holds a lock, the migration fails after about 5 seconds and rolls back instead of queueing every other query behind it. All four are safe to run again.
+Each file starts with `SET LOCAL lock_timeout = '5s'` and a `statement_timeout`. If a long query holds a lock, the migration fails after about 5 seconds and rolls back instead of queueing every other query behind it. All five are safe to run again.
 
 ## If a migration fails on the lock timeout
 1. Prisma marks it failed and refuses further deploys (P3009).
@@ -35,10 +36,11 @@ Each down file:
 - is safe to re-run.
 
 The order:
-1. B3: nothing to undo.
-2. B2: drop the `cfk_*` FKs.
-3. B1: drop the default and NOT NULL.
-4. A: drop the `companyId` columns, `Company` and its enums.
+1. C: global uniques and the `AppSetting(key)` PK back. **Fails (changes nothing useful) once two companies share a value**; after company #2 exists, C cannot be rolled back without first renaming duplicates.
+2. B3: nothing to undo.
+3. B2: drop the `cfk_*` FKs.
+4. B1: drop the default and NOT NULL.
+5. A: drop the `companyId` columns, `Company` and its enums.
 
 Code that already depends on `companyId` must be rolled back first. The test applies every down file and checks the pre-multi-company shape and the row counts.
 

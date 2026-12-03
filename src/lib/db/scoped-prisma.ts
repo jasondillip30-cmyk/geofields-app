@@ -4,7 +4,8 @@
 // (see ./company-context.ts) and is forced into that company:
 //   - reads, counts, aggregate, groupBy, updateMany, deleteMany: `companyId` is added to `where`;
 //   - findUnique / update / delete / upsert: `companyId` is added to the unique `where` (Prisma
-//     extended unique filters), so another company's id finds nothing;
+//     extended unique filters), so another company's id finds nothing; a per-company business unique
+//     given alone ({ email }, { sku }, AppSetting { key }) is lifted to its compound form (companyId_email);
 //   - create / createMany / createManyAndReturn / upsert.create: `companyId` is stamped on every row,
 //     including nested creates, connectOrCreate and nested createMany, walked through the Prisma DMMF;
 //   - nested connect / set / disconnect / delete / update / updateMany / deleteMany / upsert get the
@@ -53,6 +54,19 @@ const owningRelations = new Map<string, Set<string>>(
   models.map((m) => [m.name, new Set(m.fields.filter((f) => f.kind === "object" && (f.relationFromFields?.length ?? 0) > 0).map((f) => f.name))])
 );
 
+/** Per model: field f -> compound unique name for ([companyId, f]) (from @@unique or @@id), e.g. email -> companyId_email. */
+const companyCompoundUniques = new Map<string, Map<string, string>>(
+  models.map((m) => {
+    const keys = [...m.uniqueFields, ...(m.primaryKey ? [m.primaryKey.fields] : [])];
+    const byField = new Map<string, string>();
+    for (const fields of keys) {
+      if (fields.length === 2 && fields[0] === "companyId") byField.set(fields[1], `companyId_${fields[1]}`);
+    }
+    return [m.name, byField];
+  })
+);
+const UNIQUE_WHERE_OPERATIONS = new Set(["findUnique", "findUniqueOrThrow", "update", "delete", "upsert"]);
+
 const isObject = (value: unknown): value is Dict => typeof value === "object" && value !== null && !Array.isArray(value);
 const asArray = <T>(value: T | T[]): T[] => (Array.isArray(value) ? value : [value]);
 const lowerFirst = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
@@ -78,6 +92,26 @@ function scopeWhere(model: string, where: unknown, companyId: string): Dict {
   if (scoped.company !== undefined) deny(`${model}: filtering on the company relation is not allowed; it is implied`);
   scoped.companyId = companyId;
   return scoped;
+}
+
+/**
+ * Business uniques are per company ((companyId, email), (companyId, sku), AppSetting (companyId, key), ...).
+ * A unique where that names only such a field ({ email }) is lifted to its compound form
+ * ({ companyId_email: { companyId, email } }) so callers of the scoped client can keep writing { email }.
+ */
+function liftCompanyUnique(model: string, where: unknown, companyId: string): unknown {
+  if (!isObject(where) || where.id !== undefined) return where;
+  if (Object.keys(where).some((key) => key.startsWith("companyId_"))) return where;
+  const compounds = companyCompoundUniques.get(model);
+  if (!compounds) return where;
+  const hits = Object.keys(where).filter((key) => compounds.has(key));
+  if (hits.length !== 1) return where;
+  const field = hits[0];
+  const value = where[field];
+  if (typeof value !== "string" && typeof value !== "number") return where;
+  const rest: Dict = { ...where };
+  delete rest[field];
+  return { ...rest, [compounds.get(field)!]: { companyId, [field]: value } };
 }
 
 function checkCompanyValue(model: string, data: Dict, companyId: string) {
@@ -285,6 +319,7 @@ function scopeModelArgs(model: string, operation: string, args: Dict | undefined
     return a;
   }
   if (!TENANT_MODELS.has(model)) deny(`${model}: not a tenant model and not on the global allowlist`);
+  if (UNIQUE_WHERE_OPERATIONS.has(operation)) a.where = liftCompanyUnique(model, a.where, companyId);
   switch (operation) {
     case "create":
       a.data = stampCreate(model, a.data, companyId);

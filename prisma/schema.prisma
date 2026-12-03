@@ -261,7 +261,7 @@ model User {
   companyId                             String                       @default("cmp_geofields")
   company                               Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   fullName                              String
-  email                                 String                       @unique
+  email                                 String
   passwordHash                          String
   role                                  UserRole
   roleId                                String?
@@ -297,6 +297,7 @@ model User {
   createdProjectLaborEntries            ProjectLaborEntry[]          @relation("projectLaborEntryCreator")
 
   @@unique([companyId, id])
+  @@unique([companyId, email])
 }
 
 model Role {
@@ -310,7 +311,7 @@ model Client {
   id                 String               @id @default(cuid())
   companyId          String               @default("cmp_geofields")
   company            Company              @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  name               String               @unique
+  name               String
   contactPerson      String?
   email              String?
   phone              String?
@@ -331,6 +332,7 @@ model Client {
   budgetPlans        BudgetPlan[]
 
   @@unique([companyId, id])
+  @@unique([companyId, name])
 }
 
 model Project {
@@ -429,7 +431,7 @@ model ProjectInvoice {
   companyId     String                  @default("cmp_geofields")
   company       Company                 @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   projectId     String
-  invoiceNumber String                  @unique
+  invoiceNumber String
   issueDate     DateTime
   dueDate       DateTime?
   amount        Float
@@ -441,6 +443,7 @@ model ProjectInvoice {
   payments      ProjectInvoicePayment[]
 
   @@unique([companyId, id])
+  @@unique([companyId, invoiceNumber])
   @@index([projectId, issueDate])
   @@index([projectId, status, issueDate])
 }
@@ -467,9 +470,9 @@ model Rig {
   id                           String                       @id @default(cuid())
   companyId                    String                       @default("cmp_geofields")
   company                      Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  rigCode                      String                       @unique
+  rigCode                      String
   model                        String
-  serialNumber                 String                       @unique
+  serialNumber                 String
   photoUrl                     String?
   acquisitionDate              DateTime?
   status                       RigStatus                    @default(IDLE)
@@ -502,6 +505,8 @@ model Rig {
   projectLaborEntries          ProjectLaborEntry[]
 
   @@unique([companyId, id])
+  @@unique([companyId, serialNumber])
+  @@unique([companyId, rigCode])
   @@index([status, createdAt])
   @@index([createdAt])
 }
@@ -809,7 +814,7 @@ model Mechanic {
   fullName          String
   specialization    String
   phone             String?
-  email             String?              @unique
+  email             String?
   profileImageUrl   String?
   currentAssignment String?
   status            String               @default("AVAILABLE")
@@ -819,13 +824,14 @@ model Mechanic {
   inspections       Inspection[]
 
   @@unique([companyId, id])
+  @@unique([companyId, email])
 }
 
 model MaintenanceRequest {
   id                           String                       @id @default(cuid())
   companyId                    String                       @default("cmp_geofields")
   company                      Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  requestCode                  String                       @unique
+  requestCode                  String
   requestDate                  DateTime
   rigId                        String
   clientId                     String?
@@ -856,6 +862,7 @@ model MaintenanceRequest {
   inventoryUsageRequestBatches InventoryUsageRequestBatch[]
 
   @@unique([companyId, id])
+  @@unique([companyId, requestCode])
   @@index([breakdownReportId, requestDate])
 }
 
@@ -883,7 +890,7 @@ model InventorySupplier {
   id            String              @id @default(cuid())
   companyId     String              @default("cmp_geofields")
   company       Company             @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  name          String              @unique
+  name          String
   contactPerson String?
   email         String?
   phone         String?
@@ -895,6 +902,7 @@ model InventorySupplier {
   movements     InventoryMovement[]
 
   @@unique([companyId, id])
+  @@unique([companyId, name])
   @@index([name])
 }
 
@@ -902,7 +910,7 @@ model InventoryLocation {
   id                  String                       @id @default(cuid())
   companyId           String                       @default("cmp_geofields")
   company             Company                      @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  name                String                       @unique
+  name                String
   description         String?
   isActive            Boolean                      @default(true)
   createdAt           DateTime                     @default(now())
@@ -914,6 +922,7 @@ model InventoryLocation {
   usageRequestBatches InventoryUsageRequestBatch[]
 
   @@unique([companyId, id])
+  @@unique([companyId, name])
   @@index([name])
 }
 
@@ -922,7 +931,7 @@ model InventoryItem {
   companyId              String                           @default("cmp_geofields")
   company                Company                          @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   name                   String
-  sku                    String                           @unique
+  sku                    String
   category               InventoryCategory
   description            String?
   quantityInStock        Float                            @default(0)
@@ -945,6 +954,7 @@ model InventoryItem {
   usageRequestBatchLines InventoryUsageRequestBatchLine[]
 
   @@unique([companyId, id])
+  @@unique([companyId, sku])
   @@index([category])
   @@index([status])
   @@index([name])
@@ -1316,7 +1326,7 @@ model AlertCenterState {
   id               String                @id @default(cuid())
   companyId        String                @default("cmp_geofields")
   company          Company               @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  alertKey         String                @unique
+  alertKey         String
   status           AlertResolutionStatus @default(OPEN)
   snoozedUntil     DateTime?
   resolvedAt       DateTime?
@@ -1327,6 +1337,7 @@ model AlertCenterState {
   updatedAt        DateTime              @updatedAt
 
   @@unique([companyId, id])
+  @@unique([companyId, alertKey])
   @@index([status, updatedAt])
   @@index([resolvedAt])
   @@index([snoozedUntil])
@@ -1373,7 +1384,7 @@ model CopilotChatMessage {
 // GF-6 Admin Settings: stored overrides for the workflow switches. Defaults live in code
 // (src/lib/app-settings/registry.ts); a missing row means the decided default.
 model AppSetting {
-  key         String   @id
+  key         String
   companyId   String   @default("cmp_geofields")
   company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   valueJson   String
@@ -1382,5 +1393,5 @@ model AppSetting {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  @@unique([companyId, key])
+  @@id([companyId, key])
 }

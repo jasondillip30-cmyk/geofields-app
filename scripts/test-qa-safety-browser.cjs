@@ -26,7 +26,7 @@ async function main() {
     await button("Prepare or refresh field setup").click();
     await page.getByText(/Ready for offline use/).waitFor();
     const { id, fullName, email, role, isActive, phone, title, profileImageUrl, currentAssignment } =
-      await db.user.findUniqueOrThrow({ where: { email: "receipt-preview@example.invalid" } });
+      await db.user.findUniqueOrThrow({ where: { companyId_email: { companyId: "cmp_geofields", email: "receipt-preview@example.invalid" } } });
     const designate = await page.request.put("/api/employees/" + id, { data: {
       fullName, email, role, isActive, phone, title, profileImageUrl, currentAssignment, isSafetyReviewer: true
     } });
