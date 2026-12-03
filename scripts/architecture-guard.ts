@@ -65,7 +65,7 @@ function main() {
     return { ...rule, lines };
   });
 
-  const tenantSchema = checkRepoTenantSchema(repoRoot, { requireNotNull: false });
+  const tenantSchema = checkRepoTenantSchema(repoRoot);
   failures.push(...tenantSchema.failures.map((message) => `tenant-schema: ${message}`));
 
   if (failures.length > 0) {

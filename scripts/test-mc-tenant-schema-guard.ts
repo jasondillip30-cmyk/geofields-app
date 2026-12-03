@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { GLOBAL_MODELS, checkRepoTenantSchema, checkTenantSchema } from "./lib/tenant-schema-guard";
 
-const REQUIRE_NOT_NULL = false; // flipped to true by the backfill + NOT NULL migration
+const REQUIRE_NOT_NULL = true;
 
 const repo = checkRepoTenantSchema(process.cwd(), { requireNotNull: REQUIRE_NOT_NULL });
 assert.deepEqual(repo.failures, [], "schema.prisma tenant guard:\n" + repo.failures.join("\n"));
