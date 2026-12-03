@@ -300,6 +300,7 @@ model User {
 
   @@unique([companyId, id])
   @@unique([companyId, email])
+  @@index([companyId, role, isActive])
 }
 
 model Role {
@@ -386,6 +387,8 @@ model Project {
   @@index([createdAt])
   @@index([assignedRigId])
   @@index([backupRigId])
+  @@index([companyId, status])
+  @@index([companyId, clientId])
 }
 
 model ProjectBillingRateItem {
@@ -409,6 +412,7 @@ model ProjectBillingRateItem {
   @@unique([projectId, itemCode])
   @@unique([companyId, id])
   @@index([projectId, sortOrder, createdAt])
+  @@index([companyId, projectId])
 }
 
 model ProjectChangeOrder {
@@ -426,6 +430,7 @@ model ProjectChangeOrder {
 
   @@unique([companyId, id])
   @@index([projectId, createdAt])
+  @@index([companyId, projectId, createdAt])
 }
 
 model ProjectInvoice {
@@ -448,6 +453,7 @@ model ProjectInvoice {
   @@unique([companyId, invoiceNumber])
   @@index([projectId, issueDate])
   @@index([projectId, status, issueDate])
+  @@index([companyId, status, issueDate])
 }
 
 model ProjectInvoicePayment {
@@ -466,6 +472,7 @@ model ProjectInvoicePayment {
 
   @@unique([companyId, id])
   @@index([invoiceId, paymentDate])
+  @@index([companyId, invoiceId, paymentDate])
 }
 
 model Rig {
@@ -511,6 +518,7 @@ model Rig {
   @@unique([companyId, rigCode])
   @@index([status, createdAt])
   @@index([createdAt])
+  @@index([companyId, status])
 }
 
 model ProjectLaborEntry {
@@ -536,6 +544,7 @@ model ProjectLaborEntry {
   @@unique([companyId, id])
   @@index([projectId, workDate])
   @@index([rigId, workDate])
+  @@index([companyId, projectId, workDate])
 }
 
 model RigUsage {
@@ -557,6 +566,7 @@ model RigUsage {
 
   @@unique([companyId, id])
   @@index([rigId, startDate])
+  @@index([companyId, rigId, startDate])
 }
 
 enum DrillingShift {
@@ -615,6 +625,8 @@ model DrillReport {
   @@index([rigId, date])
   @@index([clientId, date])
   @@index([approvalStatus, date])
+  @@index([companyId, date])
+  @@index([companyId, projectId, date])
 }
 
 model OfflineDrillingSubmission {
@@ -642,6 +654,7 @@ model DrillReportBillableLine {
 
   @@unique([companyId, id])
   @@index([drillReportId])
+  @@index([companyId, drillReportId])
 }
 
 model Revenue {
@@ -662,6 +675,7 @@ model Revenue {
   rig       Rig?     @relation(fields: [rigId], references: [id])
 
   @@unique([companyId, id])
+  @@index([companyId, date])
 }
 
 model Expense {
@@ -706,6 +720,8 @@ model Expense {
   @@index([rigId, date])
   @@index([clientId, date])
   @@index([approvalStatus, date])
+  @@index([companyId, date])
+  @@index([companyId, approvalStatus, date])
 }
 
 enum ProjectOperatingCostKind {
@@ -747,6 +763,7 @@ model ProjectOperatingCostPlan {
 
   @@unique([companyId, id])
   @@index([projectId, nextDue])
+  @@index([companyId, projectId, nextDue])
 }
 
 model ProjectOperatingCostDraft {
@@ -769,6 +786,7 @@ model ProjectOperatingCostDraft {
   @@unique([companyId, id])
   @@index([projectId, status, costDate])
   @@index([expenseId])
+  @@index([companyId, projectId, status, costDate])
 }
 
 model ProjectOperatingCostCorrection {
@@ -784,6 +802,7 @@ model ProjectOperatingCostCorrection {
 
   @@unique([companyId, id])
   @@index([projectId, createdAt])
+  @@index([companyId, projectId, createdAt])
 }
 
 model AuditLog {
@@ -804,9 +823,9 @@ model AuditLog {
   actor           User?     @relation("auditActor", fields: [actorId], references: [id])
 
   @@unique([companyId, id])
-  @@index([createdAt])
-  @@index([module, action])
-  @@index([entityType, entityId])
+  @@index([companyId, createdAt])
+  @@index([companyId, module, action])
+  @@index([companyId, entityType, entityId])
 }
 
 model Mechanic {
@@ -827,6 +846,7 @@ model Mechanic {
 
   @@unique([companyId, id])
   @@unique([companyId, email])
+  @@index([companyId, status])
 }
 
 model MaintenanceRequest {
@@ -866,6 +886,7 @@ model MaintenanceRequest {
   @@unique([companyId, id])
   @@unique([companyId, requestCode])
   @@index([breakdownReportId, requestDate])
+  @@index([companyId, status, requestDate])
 }
 
 model WorkshopDailyUpdate {
@@ -886,6 +907,7 @@ model WorkshopDailyUpdate {
 
   @@unique([companyId, id])
   @@index([workDate, createdAt, id])
+  @@index([companyId, workDate, createdAt, id])
 }
 
 model InventorySupplier {
@@ -960,6 +982,9 @@ model InventoryItem {
   @@index([category])
   @@index([status])
   @@index([name])
+  @@index([companyId, category])
+  @@index([companyId, status])
+  @@index([companyId, name])
 }
 
 model InventoryMovement {
@@ -1014,6 +1039,8 @@ model InventoryMovement {
   @@index([drillReportId, date])
   @@index([maintenanceRequestId, date])
   @@index([breakdownReportId, date])
+  @@index([companyId, itemId, date])
+  @@index([companyId, movementType, date])
 }
 
 model InventoryUsageRequest {
@@ -1058,6 +1085,8 @@ model InventoryUsageRequest {
   @@index([maintenanceRequestId, requestedForDate])
   @@index([breakdownReportId, requestedForDate])
   @@index([replenishmentRequisitionId])
+  @@index([companyId, status, createdAt])
+  @@index([companyId, itemId, createdAt])
 }
 
 model InventoryUsageRequestBatch {
@@ -1095,6 +1124,7 @@ model InventoryUsageRequestBatch {
   @@index([drillReportId, requestedForDate])
   @@index([maintenanceRequestId, requestedForDate])
   @@index([breakdownReportId, requestedForDate])
+  @@index([companyId, status, createdAt])
 }
 
 model InventoryUsageRequestBatchLine {
@@ -1117,6 +1147,7 @@ model InventoryUsageRequestBatchLine {
   @@index([status, createdAt])
   @@index([itemId, createdAt])
   @@index([batchId, status])
+  @@index([companyId, batchId, status])
 }
 
 model MaintenanceUpdate {
@@ -1133,6 +1164,7 @@ model MaintenanceUpdate {
   actor              User               @relation("maintenanceActor", fields: [actorUserId], references: [id])
 
   @@unique([companyId, id])
+  @@index([companyId, maintenanceId, createdAt])
 }
 
 model Inspection {
@@ -1151,6 +1183,7 @@ model Inspection {
   mechanic           Mechanic     @relation(fields: [mechanicId], references: [id])
 
   @@unique([companyId, id])
+  @@index([companyId, rigId])
 }
 
 model Approval {
@@ -1166,6 +1199,7 @@ model Approval {
   approver           User               @relation(fields: [approverId], references: [id])
 
   @@unique([companyId, id])
+  @@index([companyId, maintenanceId])
 }
 
 model SummaryReport {
@@ -1184,6 +1218,7 @@ model SummaryReport {
 
   @@unique([companyId, id])
   @@index([reportType, reportDate])
+  @@index([companyId, reportType, reportDate])
 }
 
 model BreakdownReport {
@@ -1217,6 +1252,7 @@ model BreakdownReport {
   @@index([createdAt, id])
   @@index([projectId, createdAt])
   @@index([rigId, createdAt])
+  @@index([companyId, status, createdAt])
 }
 
 model SafetyIncident {
@@ -1255,6 +1291,7 @@ model SafetyIncident {
   @@unique([reportedById, submissionKey])
   @@unique([companyId, id])
   @@index([state, reportedAt])
+  @@index([companyId, state, reportedAt])
 }
 
 model SafetyAction {
@@ -1274,6 +1311,8 @@ model SafetyAction {
   @@unique([companyId, id])
   @@index([incidentId, state])
   @@index([ownerId, state, dueDate])
+  @@index([companyId, incidentId, state])
+  @@index([companyId, ownerId, state, dueDate])
 }
 
 model SafetyIncidentEvent {
@@ -1291,6 +1330,7 @@ model SafetyIncidentEvent {
 
   @@unique([companyId, id])
   @@index([incidentId, createdAt])
+  @@index([companyId, incidentId, createdAt])
 }
 
 model BudgetPlan {
@@ -1322,6 +1362,7 @@ model BudgetPlan {
   @@index([scopeType, rigId, isActive, periodStart, periodEnd])
   @@index([scopeType, projectId, isActive, periodStart, periodEnd])
   @@index([clientId, isActive, periodStart, periodEnd])
+  @@index([companyId, scopeType, isActive, periodStart, periodEnd])
 }
 
 model AlertCenterState {
@@ -1343,6 +1384,7 @@ model AlertCenterState {
   @@index([status, updatedAt])
   @@index([resolvedAt])
   @@index([snoozedUntil])
+  @@index([companyId, status, updatedAt])
 }
 
 model CopilotChatThread {
@@ -1361,6 +1403,7 @@ model CopilotChatThread {
   @@unique([companyId, id])
   @@index([userId, updatedAt])
   @@index([scopeMode, updatedAt])
+  @@index([companyId, userId, updatedAt])
 }
 
 model CopilotChatMessage {
@@ -1381,6 +1424,7 @@ model CopilotChatMessage {
   @@unique([companyId, id])
   @@index([threadId, createdAt])
   @@index([intent, createdAt])
+  @@index([companyId, threadId, createdAt])
 }
 
 // GF-6 Admin Settings: stored overrides for the workflow switches. Defaults live in code

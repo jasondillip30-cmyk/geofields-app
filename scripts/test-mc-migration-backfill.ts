@@ -37,6 +37,12 @@ async function main() {
     const seeded = await seedSyntheticRows(db, { rowsPerTable: 3 });
     assert.equal(seeded.tables.length, 43, "synthetic rows in all 43 pre-existing tables (42 tenant + Role)");
     const tenantTables = preTables.filter((t) => t !== "Role");
+    // Full shape (columns + indexes) before multi-company, compared again after the rollback.
+    const shape = async () => ({
+      columns: await db.$queryRawUnsafe<unknown[]>(`SELECT table_name, column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> '_prisma_migrations' ORDER BY 1, 2`),
+      indexes: await db.$queryRawUnsafe<unknown[]>(`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1`)
+    });
+    const preShape = await shape();
     const before = await counts(db, preTables);
     for (const [t, n] of Object.entries(before)) assert.equal(n, 3, `${t} seeded`);
 
@@ -98,6 +104,12 @@ async function main() {
     await assert.rejects(db.$executeRawUnsafe(`INSERT INTO "Company" (id, name, code, "blobPrefix", "updatedAt") VALUES ('cmp_acme2', 'Acme 2', 'acme-drilling', 'c/cmp_acme2/', now())`), /23505/);
     await assert.rejects(db.$executeRawUnsafe(`DELETE FROM "Company" WHERE id = $1`, C1), /23001|23503/, "company #1 cannot be deleted while it owns rows"); // PG17: 23503, PG19: 23001 (ON DELETE RESTRICT)
 
+    // Phase 2 index migration: company-leading indexes exist; the company-less AuditLog ones are gone.
+    const leading = await db.$queryRawUnsafe<Array<{ indexname: string }>>(`SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexdef LIKE '%USING btree ("companyId", %' AND indexname LIKE '%\\_idx'`);
+    assert.ok(leading.length >= 47, `company-leading indexes (${leading.length})`);
+    const auditIdx = (await db.$queryRawUnsafe<Array<{ indexname: string }>>(`SELECT indexname FROM pg_indexes WHERE tablename = 'AuditLog' ORDER BY 1`)).map((r) => r.indexname);
+    for (const old of ["AuditLog_createdAt_idx", "AuditLog_module_action_idx", "AuditLog_entityType_entityId_idx"]) assert.ok(!auditIdx.includes(old), old);
+
     // 7. No drift between the migrated DB and schema.prisma, except the composite tenant FKs that
     //    Prisma cannot express (named cfk_*, see the composite FK migration).
     const drift = schemaDrift(scratch.url);
@@ -118,6 +130,7 @@ async function main() {
     assert.equal((await db.$queryRawUnsafe<unknown[]>(`SELECT 1 FROM pg_type WHERE typname IN ('CompanyStatus', 'CompanyLockReason')`)).length, 0);
     assert.equal((await db.$queryRawUnsafe<unknown[]>(`SELECT 1 FROM "_prisma_migrations" WHERE migration_name >= '${MC_MIGRATION_PREFIX}'`)).length, 0);
     assert.deepEqual(await counts(db, preTables), withData, "rollback keeps every row");
+    assert.deepEqual(await shape(), preShape, "rollback restores every pre-multi-company column and index (sessionVersion gone, AuditLog indexes back)");
     migrateDeploy(scratch.url);
     assert.deepEqual(await counts(db, preTables), withData, "re-applied after rollback");
     assert.equal(Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM "User" WHERE "companyId" = '${C1}'`))[0].n), withData.User);

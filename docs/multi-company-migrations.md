@@ -10,8 +10,10 @@ Phase 1 adds five migrations and phase 2 adds more, applied in order by `prisma 
 | `20261203100300_mc_validate_composite_tenant_fks` (B3) | `VALIDATE CONSTRAINT` for each `cfk_*`, in its own transaction | `SHARE UPDATE EXCLUSIVE`; reads and writes continue |
 | `20261203100400_mc_company_scoped_uniques` (C) | Business uniques become `(companyId, x)` (email, rigCode, serialNumber, invoiceNumber, sku, requestCode, client/supplier/location names, alertKey, Mechanic email); new indexes first, then old ones dropped; `AppSetting` primary key becomes `(companyId, key)` | `SHARE` per table while each index builds (writes wait, small tables); brief `ACCESS EXCLUSIVE` for the drops and the AppSetting PK swap |
 | `20261203100500_mc_drop_company_default` (D, phase 2) | Drops the transitional `companyId` default on the 42 tenant tables; inserts must name the company (the scoped client stamps it) | brief `ACCESS EXCLUSIVE` per table, metadata only |
+| `20261203100600_mc_user_session_version` (E, phase 2) | `User.sessionVersion INTEGER NOT NULL DEFAULT 1` (carried in the session; bumped on role, active or password change) | brief `ACCESS EXCLUSIVE` on `User`, metadata only |
+| `20261203100700_mc_company_leading_indexes` (F, phase 2) | 47 indexes that start with `companyId` (spec 1.1, the ones no existing index covers); the three company-less `AuditLog` indexes are replaced | `SHARE` per table while each index builds (reads continue, writes wait; small tables) |
 
-Each file starts with `SET LOCAL lock_timeout = '5s'` and a `statement_timeout`. If a long query holds a lock, the migration fails after about 5 seconds and rolls back instead of queueing every other query behind it. All five are safe to run again.
+Each file starts with `SET LOCAL lock_timeout = '5s'` and a `statement_timeout`. If a long query holds a lock, the migration fails after about 5 seconds and rolls back instead of queueing every other query behind it. All of them are safe to run again.
 
 ## If a migration fails on the lock timeout
 1. Prisma marks it failed and refuses further deploys (P3009).
@@ -37,6 +39,8 @@ Each down file:
 - is safe to re-run.
 
 The order:
+0. F: puts the three `AuditLog` indexes back and drops the company-leading ones.
+0. E: drops `User.sessionVersion` (roll the code back first; it reads the column).
 0. D: puts the transitional default back (only while company #1 is the only company).
 1. C: global uniques and the `AppSetting(key)` PK back. **Fails (changes nothing useful) once two companies share a value**; after company #2 exists, C cannot be rolled back without first renaming duplicates.
 2. B3: nothing to undo.
