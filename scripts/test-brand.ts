@@ -51,7 +51,13 @@ function checkAssets() {
 function checkDevMarker() {
   const marker = /const APP_IDENTITY_MARKER = '([^']+)';/.exec(read("scripts/dev-server.ts"))?.[1];
   assert.equal(marker, 'data-app="gevro"');
-  assert.ok(read("src/app/login/page.tsx").includes(`<main ${marker}`), "the sign-in page must carry the dev-server marker");
+  const login = read("src/app/login/page.tsx");
+  assert.ok(login.includes(`<main ${marker}`), "the sign-in page must carry the dev-server marker");
+  // Sentinel B2-14: both the shell and the Suspense fallback carry it (SSR may send either).
+  for (const name of ["LoginShell", "LoginFallback"]) {
+    const body = login.slice(login.indexOf(`function ${name}(`));
+    assert.ok(body.slice(0, body.indexOf("\n}\n")).includes(`<main ${marker}`), `${name} must carry the dev-server marker`);
+  }
 }
 
 function checkKeptIdentifiers() {

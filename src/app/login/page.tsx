@@ -239,7 +239,8 @@ function LoginShell({
 
 function LoginFallback() {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
+    // Same dev-server marker as LoginShell (Sentinel B2-14): the Suspense fallback is what SSR may send first.
+    <main data-app="gevro" className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
       <section className="w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 text-sm text-ink-700 shadow-card">
         Loading sign-in page...
       </section>
