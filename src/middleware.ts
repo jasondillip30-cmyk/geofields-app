@@ -63,8 +63,8 @@ export async function middleware(request: NextRequest) {
   const isApiRoute = pathname.startsWith("/api/");
   const normalizedAuthPath = normalizeAuthPath(pathname);
 
-  // Sentinel N6: membership, invite, join-link, employee and password-reset writes must come from this site.
-  if (isApiRoute && !sameSiteRequest({
+  // Sentinel N6, widened by the security audit (Batch B #3): every API write must come from this site.
+  if (!sameSiteRequest({
     method: request.method, pathname, origin: request.headers.get("origin"), secFetchSite: request.headers.get("sec-fetch-site"),
     host: request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || request.headers.get("host")
   })) {

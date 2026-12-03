@@ -1,4 +1,4 @@
-// Sentinel N6 and N1. (1) Origin check: state-changing requests to the member (remove, deny, approve, leave),
+// Sentinel N6 and N1 (widened to every API write by security audit Batch B #3). (1) Origin check: state-changing requests to the member (remove, deny, approve, leave),
 // join-link, invite (send, revoke, accept), join accept, employee and password-reset routes are refused with 403
 // when the browser says they are cross-site (Sec-Fetch-Site cross-site / same-site, or an Origin of another host,
 // or Origin "null"); same-origin and header-less (non-browser) requests pass; reads are not affected.
@@ -24,7 +24,11 @@ const ROUTES: Array<[string, string]> = [
   ["POST", "/api/members/m1/remove"], ["POST", "/api/members/m1/deny"], ["POST", "/api/members/m1/approve"], ["POST", "/api/members/leave"],
   ["POST", "/api/join-links"], ["DELETE", "/api/join-links/l1"], ["POST", "/api/invites"], ["DELETE", "/api/invites"],
   ["POST", "/api/invites/accept"], ["POST", "/api/join/accept"], ["DELETE", "/api/employees/e1"], ["PUT", "/api/employees/e1"], ["POST", "/api/employees"],
-  ["POST", "/api/auth/password-reset/request"], ["POST", "/api/auth/password-reset/confirm"]
+  ["POST", "/api/auth/password-reset/request"], ["POST", "/api/auth/password-reset/confirm"],
+  // Batch B #3 (security-checklist audit): every API write, not only the membership routes.
+  ["POST", "/api/auth/login"], ["POST", "/api/auth/logout"], ["POST", "/api/auth/signup"], ["POST", "/api/account/switch"],
+  ["POST", "/api/clients"], ["POST", "/api/expenses"], ["PATCH", "/api/expenses/x1/status"], ["POST", "/api/inventory/movements"],
+  ["PUT", "/api/admin/settings"], ["DELETE", "/api/projects/p1"], ["POST", "/API/clients"]
 ];
 
 async function mw(method: string, path: string, headers: Record<string, string>) {
@@ -43,9 +47,10 @@ async function checkOrigin() {
       assert.notEqual((await mw(method, path, headers)).status, 403, `${method} ${path} same-origin ${JSON.stringify(headers)}`);
     }
   }
-  // Reads and unrelated writes are not affected.
+  // Reads and non-API pages are not affected.
   assert.notEqual((await mw("GET", "/api/join-links", { origin: "https://evil.example", "sec-fetch-site": "cross-site" })).status, 403);
-  assert.notEqual((await mw("POST", "/api/clients", { origin: "https://evil.example" })).status, 403);
+  assert.notEqual((await mw("HEAD", "/api/clients", { origin: "https://evil.example", "sec-fetch-site": "cross-site" })).status, 403);
+  assert.notEqual((await mw("POST", "/login", { origin: "https://evil.example" })).status, 403);
 }
 
 async function main() {
@@ -86,7 +91,7 @@ async function main() {
     };
     assert.deepEqual(results, { remove: 404, deny: 404, approve: 404, employeeDelete: 404, employeeDeletePending: 404, employeePut: 404, joinLinkRevoke: 404, inviteRevoke: 404 });
     assert.equal(await snapshot(), before, "company B rows untouched");
-    console.log("origin + cross-company passed: cross-site writes to the member/invite/join/employee/reset routes are 403; a company-B id from a company-A Admin is 404 on every route");
+    console.log("origin + cross-company passed: cross-site API writes are 403; a company-B id from a company-A Admin is 404 on every route");
   } finally {
     await base.$disconnect();
   }
