@@ -1,6 +1,6 @@
 // Wave 1 (staff-batch-plan section 9, Resend deferred): a live invite bound to an email proves that email. Signing up with it creates
-// the account already verified and sends NO mail; an unverified account someone else made for that address is taken over (password
-// replaced, sessions ended, codes revoked); a verified account is left alone; a join link NEVER verifies at signup.
+// the account already verified and sends NO mail; an unverified account someone else made for that address is NOT taken over (S1: 409,
+// nothing changes); a verified account is left alone; a join link NEVER verifies at signup.
 // Local disposable Postgres only.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
@@ -10,7 +10,7 @@ import { POST as signup } from "../src/app/api/auth/signup/route";
 import { acceptInvite } from "../src/lib/auth/accounts/joining";
 import { setAccountMailerForTests, type AccountMail } from "../src/lib/auth/accounts/mailer";
 import { hashAccountPassword, verifyAccountPassword } from "../src/lib/auth/accounts/passwords";
-import { SIGNUP_ACCOUNT_EXISTS_MESSAGE, SIGNUP_INVITE_READY_MESSAGE } from "../src/lib/auth/signup-messages";
+import { SIGNUP_ACCOUNT_EXISTS_MESSAGE, SIGNUP_ACCOUNT_UNVERIFIED_MESSAGE, SIGNUP_INVITE_READY_MESSAGE } from "../src/lib/auth/signup-messages";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
 
@@ -53,22 +53,28 @@ async function main() {
     const accepted = await acceptInvite(a1.id, inv1.token);
     assert.equal(accepted.ok && accepted.state, "active", "and it still accepts afterwards");
 
-    // 2. An unverified account for the address already exists (someone typed it first, with a password, a live code and a session):
-    //    the invited person takes it over; the other password stops working, sessions end, the code is revoked.
+    // 2. (Sentinel S1) An unverified account for the address already exists (someone typed it first, with a password, a live code and
+    //    a session): the invite does NOT take it over. 409, and nothing about that account changes: password, names, session version,
+    //    sessions, the live code and the unverified state are all as they were.
     const inv2 = await mkInvite("squat@example.invalid");
     const squatter = await base.account.create({ data: { email: "squat@example.invalid", firstName: "Sam", surname: "Squatter", passwordHash: await hashAccountPassword("squatters password") } });
     await base.accountToken.create({ data: { kind: "VERIFY_EMAIL", accountId: squatter.id, email: squatter.email, linkTokenHash: sha("squat-link"), codeHash: "x", expiresAt: future } });
     const session = await base.loginSession.create({ data: { accountId: squatter.id, amr: ["pwd"], expiresAt: future } });
     const r2 = await call({ ...person("squat@example.invalid", "the real owners password"), kind: "invite", token: inv2.token });
-    assert.equal(r2.status, 201);
+    assert.deepEqual([r2.status, r2.body.code, r2.body.message], [409, "ACCOUNT_EXISTS_UNVERIFIED", SIGNUP_ACCOUNT_UNVERIFIED_MESSAGE]);
     const a2 = await base.account.findUniqueOrThrow({ where: { id: squatter.id } });
-    assert.ok(a2.emailVerifiedAt);
-    assert.equal(await verifyAccountPassword("squatters password", a2.passwordHash), false, "the squatter's password no longer works");
-    assert.equal(await verifyAccountPassword("the real owners password", a2.passwordHash), true);
-    assert.equal(a2.firstName, "Ivy");
-    assert.ok(a2.sessionVersion > squatter.sessionVersion, "session version bumped");
-    assert.ok((await base.loginSession.findUniqueOrThrow({ where: { id: session.id } })).revokedAt, "the squatter's session ended");
-    assert.equal(await base.accountToken.count({ where: { accountId: squatter.id, kind: "VERIFY_EMAIL", usedAt: null, revokedAt: null } }), 0, "the live code is revoked");
+    assert.equal(a2.emailVerifiedAt, null, "not verified by the invite");
+    assert.equal(a2.passwordHash, squatter.passwordHash, "password untouched");
+    assert.equal(await verifyAccountPassword("the real owners password", a2.passwordHash), false);
+    assert.deepEqual([a2.firstName, a2.surname, a2.sessionVersion], ["Sam", "Squatter", squatter.sessionVersion]);
+    assert.equal((await base.loginSession.findUniqueOrThrow({ where: { id: session.id } })).revokedAt, null, "its session is not ended");
+    assert.equal(await base.accountToken.count({ where: { accountId: squatter.id, kind: "VERIFY_EMAIL", usedAt: null, revokedAt: null } }), 1, "its live code is not revoked");
+    assert.equal((await base.userInvite.findUniqueOrThrow({ where: { id: inv2.row.id } })).acceptedAt, null);
+    // A disabled account is not taken over either.
+    const inv2b = await mkInvite("disabled@example.invalid");
+    const disabled = await base.account.create({ data: { email: "disabled@example.invalid", firstName: "Dee", surname: "Disabled", passwordHash: null, disabledAt: new Date() } });
+    assert.equal((await call({ ...person("disabled@example.invalid"), kind: "invite", token: inv2b.token })).status, 409);
+    assert.equal((await base.account.findUniqueOrThrow({ where: { id: disabled.id } })).emailVerifiedAt, null);
     assert.equal(mail.length, 0);
 
     // 3. A VERIFIED account for the address is left alone: 409, nothing changed, nothing mailed.
@@ -93,6 +99,36 @@ async function main() {
     assert.equal((await call({ ...person("dead@example.invalid"), kind: "invite", token: dead.token })).status, 400);
     assert.equal(await base.account.count({ where: { email: "dead@example.invalid" } }), 0);
 
+    // 4b. (Sentinel S1) The invite's creator must still be an ACTIVE member allowed to grant its role when the person SIGNS UP (not only at
+    //     accept): demoted, deactivated or removed creator, or a Manager's invite for an elevated role, gets a 400 and creates nothing.
+    const mgr = await fx.member(COMPANY_A, "invmgr", "MANAGER");
+    const mkBy = async (creatorId: string, email: string, role: "FIELD" | "ADMIN" = "FIELD") => {
+      const token = randomBytes(32).toString("base64url");
+      await base.userInvite.create({ data: { companyId: COMPANY_A, email, role, tokenHash: sha(token), expiresAt: future, createdById: creatorId } });
+      return token;
+    };
+    const mgrOk = await mkBy(mgr.id, "bymgr@example.invalid");
+    assert.equal((await call({ ...person("bymgr@example.invalid"), kind: "invite", token: mgrOk })).status, 201, "a Manager's FIELD invite is as valid as at accept time");
+    const mgrElevated = await mkBy(mgr.id, "mgrelev@example.invalid", "ADMIN");
+    const cases: Array<[string, string, string]> = [["manager inviting an Admin", mgrElevated, "mgrelev@example.invalid"]];
+    for (const [label, change] of [
+      ["creator demoted to FIELD", { role: "FIELD" as const }],
+      ["creator deactivated", { isActive: false }],
+      ["creator status REMOVED", { status: "REMOVED" as const, isActive: false }],
+      ["creator status PENDING", { status: "PENDING" as const, isActive: false }]
+    ] as const) {
+      const creator = await fx.member(COMPANY_A, `stale${cases.length}`, "ADMIN");
+      const email = `invitee.stale${cases.length}@example.invalid`;
+      const token = await mkBy(creator.id, email);
+      await base.user.update({ where: { id: creator.id }, data: change });
+      cases.push([label, token, email]);
+    }
+    for (const [label, token, email] of cases) {
+      const r = await call({ ...person(email), kind: "invite", token });
+      assert.deepEqual([r.status, r.body.code], [400, "SIGNUP_TOKEN_INVALID"], label);
+      assert.equal(await base.account.count({ where: { email } }), 0, `${label}: no account made`);
+    }
+
     // 5. A join link NEVER verifies at signup: the account is unverified, the normal verification mail path runs (202).
     const joinToken = randomBytes(32).toString("base64url");
     await base.joinLink.create({ data: { companyId: COMPANY_A, tokenHash: sha(joinToken), role: "FIELD", requiresApproval: true, expiresAt: future, createdById: admin.id } });
@@ -105,7 +141,7 @@ async function main() {
     assert.equal((await call({ ...person("sneaky@example.invalid"), kind: "invite", token: joinToken })).status, 400);
     assert.equal(await base.account.count({ where: { email: "sneaky@example.invalid" } }), 0);
 
-    console.log("invite verifies passed: an invite bound to the address creates a verified account without any mail; an unverified squatter account is taken over (password replaced, sessions ended, codes revoked); a verified account is untouched; a join link never verifies");
+    console.log("invite verifies passed: an invite bound to the address creates a verified account without any mail; an existing unverified account is NOT taken over (nothing about it changes); a verified account is untouched; a join link never verifies");
   } finally {
     setAccountMailerForTests(null);
     await base.$disconnect();

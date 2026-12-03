@@ -50,9 +50,9 @@ export const MEMBERSHIP_NO_PASSWORD = "account-login-only";
  * FOR SHARE, so a concurrent demotion (lockEmployeeAccess takes FOR UPDATE) waits for this accept or runs first.
  * Must run inside runAsCompany(companyId).
  */
-async function creatorStillAllowed(tx: Tx, creatorId: string, allowed: (role: UserRole) => boolean) {
+async function creatorStillAllowed(tx: Tx, creatorId: string, allowed: (role: UserRole) => boolean, options: { lock?: boolean } = {}) {
   const [creator] = await rawScoped<Array<{ role: UserRole; isActive: boolean; status: string }>>(tx as unknown as ScopedDb, "invite creator authority", (company) => Prisma.sql`
-    SELECT "role", "isActive", "status"::text AS "status" FROM "User" WHERE "id" = ${creatorId} AND ${company()} FOR SHARE`);
+    SELECT "role", "isActive", "status"::text AS "status" FROM "User" WHERE "id" = ${creatorId} AND ${company()} ${options.lock === false ? Prisma.empty : Prisma.sql`FOR SHARE`}`);
   return Boolean(creator && creator.isActive && creator.status === "ACTIVE" && allowed(creator.role));
 }
 
@@ -227,8 +227,7 @@ export type SignupTokenCheck = { ok: true } | { ok: false; reason: "missing" | "
  * Wave 1 (R2): /signup needs a live invite or join token. This only LOOKS: nothing is claimed, counted or changed, so the link
  * still works for the accept step afterwards. Live = found, not revoked, not expired, company ACTIVE, and (invite) not yet
  * accepted, (join link) under its maxUses. An invite is bound to its email: the signup address must be the invited one (it
- * could never accept it otherwise). The creator's authority is re-checked at accept time (creatorStillAllowed), not here:
- * signing up creates an account with no membership and no data. The token is never logged or put in a URL.
+ * could never accept it otherwise). For an invite the creator's authority is also checked here (Sentinel S1, read-only) and again at accept time. The token is never logged or put in a URL.
  */
 export async function checkSignupToken(input: { kind: unknown; token: unknown }, email: string | null, now = new Date()): Promise<SignupTokenCheck> {
   const { kind, token } = input;
@@ -237,10 +236,15 @@ export async function checkSignupToken(input: { kind: unknown; token: unknown },
   if (kind === "invite") {
     const invite = await unscopedPrisma.userInvite.findUnique({
       where: { tokenHash: sha256Hex(token) },
-      select: { email: true, acceptedAt: true, revokedAt: true, expiresAt: true, company: { select: { status: true } } }
+      select: { email: true, companyId: true, role: true, createdById: true, acceptedAt: true, revokedAt: true, expiresAt: true, company: { select: { status: true } } }
     });
     if (!invite || invite.acceptedAt || invite.revokedAt || invite.expiresAt <= now || invite.company.status !== "ACTIVE") return { ok: false, reason: "invalid" };
     if (email !== invite.email) return { ok: false, reason: "email" };
+    // Sentinel S1: the same authority test as accept time, read-only (no lock, nothing changed): the creator must still be an ACTIVE
+    // member allowed to grant this role (a demoted, removed or deactivated creator's stale invite no longer gets an account made).
+    const creatorAllowed = await runAsJoiningCompany(invite.companyId, () => unscopedPrisma.$transaction((tx) =>
+      creatorStillAllowed(tx, invite.createdById, (role) => canGrantRole(role, invite.role, invite.companyId), { lock: false })));
+    if (!creatorAllowed) return { ok: false, reason: "invalid" };
     return { ok: true };
   }
   const link = await unscopedPrisma.joinLink.findUnique({

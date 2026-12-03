@@ -4,7 +4,7 @@ import { normaliseAccountEmail, normaliseName, registerAccount, registerInviteAc
 import { checkSignupToken } from "@/lib/auth/accounts/joining";
 import { hashAccountPassword, passwordProblem, passwordProblemMessage } from "@/lib/auth/accounts/passwords";
 import { requestClientIp } from "@/lib/auth/sign-in";
-import { SIGNUP_ACCOUNT_EXISTS_MESSAGE, SIGNUP_INVITE_READY_MESSAGE, SIGNUP_TOKEN_EMAIL_MESSAGE, SIGNUP_TOKEN_INVALID_MESSAGE, SIGNUP_TOKEN_REQUIRED_MESSAGE } from "@/lib/auth/signup-messages";
+import { SIGNUP_ACCOUNT_EXISTS_MESSAGE, SIGNUP_ACCOUNT_UNVERIFIED_MESSAGE, SIGNUP_INVITE_READY_MESSAGE, SIGNUP_TOKEN_EMAIL_MESSAGE, SIGNUP_TOKEN_INVALID_MESSAGE, SIGNUP_TOKEN_REQUIRED_MESSAGE } from "@/lib/auth/signup-messages";
 import { CHECK_EMAIL_MESSAGE, newSignupTicket, setSignupTicketCookie } from "@/lib/auth/signup-ticket";
 import { enterRequestCompanyContext, withCompanyRequest } from "@/lib/db/company-context";
 import { loginClientIp, reserveSendAttempt, sendThrottleKeys } from "@/lib/db/login-throttle";
@@ -35,6 +35,7 @@ async function handlePOST(request: Request) {
   // account is created verified and no verification mail is sent. Join links never take this branch (they cannot prove an address).
   if (body?.kind === "invite") {
     const outcome = await registerInviteAccount({ email, firstName, surname, password, ip: requestClientIp(request) });
+    if (outcome === "exists_unverified") return NextResponse.json({ message: SIGNUP_ACCOUNT_UNVERIFIED_MESSAGE, code: "ACCOUNT_EXISTS_UNVERIFIED" }, { status: 409 });
     if (outcome === "exists") return NextResponse.json({ message: SIGNUP_ACCOUNT_EXISTS_MESSAGE, code: "ACCOUNT_EXISTS", next: "/login?next=/invite" }, { status: 409 });
     return NextResponse.json({ message: SIGNUP_INVITE_READY_MESSAGE, verified: true, next: "/login?next=/invite" }, { status: 201 });
   }
