@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { ReceiptQueueFullError, RECEIPT_QUEUE_FULL_MESSAGE, receiptExtractionQueueFull } from "@/lib/receipt-extraction-queue";
 import { randomUUID } from "node:crypto";
 import type { InventoryCategory } from "@prisma/client";
 
@@ -327,6 +328,7 @@ function finalizeDecodeOnlyResponse({
 
 async function handlePOST(request: NextRequest) {
   let savedFile: { receiptUrl: string; receiptFileName: string } | null = null;
+  let queueFull = false;
   const routeLabel = "src/app/api/inventory/receipt-intake/extract/route.ts";
   logRouteStage("request_started");
   logRouteStage("route_loaded");
@@ -337,6 +339,9 @@ async function handlePOST(request: NextRequest) {
       const message = status === 401 ? "Unauthorized" : "Forbidden";
       return apiError(status, message);
     }
+
+    // Wave 1 (Sentinel block 8 should-fix): too many scans waiting on this instance: refuse before the upload is read or stored.
+    if (receiptExtractionQueueFull()) return apiError(429, RECEIPT_QUEUE_FULL_MESSAGE);
 
     // Scout F10: the size limit (4 MB) is enforced here (413 with the friendly message), not by Next's body cap (which cut the
     // body and ended in a 200 "Unable to extract").
@@ -721,9 +726,14 @@ async function handlePOST(request: NextRequest) {
         qrAssistCrop,
         preprocessedImages: ingestedUpload.imageVariants
       }).catch((error: unknown) => {
+        if (error instanceof ReceiptQueueFullError) {
+          queueFull = true;
+          return null;
+        }
         logExtractError(routeLabel, "extract_qr_only", error);
         return null;
       });
+      if (queueFull) return apiError(429, RECEIPT_QUEUE_FULL_MESSAGE);
 
       if (!isQrExtractionResult(qrOnly)) {
         return NextResponse.json(
@@ -770,9 +780,14 @@ async function handlePOST(request: NextRequest) {
       preprocessedImages: ingestedUpload.imageVariants,
       debug: debugMode
     }).catch((error: unknown) => {
+      if (error instanceof ReceiptQueueFullError) {
+        queueFull = true; // another scan filled the queue while this upload was being read
+        return null;
+      }
       logExtractError(routeLabel, "extract_receipt_data", error);
       return null;
     });
+    if (queueFull) return apiError(429, RECEIPT_QUEUE_FULL_MESSAGE);
     if (!isExtractionResult(extraction)) {
       return NextResponse.json(
         buildSafeFailureResponse({

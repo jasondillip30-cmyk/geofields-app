@@ -136,9 +136,16 @@ const TRA_LOOKUP_ATTEMPT_PROFILES: TraLookupAttemptProfile[] = [
  * RECEIPT_QR_BUDGET_MS.
  */
 const DEFAULT_QR_DETECTION_BUDGET_MS = 8_000;
+/** Wave 1 (Sentinel block 8 should-fix): the env value is clamped, so a typo or a huge value cannot switch the limit off (or make it useless). */
+export const MIN_QR_DETECTION_BUDGET_MS = 2_000;
+export const MAX_QR_DETECTION_BUDGET_MS = 15_000;
+export function resolveQrDetectionBudgetMs(raw: string | undefined): number {
+  const configured = Number(raw);
+  if (raw === undefined || raw.trim() === "" || !Number.isFinite(configured) || configured <= 0) return DEFAULT_QR_DETECTION_BUDGET_MS;
+  return Math.min(MAX_QR_DETECTION_BUDGET_MS, Math.max(MIN_QR_DETECTION_BUDGET_MS, Math.round(configured)));
+}
 function qrDetectionBudgetMs() {
-  const configured = Number(process.env.RECEIPT_QR_BUDGET_MS);
-  return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_QR_DETECTION_BUDGET_MS;
+  return resolveQrDetectionBudgetMs(process.env.RECEIPT_QR_BUDGET_MS);
 }
 
 export async function extractQrDataFromReceipt({

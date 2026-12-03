@@ -13,7 +13,8 @@ import sharp from "sharp";
 
 import { planQrDetectionVariants } from "@/lib/inventory-receipt-intake-qr-detection";
 import { extractQrDataFromReceipt } from "@/lib/inventory-receipt-intake-qr-pipeline";
-import { receiptExtractionBacklog, runReceiptExtractionExclusively } from "@/lib/receipt-extraction-queue";
+import { RECEIPT_EXTRACTION_MAX_PENDING, RECEIPT_QUEUE_FULL_MESSAGE, ReceiptQueueFullError, receiptExtractionBacklog, receiptExtractionQueueFull, runReceiptExtractionExclusively } from "@/lib/receipt-extraction-queue";
+import { MAX_QR_DETECTION_BUDGET_MS, MIN_QR_DETECTION_BUDGET_MS, resolveQrDetectionBudgetMs } from "@/lib/inventory-receipt-intake-qr-pipeline";
 
 const mb = (n: number) => n / 1048576;
 const TRA_URL = "https://verify.tra.go.tz/0192C43691_190351";
@@ -89,13 +90,40 @@ async function main() {
     if (fail) throw new Error("boom");
     return n;
   });
-  const results = await Promise.allSettled([job(1), job(2, true), job(3), job(4), job(5)]);
+  assert.equal(RECEIPT_EXTRACTION_MAX_PENDING, 4);
+  const results = await Promise.allSettled([job(1), job(2, true), job(3), job(4)]);
   assert.equal(maxRunning, 1, "never two at once");
-  assert.deepEqual(order, [1, 2, 3, 4, 5], "first in, first out");
-  assert.deepEqual(results.map((r) => r.status), ["fulfilled", "rejected", "fulfilled", "fulfilled", "fulfilled"]);
+  assert.deepEqual(order, [1, 2, 3, 4], "first in, first out");
+  assert.deepEqual(results.map((r) => r.status), ["fulfilled", "rejected", "fulfilled", "fulfilled"]);
   assert.equal(receiptExtractionBacklog(), 0, "nothing left waiting");
+
+  // Wave 1 (Sentinel block 8 should-fix): the queue is bounded; the next job is refused at once and the others are unharmed.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const held = Array.from({ length: RECEIPT_EXTRACTION_MAX_PENDING }, (_, i) => runReceiptExtractionExclusively(async () => { await gate; return i; }));
+  assert.equal(receiptExtractionBacklog(), RECEIPT_EXTRACTION_MAX_PENDING);
+  assert.equal(receiptExtractionQueueFull(), true);
+  let refusedJobStarted = false;
+  const refused = runReceiptExtractionExclusively(async () => { refusedJobStarted = true; return 99; });
+  await assert.rejects(refused, (error: unknown) => error instanceof ReceiptQueueFullError && error.message === RECEIPT_QUEUE_FULL_MESSAGE);
+  assert.equal(refusedJobStarted, false, "a refused job never runs");
+  assert.equal(receiptExtractionBacklog(), RECEIPT_EXTRACTION_MAX_PENDING, "a refusal does not count as pending");
+  release();
+  assert.deepEqual(await Promise.all(held), [0, 1, 2, 3], "the accepted jobs all finish, in order");
+  assert.equal(receiptExtractionBacklog(), 0);
+  assert.equal(receiptExtractionQueueFull(), false);
+  assert.equal(await runReceiptExtractionExclusively(async () => "again"), "again", "accepts work again once there is room");
+
+  // Wave 1 (Sentinel block 8 should-fix): RECEIPT_QR_BUDGET_MS is clamped; junk gives the default.
+  assert.deepEqual([MIN_QR_DETECTION_BUDGET_MS, MAX_QR_DETECTION_BUDGET_MS], [2000, 15000]);
+  for (const [raw, expected] of [[undefined, 8000], ["", 8000], ["  ", 8000], ["abc", 8000], ["NaN", 8000], ["Infinity", 8000], ["0", 8000], ["-5", 8000], ["1", 2000], ["1999", 2000], ["2000", 2000], ["3000", 3000], ["8000", 8000], ["15000", 15000], ["15001", 15000], ["99999999", 15000], ["1e9", 15000], ["2500.6", 2501]] as const) {
+    assert.equal(resolveQrDetectionBudgetMs(raw), expected, `RECEIPT_QR_BUDGET_MS=${String(raw)}`);
+  }
   const src = readFileSync("src/lib/inventory-receipt-intake.ts", "utf8");
   assert.match(src, /export function extractReceiptData\([^)]*\)[^{]*\{\s*return runReceiptExtractionExclusively/);
+  const route = readFileSync("src/app/api/inventory/receipt-intake/extract/route.ts", "utf8");
+  assert.ok(route.indexOf("receiptExtractionQueueFull()") > route.indexOf("requireAnyApiPermission(") && route.indexOf("receiptExtractionQueueFull()") < route.indexOf("readReceiptFormData(request)"), "the route refuses with 429 after auth and before it reads the upload");
+  assert.equal((route.match(/ReceiptQueueFullError/g) ?? []).length >= 3, true, "and maps a queue that filled meanwhile to 429 at both call sites");
   assert.match(src, /export function extractQrDataOnly\([^)]*\)[^{]*\{\s*return runReceiptExtractionExclusively/);
   console.log("receipt extraction load passed: variants planned and rendered one at a time, duplicate widths skipped, real QR still decodes first, no-QR photos stop at the budget with low memory, scans serialized FIFO");
 }
