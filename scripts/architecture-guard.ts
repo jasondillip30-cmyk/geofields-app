@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { checkRepoCfk } from "./lib/cfk-guard";
 import { checkRepoPrismaClients } from "./lib/prisma-client-guard";
 import { checkRepoRawSql } from "./lib/raw-sql-guard";
 import { checkRepoTenantSchema } from "./lib/tenant-schema-guard";
@@ -71,6 +72,8 @@ function main() {
   failures.push(...tenantSchema.failures.map((message) => `tenant-schema: ${message}`));
   failures.push(...checkRepoPrismaClients(repoRoot).map((message) => `prisma-client: ${message}`));
   failures.push(...checkRepoRawSql(repoRoot).map((message) => `raw-sql: ${message}`));
+  const cfk = checkRepoCfk(repoRoot);
+  failures.push(...cfk.failures.map((message) => `composite-fk: ${message}`));
 
   if (failures.length > 0) {
     fail(failures.join("\n"));
@@ -83,6 +86,7 @@ function main() {
         guard: "file-size",
         files: results,
         tenantModels: tenantSchema.tenantModels.length,
+        compositeTenantFks: cfk.count,
         warnings
       },
       null,
