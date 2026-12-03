@@ -4,7 +4,7 @@ import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { withCompanyRequest } from "@/lib/db/company-context";
-import { CLIENT_NAME_MAX_LENGTH, CLIENT_NAME_TOO_LONG_MESSAGE } from "@/lib/client-name";
+import { CLIENT_NAME_MAX_LENGTH, CLIENT_NAME_TAKEN_MESSAGE, CLIENT_NAME_TOO_LONG_MESSAGE, isClientNameConflict } from "@/lib/client-name";
 
 async function handlePUT(
   request: NextRequest,
@@ -60,8 +60,11 @@ async function handlePUT(
     });
 
     return next;
+  }).catch((error: unknown) => {
+    if (isClientNameConflict(error)) return null;
+    throw error;
   });
-
+  if (!updated) return NextResponse.json({ message: CLIENT_NAME_TAKEN_MESSAGE, code: "CLIENT_NAME_TAKEN" }, { status: 409 });
   return NextResponse.json({ data: updated });
 }
 

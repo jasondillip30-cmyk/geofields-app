@@ -5,7 +5,7 @@ import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
 import { withCompanyRequest } from "@/lib/db/company-context";
-import { CLIENT_NAME_MAX_LENGTH, CLIENT_NAME_TOO_LONG_MESSAGE } from "@/lib/client-name";
+import { CLIENT_NAME_MAX_LENGTH, CLIENT_NAME_TAKEN_MESSAGE, CLIENT_NAME_TOO_LONG_MESSAGE, isClientNameConflict } from "@/lib/client-name";
 
 async function handleGET(request: NextRequest) {
   const auth = await requireAnyApiPermission(request, ["clients:view", "inventory:view"]);
@@ -186,8 +186,11 @@ async function handlePOST(request: NextRequest) {
     });
 
     return inserted;
+  }).catch((error: unknown) => {
+    if (isClientNameConflict(error)) return null;
+    throw error;
   });
-
+  if (!created) return NextResponse.json({ message: CLIENT_NAME_TAKEN_MESSAGE, code: "CLIENT_NAME_TAKEN" }, { status: 409 });
   return NextResponse.json({ data: created }, { status: 201 });
 }
 
