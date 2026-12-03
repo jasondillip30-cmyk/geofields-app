@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { CalendarDays, PanelLeft, PanelLeftClose, X } from "lucide-react";
 
+import { AppIcon } from "@/components/brand/brand";
 import { roleLabels } from "@/lib/auth/roles";
 import { pageTitleForRole } from "@/lib/project-operations-label";
 import { canUseLaunchGlobe } from "@/lib/auth/workspace-launch-access";
@@ -534,8 +535,10 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
     >
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h1 className="break-words text-lg font-semibold tracking-tight text-ink-900 sm:text-xl">{pageMeta.title}</h1>
+          <div className="flex min-w-0 items-center gap-2">
+            {/* Bore 1: with the navigation shut (below lg) the top bar still carries the Gevro mark (compact monogram). */}
+            <AppIcon size={24} className="h-6 w-6 shrink-0 lg:hidden" />
+            <h1 className="min-w-0 break-words text-lg font-semibold tracking-tight text-ink-900 sm:text-xl">{pageMeta.title}</h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
