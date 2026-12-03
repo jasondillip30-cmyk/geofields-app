@@ -10,11 +10,16 @@
 // - Join link: a verified account (the route enforces it); not revoked, not expired, under maxUses (row lock, so 20
 //   parallel uses cannot pass the cap); PENDING when the link requires approval, else ACTIVE; the same account
 //   using it again is a no-op that does not count a use.
+// - Both (Sentinel B2-01): the creator's authority is re-checked at accept time, under a row lock: an invite needs
+//   its creator to be an ACTIVE, active member who may still grant the invite's role (rule 2); a join link needs
+//   its creator to still be an ACTIVE, active Admin. A revoked, demoted, deactivated or removed creator's open
+//   invites and links stop working.
 // Every failure is one message per kind; nothing says whether the person is already a member elsewhere.
 import { Prisma, type UserRole } from "@prisma/client";
 
 import { recordAccountEvent } from "@/lib/auth/accounts/events";
 import { sha256Hex } from "@/lib/auth/accounts/crypto-util";
+import { canGrantRole } from "@/lib/auth/member-rules";
 import { sessionVersionBump } from "@/lib/auth/session-version";
 import { runAsCompany } from "@/lib/db/company-context";
 import { rawScoped } from "@/lib/db/raw-scoped";
@@ -37,6 +42,17 @@ export const INVITE_FAILURE_MESSAGE = "This invite is not valid.";
 export const JOIN_FAILURE_MESSAGE = "This join link is not valid.";
 /** User.passwordHash is NOT NULL from before accounts; sign-in reads Account only, so new memberships hold this. */
 export const MEMBERSHIP_NO_PASSWORD = "account-login-only";
+
+/**
+ * Sentinel B2-01: does the invite / link creator still hold the authority it had? Locks the creator's membership row
+ * FOR SHARE, so a concurrent demotion (lockEmployeeAccess takes FOR UPDATE) waits for this accept or runs first.
+ * Must run inside runAsCompany(companyId).
+ */
+async function creatorStillAllowed(tx: Tx, creatorId: string, allowed: (role: UserRole) => boolean) {
+  const [creator] = await rawScoped<Array<{ role: UserRole; isActive: boolean; status: string }>>(tx as unknown as ScopedDb, "invite creator authority", (company) => Prisma.sql`
+    SELECT "role", "isActive", "status"::text AS "status" FROM "User" WHERE "id" = ${creatorId} AND ${company()} FOR SHARE`);
+  return Boolean(creator && creator.isActive && creator.status === "ACTIVE" && allowed(creator.role));
+}
 
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -84,7 +100,7 @@ export async function acceptInvite(accountId: string, token: unknown, options: {
   if (typeof token !== "string" || !TOKEN_SHAPE.test(token)) return { ok: false };
   const invite = await unscopedPrisma.userInvite.findUnique({
     where: { tokenHash: sha256Hex(token) },
-    select: { id: true, companyId: true, email: true, role: true, acceptedAt: true, revokedAt: true, expiresAt: true, company: { select: { status: true } } }
+    select: { id: true, companyId: true, email: true, role: true, createdById: true, acceptedAt: true, revokedAt: true, expiresAt: true, company: { select: { status: true } } }
   });
   const account = await loadAccount(accountId);
   if (!invite || !account || account.disabledAt) return { ok: false };
@@ -93,7 +109,8 @@ export async function acceptInvite(accountId: string, token: unknown, options: {
 
   let result: { id: string; status: "ACTIVE" | "PENDING"; created: boolean };
   try {
-    const claimed = await unscopedPrisma.$transaction(async (tx) => {
+    const claimed = await runAsCompany(invite.companyId, () => unscopedPrisma.$transaction(async (tx) => {
+      if (!(await creatorStillAllowed(tx, invite.createdById, (role) => canGrantRole(role, invite.role, invite.companyId)))) return null;
       const claim = await tx.userInvite.updateMany({
         where: { id: invite.id, companyId: invite.companyId, acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
         data: { acceptedAt: now, acceptedAccountId: account.id }
@@ -106,7 +123,7 @@ export async function acceptInvite(accountId: string, token: unknown, options: {
         actor: { id: membership.id, name: `${account.firstName} ${account.surname}`.trim(), role: invite.role }
       });
       return membership;
-    });
+    }));
     if (!claimed) return { ok: false };
     result = claimed;
   } catch (error) {
@@ -120,7 +137,7 @@ export async function acceptInvite(accountId: string, token: unknown, options: {
   return { ok: true, membershipId: result.id, companyId: invite.companyId, state: result.status === "ACTIVE" ? "active" : "pending" };
 }
 
-type LockedLink = { id: string; role: UserRole; requiresApproval: boolean; expiresAt: Date; maxUses: number | null; useCount: number; revokedAt: Date | null };
+type LockedLink = { id: string; createdById: string; role: UserRole; requiresApproval: boolean; expiresAt: Date; maxUses: number | null; useCount: number; revokedAt: Date | null };
 
 /** The caller (route) has already required a verified email. */
 export async function acceptJoinLink(accountId: string, token: unknown, options: { ip?: string | null; now?: Date } = {}): Promise<JoinResult> {
@@ -135,9 +152,10 @@ export async function acceptJoinLink(accountId: string, token: unknown, options:
     result = await runAsCompany(found.companyId, () => unscopedPrisma.$transaction(async (tx) => {
       // Row lock: parallel uses queue here, so useCount never passes maxUses.
       const [link] = await rawScoped<LockedLink[]>(tx as unknown as ScopedDb, "join link use", (company) => Prisma.sql`
-        SELECT "id", "role", "requiresApproval", "expiresAt", "maxUses", "useCount", "revokedAt"
+        SELECT "id", "createdById", "role", "requiresApproval", "expiresAt", "maxUses", "useCount", "revokedAt"
         FROM "JoinLink" WHERE "id" = ${found.id} AND ${company()} FOR UPDATE`);
       if (!link || link.revokedAt || link.expiresAt <= now) return null;
+      if (!(await creatorStillAllowed(tx, link.createdById, (role) => role === "ADMIN"))) return null;
       const existing = await tx.user.findFirst({ where: { companyId: found.companyId, accountId: account.id, status: { not: "REMOVED" } }, select: { id: true, status: true } });
       if (existing) return { id: existing.id, status: existing.status as "ACTIVE" | "PENDING", created: false }; // no-op, no use counted
       if (link.maxUses !== null && link.useCount >= link.maxUses) return null;

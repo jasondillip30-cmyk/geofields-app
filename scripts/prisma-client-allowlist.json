@@ -53,6 +53,7 @@
     "scripts/test-mc-unique-swap.ts": "multi-company test: base client to build two companies, scoped client and login route on top",
     "scripts/test-mc-password-reset.ts": "multi-company test: base client reads Account, AccountToken and LoginSession rows written by the password reset routes",
     "scripts/test-mc-invites.ts": "multi-company test: base client seeds a second company, accounts and memberships, and reads UserInvite, JoinLink, User and AuditLog rows written by the invite and join routes",
-    "scripts/test-mc-employees.ts": "multi-company test: base client seeds accounts and memberships, and reads User, UserInvite and AuditLog rows written by the employees routes"
+    "scripts/test-mc-employees.ts": "multi-company test: base client seeds accounts and memberships, and reads User, UserInvite and AuditLog rows written by the employees routes",
+    "scripts/test-mc-invite-authority.ts": "multi-company test: base client seeds accounts, memberships, invites and join links, and reads them back (Sentinel B2-01)"
   }
 }
