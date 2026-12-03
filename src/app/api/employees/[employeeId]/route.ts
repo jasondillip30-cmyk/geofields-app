@@ -11,6 +11,15 @@ import { requireCompanyId, withCompanyRequest } from "@/lib/db/company-context";
 // account); role and active changes follow rule 2, nobody changes their own (rule 3), the last ACTIVE Admin stays
 // (rule 4, rows locked in lockEmployeeAccess), and changes bump the membership sessionVersion and are audited (rule 5).
 
+type ProfileKey = "phone" | "title" | "profileImageUrl" | "currentAssignment";
+
+/** Left out: unchanged. A string: trimmed. Anything else (null): cleared. */
+function profileField(body: Record<string, unknown> | null, key: ProfileKey): Partial<Record<ProfileKey, string | null>> {
+  if (!body || body[key] === undefined) return {};
+  const value = body[key];
+  return { [key]: typeof value === "string" ? value.trim() : null };
+}
+
 async function handlePUT(
   request: NextRequest,
   { params }: { params: Promise<{ employeeId: string }> }
@@ -46,7 +55,9 @@ async function handlePUT(
       // isActive back on and put a not-yet-approved person into pickers).
       if (target.status !== "ACTIVE") throw new EmployeeAccessError("This person has not been approved yet. Approve them first.", 409);
       const nextRole = role ?? target.role;
-      const isActive = body?.isActive !== false;
+      // Sentinel B2-10: a field the request leaves out keeps its current value (a partial PUT never deactivates
+      // someone or blanks their profile by omission).
+      const isActive = body?.isActive === undefined ? target.isActive : body.isActive !== false;
       const isSafetyReviewer = resolveSafetyReviewerFlag(body?.isSafetyReviewer, nextRole, isActive, target.isSafetyReviewer);
       assertEmployeeChangeAllowed(actor, target, { role: nextRole, isActive, isSafetyReviewer, passwordChanged: false });
       assertLastAdminKept(activeAdminIds, target, { role: nextRole, isActive });
@@ -56,10 +67,10 @@ async function handlePUT(
         data: {
           fullName,
           ...(roleRef === undefined ? {} : { role: nextRole, roleId: roleRef?.id ?? null }),
-          phone: typeof body?.phone === "string" ? body.phone.trim() : null,
-          title: typeof body?.title === "string" ? body.title.trim() : null,
-          profileImageUrl: typeof body?.profileImageUrl === "string" ? body.profileImageUrl.trim() : null,
-          currentAssignment: typeof body?.currentAssignment === "string" ? body.currentAssignment.trim() : null,
+          ...profileField(body, "phone"),
+          ...profileField(body, "title"),
+          ...profileField(body, "profileImageUrl"),
+          ...profileField(body, "currentAssignment"),
           isActive,
           isSafetyReviewer,
           // Spec 3.2/3.3: role change and (de)activation end that user's sessions.
