@@ -7,9 +7,10 @@
 // - Invite: single use (atomic claim: not accepted, not revoked, not expired), bound to the invited email (the
 //   account's email must equal it); counts as email verification for that address only; ACTIVE membership with the
 //   invite's role (or reactivates a REMOVED one). Needs a usable company.
-// - Join link: a verified account (the route enforces it); not revoked, not expired, under maxUses (row lock, so 20
-//   parallel uses cannot pass the cap); PENDING when the link requires approval or the person was REMOVED (B2-11),
-//   else ACTIVE; the same account using it again is a no-op that does not count a use.
+// - Join link: not revoked, not expired, under maxUses (row lock, so 20 parallel uses cannot pass the cap); PENDING when
+//   the link requires approval, the person was REMOVED (B2-11) or (Wave 1, plan 9) the account's email is NOT verified, else
+//   ACTIVE; the same account using it again is a no-op that does not count a use. A join link never verifies an email; the
+//   approving Admin does (memberships.ts approveMembership, same transaction as the approval).
 // - Both (Sentinel B2-01): the creator's authority is re-checked at accept time, under a row lock: an invite needs
 //   its creator to be an ACTIVE, active member who may still grant the invite's role (rule 2); a join link needs
 //   its creator to still be an ACTIVE, active Admin. A revoked, demoted, deactivated or removed creator's open
@@ -169,13 +170,17 @@ export async function acceptInvite(accountId: string, token: unknown, options: {
 
 type LockedLink = { id: string; createdById: string; role: UserRole; requiresApproval: boolean; expiresAt: Date; maxUses: number | null; useCount: number; revokedAt: Date | null };
 
-/** The caller (route) has already required a verified email. */
+/**
+ * Wave 1 (staff-batch-plan section 9; Resend is deferred, so there is no verification mail): an UNVERIFIED account may use a
+ * join link, but only ever lands PENDING, whatever the link says. Nothing is verified here. The Admin who approves the
+ * membership (company-scoped) is what verifies the address. (Spec 3.1 used to refuse unverified accounts here.)
+ */
 export async function acceptJoinLink(accountId: string, token: unknown, options: { ip?: string | null; now?: Date } = {}): Promise<JoinResult> {
   const now = options.now ?? new Date();
   if (typeof token !== "string" || !TOKEN_SHAPE.test(token)) return { ok: false };
   const found = await unscopedPrisma.joinLink.findUnique({ where: { tokenHash: sha256Hex(token) }, select: { id: true, companyId: true, company: { select: { status: true } } } });
   const account = await loadAccount(accountId);
-  if (!found || !account || account.disabledAt || !account.emailVerifiedAt || found.company.status !== "ACTIVE") return { ok: false };
+  if (!found || !account || account.disabledAt || found.company.status !== "ACTIVE") return { ok: false };
 
   let result: Membership | null;
   try {
@@ -192,12 +197,13 @@ export async function acceptJoinLink(accountId: string, token: unknown, options:
       await tx.joinLink.update({ where: { id: link.id, companyId: found.companyId }, data: { useCount: { increment: 1 } } });
       // Sentinel B2-11: someone who was removed (or left) comes back by a join link only as PENDING, whatever the
       // link says; an Admin approves them again. An invite (an Admin's or a Manager's own decision) may reactivate.
-      const needsApproval = link.requiresApproval || existing?.status === "REMOVED";
+      // Wave 1 (plan 9): an unverified email is also always PENDING (the approving Admin verifies it).
+      const needsApproval = link.requiresApproval || existing?.status === "REMOVED" || !account.emailVerifiedAt;
       const membership = await upsertMembership(tx, found.companyId, account, link.role, needsApproval ? "PENDING" : "ACTIVE", { joinLinkId: link.id });
       await audit(tx, found.companyId, {
         entityType: "join_link", entityId: link.id, action: "join_link_used",
-        description: needsApproval ? "Asked to join with a join link (waiting for approval)." : "Joined with a join link.",
-        after: { membershipId: membership.id, role: link.role, status: membership.status },
+        description: needsApproval ? `Asked to join with a join link (waiting for approval${account.emailVerifiedAt ? "" : "; email not verified yet"}).` : "Joined with a join link.",
+        after: { membershipId: membership.id, role: link.role, status: membership.status, ...(account.emailVerifiedAt ? {} : { emailVerified: false }) },
         actor: { id: membership.id, name: `${account.firstName} ${account.surname}`.trim(), role: link.role }
       });
       return membership;

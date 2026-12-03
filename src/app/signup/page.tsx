@@ -51,7 +51,8 @@ export default function SignupPage() {
         return setError(payload.message);
       }
       if (response.status !== 202 && response.status !== 201) return setError(payload.message || "Could not create the account. Please retry.");
-      router.push(safeNextPath(payload.next) ?? (response.status === 201 ? "/login" : "/verify-email"));
+      // A join-link signup has no code to enter (nothing is mailed yet): sign in and ask to join; the approving Admin confirms the email.
+      router.push(link.kind === "join" ? "/login?next=/join" : safeNextPath(payload.next) ?? (response.status === 201 ? "/login" : "/verify-email"));
     } catch {
       setError("Could not reach the server. Please retry.");
     } finally {

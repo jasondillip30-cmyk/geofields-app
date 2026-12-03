@@ -6,11 +6,12 @@ import { requestClientIp } from "@/lib/auth/sign-in";
 import { withCompanyRequest } from "@/lib/db/company-context";
 import { inviteThrottleKeys, LOGIN_THROTTLED_MESSAGE, loginClientIp, releaseInviteAttempt, reserveInviteAttempt } from "@/lib/db/login-throttle";
 
-// Spec 3.3 item 3: the signed-in person uses a join link (/join/<token> POSTs here). A verified email is required
-// (spec 3.1: joining any company); otherwise 403 EMAIL_VERIFICATION_REQUIRED. The membership is PENDING until an
-// Admin approves when the link asks for approval. One failure message for everything.
+// Spec 3.3 item 3: the signed-in person uses a join link (/join/<token> POSTs here). Wave 1 (plan 9, Resend deferred): a
+// signed-in account whose email is not verified yet may use it too; it is then always PENDING, and the Admin who approves
+// the membership verifies the address. Otherwise PENDING until an Admin approves when the link asks for approval. One
+// failure message for everything.
 async function handlePOST(request: NextRequest) {
-  const auth = await requireSignedInAccount(request, { verifiedEmail: true });
+  const auth = await requireSignedInAccount(request);
   if (!auth.ok) return auth.response;
   const body = await request.json().catch(() => null);
   // Throttle (n:, DROPPABLE-THROTTLE): per client IP and per token, before the token is looked at.

@@ -19,7 +19,7 @@ const COPY: Record<Kind, { title: string; intro: string; action: string; api: st
     action: "Accept invite", api: "/api/invites/accept", failure: "This invite is not valid."
   },
   join: {
-    title: "Join a company", intro: "Sign in (or create an account and verify your email), then ask to join.",
+    title: "Join a company", intro: "Sign in (or create an account), then ask to join. An Admin of the company approves your request.",
     action: "Join", api: "/api/join/accept", failure: "This join link is not valid."
   }
 };
@@ -104,7 +104,7 @@ export function JoinCard({ kind, legacyToken }: { kind: Kind; legacyToken?: stri
   if (pending) {
     return (
       <Card title="Request sent">
-        <p className="mt-1 text-sm text-ink-600">An Admin of the company has to approve your request. You can sign in again once they have.</p>
+        <p className="mt-1 text-sm text-ink-600">An Admin of the company has to approve your request. You can sign in again once they have. Their approval also confirms your email address.</p>
       </Card>
     );
   }

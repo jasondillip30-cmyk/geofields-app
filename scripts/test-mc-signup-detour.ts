@@ -57,7 +57,7 @@ async function main() {
     await base.joinLink.create({ data: { companyId: COMPANY_A, tokenHash: sha(linkToken), role: "FIELD", requiresApproval: false, expiresAt: new Date(Date.now() + 86_400_000), createdById: admin.id } });
     const joinAs = async (jar: Jar, token = linkToken) => fx.json(joinAccept(fx.req("/api/join/accept", jar.gf_session ?? null, "POST", { token })));
 
-    // 1. Join link, code path. Before the code the account cannot join (verified-email rule); after it, same tab, no re-sign-in.
+    // 1. Join link, code path. Before the code the account could only ask to join (PENDING); after it, same tab, no re-sign-in.
     const s1 = await doSignup("joiner@example.invalid");
     assert.equal(s1.set.gf_session, undefined, "signup itself issues no session");
     assert.ok(s1.set.gf_signup);
@@ -82,9 +82,10 @@ async function main() {
       return post(loginRoute, "/api/auth/login", { email: "early@example.invalid", password: "detour long password" });
     })();
     assert.equal(unverifiedSession.body.next, "/verify-email");
+    // Wave 1 (plan 9): it MAY ask to join, but lands PENDING and stays unverified (the approving Admin verifies, see test-mc-approval-verifies).
     const early = await joinAs(unverifiedSession.set);
-    assert.equal(early.status, 403, "unverified: join refused");
-    assert.equal(early.body?.code, "EMAIL_VERIFICATION_REQUIRED");
+    assert.deepEqual([early.status, early.body?.state], [200, "pending"], "unverified: join request is PENDING");
+    assert.equal((await base.account.findUniqueOrThrow({ where: { email: "early@example.invalid" } })).emailVerifiedAt, null, "joining does not verify");
     void s2;
 
     // 3. Invite, link path (the button POST), same browser: signed in, Accept finishes.
@@ -140,7 +141,7 @@ async function main() {
     assert.equal(safeAuthPush("/login?next=//evil.example"), "/");
     assert.equal(safeAuthPush("//evil.example", "/login"), "/login");
     assert.equal(safeAuthPush("/choose-company"), "/choose-company");
-    console.log("signup detour passed: same-browser verification (code and link) signs in, so Join / Accept finish in the tab; unverified still refused; other browser, authenticator and disabled accounts go to /login; Admin enrolment still first");
+    console.log("signup detour passed: same-browser verification (code and link) signs in, so Join / Accept finish in the tab; unverified may only ask to join (PENDING); other browser, authenticator and disabled accounts go to /login; Admin enrolment still first");
   } finally {
     setAccountMailerForTests(null);
     await base.$disconnect();

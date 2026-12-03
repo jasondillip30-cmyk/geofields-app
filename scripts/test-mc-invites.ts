@@ -180,12 +180,20 @@ async function main() {
     assert.equal(linkRow.companyId, A);
     assert.ok(!JSON.stringify((await json(listLinks(req("/api/join-links", tAdminA)))).body).includes(linkToken));
 
-    // 6. A verified email is required (requireSignedInAccount verifiedEmail).
-    await mkAccount("unverified.joiner@example.invalid", false);
+    // 6. Wave 1 (plan 9): an UNVERIFIED account may use a join link but is always PENDING (even on an approval-free link) and is NOT
+    //    verified by it; a verified one on the same approval-free link is ACTIVE.
+    const freeLink = await json(createLink(req("/api/join-links", tAdminA, "POST", { role: "FIELD", requiresApproval: false })));
+    const freeToken = String(freeLink.body.data.path).replace("/join#token=", "");
+    const unverifiedJoiner = await mkAccount("unverified.joiner@example.invalid", false);
     const tUnverified = await signIn("unverified.joiner@example.invalid");
-    const needVerify = await json(joinRoute(req("/api/join/accept", tUnverified, "POST", { token: linkToken })));
-    assert.equal(needVerify.status, 403);
-    assert.equal(needVerify.body.code, "EMAIL_VERIFICATION_REQUIRED");
+    const unverifiedJoin = await json(joinRoute(req("/api/join/accept", tUnverified, "POST", { token: freeToken })));
+    assert.deepEqual([unverifiedJoin.status, unverifiedJoin.body.state], [200, "pending"], "unverified: PENDING even on a no-approval link");
+    const unverifiedMembership = await base.user.findFirstOrThrow({ where: { companyId: A, accountId: unverifiedJoiner.id } });
+    assert.deepEqual([unverifiedMembership.status, unverifiedMembership.isActive], ["PENDING", false]);
+    assert.equal((await base.account.findUniqueOrThrow({ where: { id: unverifiedJoiner.id } })).emailVerifiedAt, null, "a join link never verifies the email");
+    const verifiedJoiner = await mkAccount("verified.freejoiner@example.invalid");
+    const freeJoin = await json(joinRoute(req("/api/join/accept", await signIn(verifiedJoiner.email), "POST", { token: freeToken })));
+    assert.deepEqual([freeJoin.status, freeJoin.body.state], [200, "active"], "verified on a no-approval link: ACTIVE");
 
     // 7. maxUses under 20 parallel uses: exactly 5 PENDING memberships; the same account twice is a no-op.
     const joiners = await Promise.all(Array.from({ length: 20 }, (_, i) => mkAccount(`joiner${i}@example.invalid`)));
@@ -241,7 +249,7 @@ async function main() {
     const exp = await json(createLink(req("/api/join-links", tAdminB, "POST", { role: "FIELD" })));
     await base.joinLink.update({ where: { id: exp.body.data.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
     assert.deepEqual((await json(joinRoute(req("/api/join/accept", joinTokens[1], "POST", { token: String(exp.body.data.path).replace("/join#token=", "") })))).body, { message: JOIN_FAILURE_MESSAGE }, "expired link");
-    console.log("invites test passed: same-answer invites, bound single-use tokens, rule 2 + STAFF, join links (admin only, no elevated roles, verified email, maxUses under 20 parallel, revoke/expiry, no-op repeat), approval, two companies");
+    console.log("invites test passed: same-answer invites, bound single-use tokens, rule 2 + STAFF, join links (admin only, no elevated roles, unverified accounts forced PENDING, maxUses under 20 parallel, revoke/expiry, no-op repeat), approval, two companies");
   } finally {
     setAccountMailerForTests(null);
     await base.$disconnect();
