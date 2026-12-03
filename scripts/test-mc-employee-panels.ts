@@ -56,13 +56,13 @@ async function main() {
     // Create exactly as the panel sends it (number fields from inputs; empty max uses = null).
     const made = await fx.json(createLink(fx.req("/api/join-links", tAdmin, "POST", { role: "FIELD", requiresApproval: true, expiresInDays: Number("7"), maxUses: null })));
     assert.equal(made.status, 201, JSON.stringify(made.body));
-    assert.match(made.body!.data.path, /^\/join\/[A-Za-z0-9_-]{43}$/, "the panel shows origin + path once");
+    assert.match(made.body!.data.path, /^\/join#token=[A-Za-z0-9_-]{43}$/, "the panel shows origin + path once (token in the fragment, S3)");
     const listed = await fx.json(listLinks(fx.req("/api/join-links", tAdmin)));
     assert.deepEqual(listed.body!.data.map((l: { id: string; useCount: number; revokedAt: null }) => [l.id, l.useCount, l.revokedAt]), [[made.body!.data.id, 0, null]]);
     assert.equal((await fx.json(createLink(fx.req("/api/join-links", tAdmin, "POST", { role: "FIELD", requiresApproval: true, expiresInDays: 15, maxUses: null })))).status, 400, "over the panel's max is refused");
     assert.equal((await fx.json(listLinks(fx.req("/api/join-links", tManager)))).status, 403, "Managers do not get the join-link panel data");
 
-    const token = String(made.body!.data.path).replace("/join/", "");
+    const token = String(made.body!.data.path).replace("/join#token=", "");
     for (const j of joiners) assert.equal((await acceptJoinLink(j.id, token)).ok, true);
     const people = await fx.json(listEmployees(fx.req("/api/employees", tAdmin)));
     const waiting = people.body!.data.filter((e: { status: string }) => e.status === "PENDING");

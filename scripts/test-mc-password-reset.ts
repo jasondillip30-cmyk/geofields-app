@@ -42,7 +42,7 @@ async function main() {
   const set = (token: unknown, password: string) => post(confirm, "/api/auth/password-reset/confirm", { token, password });
   const tokenOf = (m: AccountMail | undefined) => {
     assert.ok(m && m.kind === "password_reset");
-    return new URL("http://x" + m.linkPath).searchParams.get("token")!;
+    return new URLSearchParams(new URL("http://x" + m.linkPath).hash.slice(1)).get("token")!;
   };
   try {
     assert.equal(await base.account.count(), 0, "start with an empty disposable database");
@@ -60,7 +60,7 @@ async function main() {
     assert.equal(mail.length, 1);
     assert.equal(mail[0].to, acct.email);
     const t1 = tokenOf(mail[0]);
-    assert.match(mail[0].kind === "password_reset" ? mail[0].linkPath : "", /^\/reset-password\?token=[A-Za-z0-9_-]{43}$/);
+    assert.match(mail[0].kind === "password_reset" ? mail[0].linkPath : "", /^\/reset-password#token=[A-Za-z0-9_-]{43}$/);
     const rows = await base.accountToken.findMany({ where: { accountId: acct.id, kind: "PASSWORD_RESET" } });
     assert.equal(rows.length, 1);
     assert.equal(rows[0].linkTokenHash, sha256(t1));

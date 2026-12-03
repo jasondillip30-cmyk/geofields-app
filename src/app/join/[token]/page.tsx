@@ -1,6 +1,8 @@
 import { JoinCard } from "@/app/invite/join-shared";
 
-export default async function JoinPage({ params }: { params: Promise<{ token: string }> }) {
+// Legacy link shape (/join/<token>), from before Sentinel S3: the card stores the token for this tab and replaces the
+// address with /join at once. New links are /join#token=..., served by src/app/join/page.tsx.
+export default async function JoinTokenPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  return <JoinCard kind="join" token={token} />;
+  return <JoinCard kind="join" legacyToken={token} />;
 }

@@ -2,9 +2,10 @@
 
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 
 import { BUTTON, Card, INPUT } from "@/app/verify-email/verify-shared";
+import { forgetStoredToken, takeTokenFromLocation } from "@/lib/auth/token-links";
 
 export default function ResetPasswordPage() {
   return (
@@ -17,11 +18,11 @@ export default function ResetPasswordPage() {
 // Spec 3.1 password reset, step 2: the emailed link opens this page; nothing is used until the form is sent.
 function ResetPasswordContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  // Read the token once, then take it out of the address bar and history (Sentinel B2-09).
-  const [token] = useState(() => searchParams.get("token") || "");
+  // The token is in the URL fragment (never sent to the server, Sentinel S3); read it once, then strip the address
+  // to /reset-password so it is not left in the address bar or history (B2-09).
+  const [token, setToken] = useState("");
   useEffect(() => {
-    if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
+    setToken(takeTokenFromLocation("reset"));
   }, []);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -37,6 +38,7 @@ function ResetPasswordContent() {
       });
       const payload = (await response.json().catch(() => ({}))) as { message?: string; next?: string };
       if (!response.ok) return setError(payload.message || "This reset link is not valid or has expired.");
+      forgetStoredToken("reset");
       router.push(payload.next || "/login");
     } finally {
       setLoading(false);

@@ -24,7 +24,7 @@ async function main() {
   const base = new PrismaClient();
   const fx = memberFixtures(base);
   const links = new Map<string, string>();
-  setAccountMailerForTests({ async send(mail) { if (mail.kind === "invite") links.set(mail.to, mail.linkPath.split("/").pop()!); } });
+  setAccountMailerForTests({ async send(mail) { if (mail.kind === "invite") links.set(mail.to, mail.linkPath.split("#token=")[1]); } });
   try {
     assert.equal(await base.account.count(), 0, "start with an empty disposable database");
     const admin = await fx.member(COMPANY_A, "admin", "ADMIN");
@@ -57,7 +57,7 @@ async function main() {
     // A second Admin creates a join link, then is removed through the remove route: the link is revoked.
     const made = await fx.json(createLink(fx.req("/api/join-links", await fx.token(admin2.id), "POST", { role: "FIELD", requiresApproval: false })));
     assert.equal(made.status, 201);
-    const linkToken = String(made.body!.data.path).replace("/join/", "");
+    const linkToken = String(made.body!.data.path).replace("/join#token=", "");
     assert.equal((await fx.json(remove(fx.req(`/api/members/${admin2.id}/remove`, await fx.token(admin.id), "POST", {}), fx.params({ membershipId: admin2.id })))).status, 200);
     const listed = await fx.json(listLinks(fx.req("/api/join-links", await fx.token(admin.id))));
     assert.ok(listed.body!.data.every((l: { revokedAt: string | null }) => l.revokedAt), "the removed Admin's link shows as revoked");

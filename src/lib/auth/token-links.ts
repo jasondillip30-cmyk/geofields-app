@@ -1,0 +1,54 @@
+// Links that carry a secret token (Sentinel S3): the token rides in the URL fragment (`#token=`), which browsers
+// never send to the server, so it stays out of request logs, edge logs and Referer headers. The page reads it,
+// keeps it in this tab's sessionStorage (so a sign-in detour through /login?next=/invite still finds it), and
+// replaces the address with the tokenless page path, so it is not left in the address bar or history either.
+export type TokenLinkKind = "invite" | "join" | "reset";
+
+export const TOKEN_LINK_PAGES: Record<TokenLinkKind, string> = { invite: "/invite", join: "/join", reset: "/reset-password" };
+
+/** Server side: the path that goes in the email or the "shown once" box. */
+export function tokenLinkPath(kind: TokenLinkKind, token: string) {
+  return `${TOKEN_LINK_PAGES[kind]}#token=${token}`;
+}
+
+/** The token out of a link path built by tokenLinkPath (tests, and the legacy /invite/<token> shape). */
+export function tokenFromLinkPath(path: string) {
+  const hash = path.indexOf("#token=");
+  if (hash >= 0) return path.slice(hash + "#token=".length);
+  return path.split("?")[0].split("/").pop() ?? "";
+}
+
+const storageKey = (kind: TokenLinkKind) => `gf.pending-token.${kind}`;
+
+/**
+ * Browser only (call from an effect). Takes the token from the fragment (or, for links made before this change,
+ * from `legacy`: the old path segment or `?token=`), stores it for this tab and strips the URL to the bare page
+ * path. Returns the token for this page, or "" when there is none.
+ */
+export function takeTokenFromLocation(kind: TokenLinkKind, legacy?: string | null): string {
+  const fromHash = new URLSearchParams(window.location.hash.slice(1)).get("token");
+  const fromQuery = new URLSearchParams(window.location.search).get("token");
+  const token = fromHash || legacy || fromQuery || null;
+  try {
+    if (token) window.sessionStorage.setItem(storageKey(kind), token);
+  } catch {
+    // storage blocked: the token still works for this page view
+  }
+  const page = TOKEN_LINK_PAGES[kind];
+  if (window.location.pathname !== page || window.location.search || window.location.hash) window.history.replaceState(null, "", page);
+  if (token) return token;
+  try {
+    return window.sessionStorage.getItem(storageKey(kind)) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** Forget the stored token once it has been used (or definitely failed). */
+export function forgetStoredToken(kind: TokenLinkKind) {
+  try {
+    window.sessionStorage.removeItem(storageKey(kind));
+  } catch {
+    // nothing stored
+  }
+}

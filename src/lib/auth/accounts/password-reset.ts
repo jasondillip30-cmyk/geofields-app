@@ -13,6 +13,7 @@ import { getAccountMailer, type AccountMail } from "@/lib/auth/accounts/mailer";
 import { runAfterResponse } from "@/lib/after-response";
 import { hashAccountPassword } from "@/lib/auth/accounts/passwords";
 import { accountSessionVersionBump } from "@/lib/auth/session-version";
+import { tokenLinkPath } from "@/lib/auth/token-links";
 
 export const RESET_TTL_MS = 30 * 60 * 1000;
 export const RESET_GAP_MS = 60 * 1000;
@@ -52,7 +53,7 @@ export async function requestPasswordReset(email: string, options: { ip?: string
     await tx.accountToken.updateMany({ where: { accountId: account.id, kind: "PASSWORD_RESET", usedAt: null, revokedAt: null }, data: { revokedAt: now } });
     await tx.accountToken.create({ data: { kind: "PASSWORD_RESET", accountId: account.id, email: account.email, linkTokenHash: sha256Hex(token), sentAt: now, expiresAt } });
   });
-  return (await sendQuietly({ kind: "password_reset", to: account.email, linkPath: `${RESET_PAGE}?token=${token}`, expiresAt })) ? "sent" : "send_failed";
+  return (await sendQuietly({ kind: "password_reset", to: account.email, linkPath: tokenLinkPath("reset", token), expiresAt })) ? "sent" : "send_failed";
 }
 
 export type ResetConfirmResult = { ok: true; accountId: string } | { ok: false };

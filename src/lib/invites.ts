@@ -10,6 +10,7 @@ import { getAccountMailer } from "@/lib/auth/accounts/mailer";
 import { canGrantRole, joinLinkRoleAllowed } from "@/lib/auth/member-rules";
 import { requireCompanyId } from "@/lib/db/company-context";
 import { prisma } from "@/lib/prisma";
+import { tokenLinkPath } from "@/lib/auth/token-links";
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const INVITE_SENT_MESSAGE = "Invite sent.";
@@ -50,7 +51,7 @@ export async function createInvite(actor: InviteActor, email: string, role: User
   });
   if (!company) return;
   // The mail names only this company, the inviter and the link (spec 3.3); stub until Resend is configured.
-  await getAccountMailer().send({ kind: "invite", to: email, companyName: company.name, inviterName: actor.name, linkPath: `${INVITE_PAGE}/${token}`, expiresAt });
+  await getAccountMailer().send({ kind: "invite", to: email, companyName: company.name, inviterName: actor.name, linkPath: tokenLinkPath("invite", token), expiresAt });
 }
 
 export async function listOpenInvites(now = new Date()) {
@@ -102,7 +103,7 @@ export async function createJoinLink(actor: InviteActor, input: JoinLinkInput, n
     });
     return created;
   });
-  return { ...link, path: `${JOIN_PAGE}/${token}` };
+  return { ...link, path: tokenLinkPath("join", token) };
 }
 
 export async function listJoinLinks() {

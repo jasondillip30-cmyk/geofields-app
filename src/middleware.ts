@@ -15,11 +15,12 @@ function isPublicPath(pathname: string) {
   return publicPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
-// Pages whose URL carries a secret token (Sentinel B2-09): never send it on as a Referer to images, links or fonts.
-const tokenPages = ["/reset-password", "/invite/", "/join/"];
+// Pages that handle a secret token (Sentinel B2-09, S3): never send anything on as a Referer to images, links or
+// fonts. New links carry the token in the fragment (/invite#token=...); the old path shape is still covered.
+const tokenPages = ["/reset-password", "/invite", "/join"];
 
 function isTokenPage(pathname: string) {
-  return tokenPages.some((path) => (path.endsWith("/") ? pathname.startsWith(path) : pathname === path || pathname.startsWith(`${path}/`)));
+  return tokenPages.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
 function normalizeAuthPath(pathname: string) {

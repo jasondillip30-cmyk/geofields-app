@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { useRole } from "@/components/layout/role-provider";
 import { BUTTON, Card } from "@/app/verify-email/verify-shared";
+import { forgetStoredToken, takeTokenFromLocation, TOKEN_LINK_PAGES } from "@/lib/auth/token-links";
 
 type Kind = "invite" | "join";
 
@@ -20,8 +21,12 @@ const COPY: Record<Kind, { title: string; intro: string; action: string; api: st
   }
 };
 
-/** Spec 3.3: /invite/<token> and /join/<token>. Opening the page uses nothing; the button POSTs the token. */
-export function JoinCard({ kind, token }: { kind: Kind; token: string }) {
+/**
+ * Spec 3.3: /invite#token=... and /join#token=... (Sentinel S3: the token is in the fragment, read in the browser,
+ * kept for this tab and stripped from the URL; the old /invite/<token> shape still works and is stripped the same
+ * way). Opening the page uses nothing; the button POSTs the token (the exchange is a POST body, never a URL).
+ */
+export function JoinCard({ kind, legacyToken }: { kind: Kind; legacyToken?: string }) {
   const copy = COPY[kind];
   const router = useRouter();
   const { refreshSession } = useRole();
@@ -30,7 +35,12 @@ export function JoinCard({ kind, token }: { kind: Kind; token: string }) {
   const [verify, setVerify] = useState(false);
   const [pending, setPending] = useState(false);
   const [loading, setLoading] = useState(false);
-  const here = `/${kind}/${token}`;
+  const [token, setToken] = useState("");
+  useEffect(() => {
+    setToken(takeTokenFromLocation(kind, legacyToken));
+  }, [kind, legacyToken]);
+  // ?next= names the bare page, never the token (the token waits in this tab's sessionStorage).
+  const here = TOKEN_LINK_PAGES[kind];
 
   async function accept() {
     setLoading(true);
@@ -42,7 +52,11 @@ export function JoinCard({ kind, token }: { kind: Kind; token: string }) {
       const payload = (await response.json().catch(() => ({}))) as { message?: string; code?: string; membershipId?: string; state?: string };
       if (response.status === 401) return setSignIn(true);
       if (response.status === 403 && payload.code === "EMAIL_VERIFICATION_REQUIRED") return setVerify(true);
-      if (!response.ok || !payload.membershipId) return setError(payload.message || copy.failure);
+      if (!response.ok || !payload.membershipId) {
+        if (response.status === 400) forgetStoredToken(kind);
+        return setError(payload.message || copy.failure);
+      }
+      forgetStoredToken(kind);
       if (payload.state !== "active") return setPending(true);
       const switched = await fetch("/api/account/switch", {
         method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ membershipId: payload.membershipId })

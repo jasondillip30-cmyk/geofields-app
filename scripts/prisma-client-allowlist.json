@@ -64,6 +64,7 @@
     "scripts/test-mc-remove-invite-creator.ts": "multi-company test: base client seeds memberships, checks the createdBy FK and reads UserInvite/JoinLink/AuditLog rows (block 3 item 2)",
     "scripts/test-mc-picker-pending.ts": "multi-company test: base client seeds three companies, accounts and ACTIVE/PENDING/REMOVED memberships (block 3 item 3)",
     "scripts/test-mc-employee-panels.ts": "multi-company test: base client seeds memberships and accounts and reads User rows (block 3 item 4)",
-    "scripts/test-mc-active-member-pickers.ts": "multi-company test: base client seeds memberships with inconsistent status/isActive (Sentinel S1)"
+    "scripts/test-mc-active-member-pickers.ts": "multi-company test: base client seeds memberships with inconsistent status/isActive (Sentinel S1)",
+    "scripts/test-mc-token-links.ts": "multi-company test: base client seeds a membership and an account for the link shapes (Sentinel S3)"
   }
 }

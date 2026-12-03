@@ -97,7 +97,7 @@ async function main() {
     assert.equal(mail.length, 3);
     assert.equal(mail[0].to, "newbie@example.invalid");
     assert.ok(mail[0].kind === "invite" && mail[0].companyName && !JSON.stringify(mail[0]).includes("MC Invites B"), "mail names only this company");
-    const newbieToken = tokenFrom(mail[0], "/invite/");
+    const newbieToken = tokenFrom(mail[0], "/invite#token=");
     const invRow = await base.userInvite.findFirstOrThrow({ where: { email: "newbie@example.invalid" } });
     assert.equal(invRow.companyId, A, "client companyId ignored (rule 1)");
     assert.equal(invRow.tokenHash, sha256(newbieToken));
@@ -114,7 +114,7 @@ async function main() {
     const nobodyRows = await base.userInvite.findMany({ where: { email: "nobody@example.invalid" }, orderBy: { createdAt: "asc" } });
     assert.equal(nobodyRows.length, 2);
     assert.ok(nobodyRows[0].revokedAt && !nobodyRows[1].revokedAt);
-    const staleToken = tokenFrom(mail[1], "/invite/");
+    const staleToken = tokenFrom(mail[1], "/invite#token=");
 
     // 3. Accept: middleware lets an account token reach the accept route; wrong email, revoked token, garbage: same message.
     const tNewbie = await signIn("newbie@example.invalid");
@@ -141,13 +141,13 @@ async function main() {
 
     // 4. Expired and revoked invites; revoke is scoped (B cannot revoke A's invite: 404).
     await json(invite(req("/api/invites", tAdminA, "POST", { email: "late@example.invalid", role: "FIELD" })));
-    const lateToken = tokenFrom(mail.at(-1), "/invite/");
+    const lateToken = tokenFrom(mail.at(-1), "/invite#token=");
     await base.userInvite.update({ where: { tokenHash: sha256(lateToken) }, data: { expiresAt: new Date(Date.now() - 1000) } });
     await mkAccount("late@example.invalid");
     const tLate = await signIn("late@example.invalid");
     assert.deepEqual((await json(acceptInviteRoute(req("/api/invites/accept", tLate, "POST", { token: lateToken })))).body, { message: INVITE_FAILURE_MESSAGE }, "expired");
     await json(invite(req("/api/invites", tAdminA, "POST", { email: "late@example.invalid", role: "FIELD" })));
-    const late2 = tokenFrom(mail.at(-1), "/invite/");
+    const late2 = tokenFrom(mail.at(-1), "/invite#token=");
     const late2Row = await base.userInvite.findUniqueOrThrow({ where: { tokenHash: sha256(late2) } });
     assert.equal((await json(revokeInviteRoute(req("/api/invites", tAdminB, "DELETE", { inviteId: late2Row.id })))).status, 404, "other company's invite");
     assert.equal((await json(revokeInviteRoute(req("/api/invites", tAdminA, "DELETE", { inviteId: late2Row.id })))).status, 200);
@@ -162,13 +162,13 @@ async function main() {
     assert.equal((await json(createLink(req("/api/join-links", tAdminA, "POST", { role: "FIELD", expiresInDays: 15 })))).status, 400, "join links last 14 days at most (B2-09)");
     const longest = await json(createLink(req("/api/join-links", tAdminA, "POST", { role: "FIELD", expiresInDays: 14 })));
     assert.equal(longest.status, 201, "14 days is allowed");
-    await base.joinLink.update({ where: { tokenHash: sha256(String(longest.body.data.path).replace("/join/", "")) }, data: { revokedAt: new Date() } });
+    await base.joinLink.update({ where: { tokenHash: sha256(String(longest.body.data.path).replace("/join#token=", "")) }, data: { revokedAt: new Date() } });
     assert.equal((await json(createLink(req("/api/join-links", tAdminA, "POST", { role: "FIELD", maxUses: 0 })))).status, 400);
     await assert.rejects(base.$executeRawUnsafe(`INSERT INTO "JoinLink" (id, "companyId", "tokenHash", role, "expiresAt", "createdById") VALUES ('jl_bad', $1, 'h-bad', 'MANAGER', now() + interval '1 day', $2)`, A, adminA.id), /JoinLink_role_check/);
     const made = await json(createLink(req("/api/join-links", tAdminA, "POST", { role: "OFFICE", maxUses: 5, companyId: B })));
     assert.equal(made.status, 201);
     assert.equal(made.body.data.requiresApproval, true, "PENDING by default");
-    const linkToken = String(made.body.data.path).replace("/join/", "");
+    const linkToken = String(made.body.data.path).replace("/join#token=", "");
     const linkRow = await base.joinLink.findUniqueOrThrow({ where: { tokenHash: sha256(linkToken) } });
     assert.equal(linkRow.companyId, A);
     assert.ok(!JSON.stringify((await json(listLinks(req("/api/join-links", tAdminA)))).body).includes(linkToken));
@@ -221,7 +221,7 @@ async function main() {
 
     // 9. Expiry and revocation of links; an approval-free link gives ACTIVE; two companies, two memberships.
     const open = await json(createLink(req("/api/join-links", tAdminB, "POST", { role: "FIELD", requiresApproval: false })));
-    const openToken = String(open.body.data.path).replace("/join/", "");
+    const openToken = String(open.body.data.path).replace("/join#token=", "");
     const both = joiners[0];
     const tBoth = joinTokens[0];
     const inB = await json(joinRoute(req("/api/join/accept", tBoth, "POST", { token: openToken })));
@@ -233,7 +233,7 @@ async function main() {
     assert.deepEqual((await json(joinRoute(req("/api/join/accept", joinTokens[1], "POST", { token: openToken })))).body, { message: JOIN_FAILURE_MESSAGE }, "revoked link");
     const exp = await json(createLink(req("/api/join-links", tAdminB, "POST", { role: "FIELD" })));
     await base.joinLink.update({ where: { id: exp.body.data.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
-    assert.deepEqual((await json(joinRoute(req("/api/join/accept", joinTokens[1], "POST", { token: String(exp.body.data.path).replace("/join/", "") })))).body, { message: JOIN_FAILURE_MESSAGE }, "expired link");
+    assert.deepEqual((await json(joinRoute(req("/api/join/accept", joinTokens[1], "POST", { token: String(exp.body.data.path).replace("/join#token=", "") })))).body, { message: JOIN_FAILURE_MESSAGE }, "expired link");
     console.log("invites test passed: same-answer invites, bound single-use tokens, rule 2 + STAFF, join links (admin only, no elevated roles, verified email, maxUses under 20 parallel, revoke/expiry, no-op repeat), approval, two companies");
   } finally {
     setAccountMailerForTests(null);
