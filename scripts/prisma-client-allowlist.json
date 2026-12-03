@@ -1,6 +1,7 @@
 {
   "_comment": "Files allowed to call `new PrismaClient(`. Everything else must use the exported client (src/lib/prisma.ts; phase 2: the company-scoped one). Enforced by ESLint (eslint.config.mjs) and arch:guard (scripts/lib/prisma-client-guard.ts). Adding a file needs a reason and a Sentinel review.",
   "files": {
+    "scripts/test-mc-reset-throttle.ts": "multi-company test (DROPPABLE-THROTTLE): base client seeds Account rows and ages AccountToken rows for the reset send throttle",
     "src/lib/db/unscoped.ts": "the one plain client; src/lib/prisma.ts wraps it in the company scope, and only the unscoped-prisma allowlist may import it directly",
     "prisma/seed.ts": "synthetic seed, behind the seed-safety and prod-host guards (db:seed:synthetic)",
     "scripts/vercel-preview-db-setup.ts": "Preview-only build step, guarded by the preview host check",
