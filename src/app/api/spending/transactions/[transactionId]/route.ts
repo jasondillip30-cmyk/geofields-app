@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import {
@@ -24,6 +25,8 @@ async function handlePATCH(
   if (!auth.ok) {
     return auth.response;
   }
+  // expenses:manual is capture; totals and transactions are money (dec4 §1 cost toggle).
+  if (!(await canSeeCosts(auth.session.role))) return NextResponse.json({ message: "Forbidden: costs are hidden for your role." }, { status: 403 });
 
   const { transactionId } = await params;
   if (!transactionId) {

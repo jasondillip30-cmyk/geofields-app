@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { EntryApprovalStatus, Prisma } from "@prisma/client";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { withPayVisibility } from "@/lib/pay-visibility-server";
 import { withFinancialExpenseApproval } from "@/lib/financial-approval-policy";
 import { debugLog } from "@/lib/observability";
@@ -22,6 +23,8 @@ async function getHandler(request: NextRequest) {
   if (!auth.ok) {
     return auth.response;
   }
+  // expenses:manual is capture; totals and transactions are money (dec4 §1 cost toggle).
+  if (!(await canSeeCosts(auth.session.role))) return NextResponse.json({ message: "Forbidden: costs are hidden for your role." }, { status: 403 });
 
   const fromDate = parseDateOrNull(request.nextUrl.searchParams.get("from"));
   const toDate = parseDateOrNull(request.nextUrl.searchParams.get("to"), true);

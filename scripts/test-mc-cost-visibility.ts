@@ -22,6 +22,8 @@ import * as summaryReport from "../src/app/api/summary-report/route";
 import * as dashboard from "../src/app/api/dashboard/summary/route";
 import * as expensesApi from "../src/app/api/expenses/route";
 import * as invExpenses from "../src/app/api/inventory/expenses/route";
+import * as expenseById from "../src/app/api/expenses/[expenseId]/route";
+import * as expenseAnalytics from "../src/app/api/expenses/analytics/route";
 import { canAccess } from "../src/lib/auth/permissions";
 import { canAccessWithCosts, DEFAULT_COST_VISIBILITY, redactCostFields } from "../src/lib/cost-visibility";
 import fs from "node:fs";
@@ -157,13 +159,37 @@ async function main() {
       ["payments", await call(`/api/projects/${pRoute.id}/invoices/${inv.id}/payments`, payments.GET as never, fx.params({ projectId: pRoute.id, invoiceId: inv.id }))],
       ["invoice create", await call(`/api/projects/${pRoute.id}/invoices`, invoices.POST as never, pid, "POST", { invoiceNumber: "COST-INV-2", issueDate: "2026-01-03", amount: 10 })],
       ["change order create", await call(`/api/projects/${pRoute.id}/commercials/change-orders`, changeOrders.POST as never, pid, "POST", { description: "x", addedValue: 10 })],
-      ["expenses", await as(A, "/api/expenses", expensesApi.GET as never)],
       ["inventory expenses", await as(A, "/api/inventory/expenses", invExpenses.GET as never)]
     ] as const) {
       assert.equal(res.status, 403, `${name}: denied for an Admin whose costs are OFF`);
       assert.match(JSON.stringify(res.body), /costs are hidden/, name);
     }
     assert.equal(await base.projectInvoice.count({ where: { projectId: pRoute.id } }), 1, "the denied invoice create wrote nothing");
+    // ---- expenses:manual is capture (product call): own rows yes, others' rows and totals no, edits only while pending ----
+    const exp = (who: string, status: string, amount: number) => base.expense.create({ data: { companyId: COMPANY_A, date: new Date("2026-02-01"), amount, category: "Fuel", entrySource: "MANUAL", enteredByUserId: who, approvalStatus: status } as never });
+    const ownPending = await exp(A, "SUBMITTED", 1201.5);
+    const ownRejected = await exp(A, "REJECTED", 1302.5);
+    const others = await exp(users.OFFICE.id, "SUBMITTED", 3803.5);
+    const eid = (id: string) => fx.params({ expenseId: id });
+    const myList = await as(A, "/api/expenses", expensesApi.GET as never);
+    assert.equal(myList.status, 200, JSON.stringify(myList.body).slice(0, 200));
+    assert.deepEqual(myList.body!.data.map((x: Json) => x.id).sort(), [ownPending.id, ownRejected.id].sort(), "costs OFF: only my own rows");
+    assert.equal(myList.body!.data.find((x: Json) => x.id === ownPending.id).amount, 1201.5, "my own amount is shown");
+    assert.doesNotMatch(JSON.stringify(myList.body), /3803/, "another person's amount never appears");
+    assert.equal(myList.body!.meta.totalExpenses, "hidden", "totals hidden");
+    assert.equal((await call(`/api/expenses/${others.id}`, expenseById.GET as never, eid(others.id))).status, 404, "someone else's row: not found");
+    assert.equal((await call(`/api/expenses/${ownPending.id}`, expenseById.GET as never, eid(ownPending.id))).status, 200, "my row: shown");
+    const edit = { date: "2026-02-02", amount: 1250, category: "Fuel" };
+    assert.equal((await call(`/api/expenses/${others.id}`, expenseById.PUT as never, eid(others.id), "PUT", edit)).status, 404, "cannot edit someone else's row");
+    assert.equal((await base.expense.findUniqueOrThrow({ where: { id: others.id } })).amount, 3803.5);
+    const editRejected = await call(`/api/expenses/${ownRejected.id}`, expenseById.PUT as never, eid(ownRejected.id), "PUT", edit);
+    assert.deepEqual([editRejected.status, (await base.expense.findUniqueOrThrow({ where: { id: ownRejected.id } })).amount], [409, 1302.5], "my row but not pending: locked");
+    const editPending = await call(`/api/expenses/${ownPending.id}`, expenseById.PUT as never, eid(ownPending.id), "PUT", edit);
+    assert.equal(editPending.status, 200, JSON.stringify(editPending.body).slice(0, 200));
+    assert.equal((await base.expense.findUniqueOrThrow({ where: { id: ownPending.id } })).amount, 1250, "my pending row: edited");
+    const created = await as(A, "/api/expenses", expensesApi.POST as never, "POST", { date: "2026-02-03", amount: 77, category: "Fuel", mode: "submit" });
+    assert.ok([200, 201].includes(created.status), `costs OFF can still submit a manual expense: ${JSON.stringify(created.body).slice(0, 200)}`);
+    assert.equal((await as(A, "/api/expenses/analytics", expenseAnalytics.GET as never)).status, 403, "expense analytics (totals) hidden");
     const stat = await call(`/api/drilling-reports/${draft.id}/status`, reportStatus.POST as never, fx.params({ reportId: draft.id }), "POST", { action: "submit" });
     assert.equal(stat.status, 200, JSON.stringify(stat.body).slice(0, 300));
     assert.doesNotMatch(JSON.stringify(stat.body), money, "drill report status echo: no billable amount");

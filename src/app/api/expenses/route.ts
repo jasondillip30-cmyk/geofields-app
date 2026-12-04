@@ -2,6 +2,8 @@ import type { EntryApprovalStatus, Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { redactCostFields } from "@/lib/cost-visibility";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { withPayVisibility } from "@/lib/pay-visibility-server";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { isSupportedExpenseCategory } from "@/lib/expense-categories";
@@ -63,9 +65,13 @@ async function getHandler(request: NextRequest) {
     recognizedOnly
   };
 
+  // expenses:manual is capture: with costs OFF the list is the caller's own rows only, and the totals are hidden.
+  const costsVisible = await canSeeCosts(auth.session.role);
+  const ownOnly: Prisma.ExpenseWhereInput = costsVisible ? {} : { enteredByUserId: auth.session.userId };
   const where: Prisma.ExpenseWhereInput = expenseId
-    ? { id: expenseId }
+    ? { id: expenseId, ...ownOnly }
     : {
+        ...ownOnly,
         ...(clientId ? { clientId } : {}),
         ...(rigId ? { rigId } : {}),
         ...(projectId ? { projectId } : {}),
@@ -133,7 +139,7 @@ async function getHandler(request: NextRequest) {
 
   return NextResponse.json({
     data: expenses.map(serializeExpenseForClient),
-    meta: {
+    meta: redactCostFields({
       appliedFilters,
       expenseRecordCount: statsInput.length,
       recognizedExpenseRecordCount: aggregateRows.length,
@@ -143,7 +149,7 @@ async function getHandler(request: NextRequest) {
       statusCounts,
       counts: { total: aggregateRows.length, ...statusCounts },
       ...(paging ? { paging: listPagingMetaForAppliedWindow(paging, page.nextCursor, date) } : {})
-    }
+    }, costsVisible)
   });
 }
 

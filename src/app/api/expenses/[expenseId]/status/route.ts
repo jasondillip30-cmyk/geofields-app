@@ -3,6 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { canManageExpenseApprovalActions } from "@/lib/auth/approval-policy";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
+import { costsOffExpenseAccess } from "@/lib/expense-capture-visibility";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { PROJECT_OPERATING_COST_SOURCE } from "@/lib/project-operating-cost-policy";
 import { prisma } from "@/lib/prisma";
@@ -52,6 +54,11 @@ async function handlePOST(
 
   if (!existing) {
     return NextResponse.json({ message: "Expense not found." }, { status: 404 });
+  }
+  // costs OFF: only submitting your own row; approving, rejecting or reopening means seeing other people's amounts.
+  if (!(await canSeeCosts(auth.session.role))) {
+    if (costsOffExpenseAccess(existing, auth.session.userId, false) !== "ok") return NextResponse.json({ message: "Expense not found." }, { status: 404 });
+    if (action !== "submit") return NextResponse.json({ message: "Forbidden: costs are hidden for your role." }, { status: 403 });
   }
   if (existing.entrySource === PROJECT_OPERATING_COST_SOURCE) {
     return NextResponse.json({ message: "Correct this posting in Project Operating Costs." }, { status: 409 });

@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
+import { costsOffExpenseAccess } from "@/lib/expense-capture-visibility";
 import { withPayVisibility } from "@/lib/pay-visibility-server";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { isSupportedExpenseCategory } from "@/lib/expense-categories";
@@ -31,7 +33,7 @@ async function getHandler(
     include: expenseInclude
   });
 
-  if (!expense) {
+  if (!expense || (!(await canSeeCosts(auth.session.role)) && costsOffExpenseAccess(expense, auth.session.userId, false) !== "ok")) {
     return NextResponse.json({ message: "Expense not found." }, { status: 404 });
   }
 
@@ -81,6 +83,9 @@ async function handlePUT(
   if (!existing) {
     return NextResponse.json({ message: "Expense not found." }, { status: 404 });
   }
+  const putAccess = (await canSeeCosts(auth.session.role)) ? "ok" : costsOffExpenseAccess(existing, auth.session.userId, true);
+  if (putAccess === "not-found") return NextResponse.json({ message: "Expense not found." }, { status: 404 });
+  if (putAccess === "locked") return NextResponse.json({ message: "Only a pending expense (draft or submitted) can be edited." }, { status: 409 });
 
   if (existing.entrySource === PROJECT_OPERATING_COST_SOURCE) {
     return NextResponse.json({ message: "Correct this posting in Project Operating Costs." }, { status: 409 });
@@ -164,6 +169,9 @@ async function handleDELETE(
   if (!existing) {
     return NextResponse.json({ message: "Expense not found." }, { status: 404 });
   }
+  const delAccess = (await canSeeCosts(auth.session.role)) ? "ok" : costsOffExpenseAccess(existing, auth.session.userId, true);
+  if (delAccess === "not-found") return NextResponse.json({ message: "Expense not found." }, { status: 404 });
+  if (delAccess === "locked") return NextResponse.json({ message: "Only a pending expense (draft or submitted) can be deleted." }, { status: 409 });
 
   if (existing.entrySource === PROJECT_OPERATING_COST_SOURCE) {
     return NextResponse.json({ message: "Correct this posting in Project Operating Costs." }, { status: 409 });

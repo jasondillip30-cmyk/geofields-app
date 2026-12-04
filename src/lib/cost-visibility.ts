@@ -10,11 +10,12 @@ export const COST_ROLES: readonly UserRole[] = ["ADMIN", "MANAGER", "OFFICE", "S
 /** Spec §1 defaults: ON for Admin, Manager and Office; OFF for every other role. A stored row overrides the default. */
 export const DEFAULT_COST_VISIBILITY: Readonly<Record<UserRole, boolean>> = { ADMIN: true, MANAGER: true, OFFICE: true, STAFF: false, MECHANIC: false, FIELD: false };
 /**
- * Permissions that expose money (project money, expenses incl. expenses:manual, invoices, revenue, margins, rates). When costs are hidden for a role these are
+ * Permissions that expose money (project money, expenses, invoices, revenue, margins, rates). expenses:manual is capture, not cost: see
+ * expense-capture-visibility.ts. When costs are hidden for a role these are
  * denied on top of the role matrix. Showing costs never grants them: the toggle may only take cost access away (spec §1 exception to the
  * add-only grant model), a role without finance:view still has none when its costs are ON.
  */
-export const COST_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission>(["finance:view", "finance:edit", "expenses:manual"]);
+export const COST_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission>(["finance:view", "finance:edit"]);
 export const isCostPermission = (permission: Permission) => COST_PERMISSIONS.has(permission);
 /** canAccess plus the cost toggle. `costsVisible` undefined (not loaded yet) falls back to the role default. */
 export function canAccessWithCosts(role: UserRole, permission: Permission, costsVisible: boolean | null | undefined) {
@@ -30,7 +31,7 @@ const COST_KEYS = new Set([
   "billableamount", "billablebasis", "unitrate", "contractrateperm", "contractdayrate", "contractlumpsumvalue", "originalamount",
   "billableactivity", "calculatedbillableamount", "revenue", "margin", "marginpercent", "profit", "invoiceamount", "invoicetotal", "totalbillable", "totalrevenue", "totalcost", "costpermeter", "unitcost",
   // generic money names (dec4 fix): safe because this only runs on money-bearing responses and audit entries
-  "amount", "total", "price", "fxrate", "budgetamount", "addedvalue",
+  "amount", "total", "price", "fxrate", "approvedintentamount", "budgetamount", "addedvalue",
   "expenses", "totalexpenses", "grossprofit", "profitmarginpercent", "totalrecognizedspend", "breakdowncost", "maintenancecost", "stockreplenishmentcost", "operatingcost", "otherunlinkedcost"
 ]);
 const norm = (key: string) => key.replace(/_/g, "").toLowerCase();
