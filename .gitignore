@@ -45,3 +45,11 @@ tsconfig.tsbuildinfo
 /dev.db
 /dev.db-journal
 *.db
+
+# Master-data seed (Wave 2): customer workbooks, review sheets and manifests live OUTSIDE the repo; these patterns are a safety net.
+*.xlsx
+*.xlsm
+*.review.csv
+review-sheet.csv
+review-sheet.html
+*.seed-manifest.json

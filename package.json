@@ -44,6 +44,7 @@
     "db:migrate": "prisma migrate dev",
     "db:backfill:legacy-usage": "node --import tsx scripts/backfill-legacy-usage-linkage.ts",
     "db:seed": "node --import tsx prisma/seed.ts",
+    "db:seed:master": "node --import tsx scripts/seed-master-data.ts",
     "db:migrate:deploy": "node --import tsx scripts/assert-prod-db-guard.ts --cli && node --import tsx scripts/migrate-contract.ts --assert-excluded && prisma migrate deploy",
     "db:migrate:contract": "node --import tsx scripts/migrate-contract.ts",
     "db:seed:synthetic": "node --import tsx scripts/assert-prod-db-guard.ts --cli && npm run db:doctor && node --import tsx prisma/seed.ts",

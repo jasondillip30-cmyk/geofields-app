@@ -1,0 +1,112 @@
+// Wave 2 item 1: seed Clients and Projects for ONE company from an Admin-reviewed sheet. Insert-only; rigs are held; dry run by default.
+// Local and Preview-style databases only: production and unidentified remote hosts are refused before any connection (see assertSeedTarget).
+// Reads and writes go through the company-scoped client inside runAsCompany. Output never contains customer names: row ids, counts and
+// messages only. Usage: scripts/lib/seed-master/cli.ts (USAGE) and docs/master-data-seed.md.
+import fs from "node:fs";
+import path from "node:path";
+import { PrismaClient } from "@prisma/client";
+
+import { runAsCompany } from "../src/lib/db/company-context";
+import { createScopedPrisma } from "../src/lib/db/scoped-prisma";
+import { scrubHosts } from "../src/lib/prod-db-guard";
+import { ActorRefusedError, applySheet, dryRunSheet, loadExisting, PlanBlockedError, resolveAdminActor } from "./lib/seed-master/apply";
+import { assertOffRepo, assertSeedTarget, fileId, parseSeedArgs, readSheetFile, writeNewPrivateFile } from "./lib/seed-master/cli";
+import { extractWorkbook, groupCandidates } from "./lib/seed-master/extract";
+import { planSummary, type Plan } from "./lib/seed-master/plan";
+import { buildReviewRows, parseReviewCsv, renderReviewCsv, renderReviewHtml, ReviewSheetError } from "./lib/seed-master/review-sheet";
+import { readXlsxBuffer, XLSX_LIMITS, XlsxError } from "./lib/seed-master/xlsx-reader";
+
+let base: PrismaClient | null = null;
+
+function printPlan(plan: Plan) {
+  console.info(JSON.stringify({ summary: planSummary(plan) }, null, 2));
+  for (const e of plan.errors) console.info(`ERROR ${e.row}: ${e.message}`);
+  for (const h of plan.held) console.info(`HELD  ${h.row} (${h.type}): ${h.reason}`);
+}
+
+async function main() {
+  const args = parseSeedArgs(process.argv.slice(2));
+  assertSeedTarget();
+  base = new PrismaClient();
+  const db = createScopedPrisma(base);
+  // Company is the platform table: looked up with the base client, then everything else runs scoped.
+  const company = await base.company.findUnique({ where: { code: args.company }, select: { id: true, code: true } });
+  if (!company) throw new Error("Seed refused: no company with that code.");
+
+  if (args.command === "extract") {
+    const out = assertOffRepo(args.out, "The output directory");
+    const inputs = args.inputs.map((input) => {
+      const real = assertOffRepo(input, "An input file");
+      if (!/\.xlsx$/i.test(real)) throw new XlsxError("only .xlsx files are accepted");
+      if (fs.statSync(real).size > XLSX_LIMITS.fileBytes) throw new XlsxError("an input file is over the size limit");
+      return fs.readFileSync(real);
+    });
+    const raws = [];
+    let sheetsRead = 0;
+    let skipped = 0;
+    let formulaCells = 0;
+    for (const buf of inputs) {
+      const wb = readXlsxBuffer(buf);
+      const r = extractWorkbook(fileId(buf), wb);
+      raws.push(...r.raws);
+      sheetsRead += r.sheetsRead;
+      skipped += r.sheetsSkipped.length;
+      formulaCells += wb.formulaCells;
+    }
+    const candidates = groupCandidates(raws);
+    const existing = await runAsCompany(company.id, () => loadExisting(db));
+    const rows = buildReviewRows(candidates, existing);
+    fs.mkdirSync(out, { recursive: true, mode: 0o700 });
+    const csvPath = path.join(out, "review-sheet.csv");
+    const htmlPath = path.join(out, "review-sheet.html");
+    writeNewPrivateFile(csvPath, renderReviewCsv(company.code, rows));
+    writeNewPrivateFile(htmlPath, renderReviewHtml(company.code, rows, new Date().toISOString()));
+    console.info(JSON.stringify({ ok: true, files: inputs.length, sheetsRead, sheetsSkipped: skipped, formulaCellsUsedCachedValue: formulaCells, rows: rows.length, clients: rows.filter((r) => r.type === "client").length, projects: rows.filter((r) => r.type === "project").length, written: [csvPath, htmlPath] }, null, 2));
+    console.info("Nothing was written to the database. Edit the CSV, then run: import (dry run first).");
+    return;
+  }
+
+  const { text, sha256 } = readSheetFile(args.sheet);
+  const sheet = parseReviewCsv(text);
+  if (sheet.company !== company.code) throw new Error("Seed refused: the sheet is for a different company than --company.");
+  const signOff = sha256.slice(0, 12);
+
+  if (!args.execute) {
+    const plan = await runAsCompany(company.id, () => dryRunSheet(db, sheet));
+    printPlan(plan);
+    console.info(`DRY RUN: nothing was written. Sheet sign-off code: ${signOff}`);
+    if (plan.errors.length > 0) process.exitCode = 2;
+    return;
+  }
+
+  if (args.signOff !== signOff) throw new Error("Seed refused: --sign-off does not match this sheet (it changed since the dry run, or the code is wrong). Dry-run again.");
+  const manifestPath = assertOffRepo(`${path.resolve(args.sheet)}.seed-manifest.json`, "The manifest");
+  if (fs.existsSync(manifestPath)) throw new Error("Seed refused: this sheet already has a manifest (it was imported). Re-running is safe but needs a fresh sheet copy, or remove the manifest yourself.");
+  const result = await runAsCompany(company.id, async () => {
+    const actor = await resolveAdminActor(db, args.actor!);
+    return applySheet(db, sheet, { companyId: company.id, actor, sheetSha256: sha256 });
+  });
+  const manifest = { version: 1, createdAt: new Date().toISOString(), companyId: company.id, sheetSha256: sha256, created: result.created, summary: result.summary };
+  writeNewPrivateFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
+  printPlan(result.plan);
+  console.info(JSON.stringify({ ok: true, created: { clients: result.created.clients.length, projects: result.created.projects.length }, manifest: manifestPath }, null, 2));
+}
+
+main()
+  .catch((error) => {
+    if (error instanceof PlanBlockedError) {
+      printPlan(error.plan);
+      console.error(error.message);
+    } else if (error instanceof ReviewSheetError) {
+      console.error(error.message);
+      for (const p of error.problems) console.error(`  ${p}`);
+    } else if (error instanceof XlsxError || error instanceof ActorRefusedError) {
+      console.error(`${error.name}: ${error.message}`);
+    } else {
+      console.error(scrubHosts(error instanceof Error ? error.message : String(error)));
+    }
+    process.exitCode = process.exitCode || 1;
+  })
+  .finally(async () => {
+    await base?.$disconnect();
+  });

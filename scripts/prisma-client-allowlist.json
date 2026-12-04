@@ -86,6 +86,8 @@
     "scripts/test-mc-admin-verify-email.ts": "Admin verify-email test: base client seeds synthetic members and accounts in the local disposable Postgres",
     "scripts/test-mc-client-name-duplicate.ts": "client duplicate-name test: base client seeds synthetic members in the local disposable Postgres",
     "scripts/test-mc-backfill-cli.ts": "Wave 1 backfill CLI test: base client seeds synthetic users in the local disposable Postgres and checks that preflight writes nothing",
-    "scripts/test-mc-signup-detour.ts": "Scout block-5 F9 regression test: base client seeds a company, join link, invite and account flags (synthetic, local disposable Postgres)"
+    "scripts/test-mc-signup-detour.ts": "Scout block-5 F9 regression test: base client seeds a company, join link, invite and account flags (synthetic, local disposable Postgres)",
+    "scripts/seed-master-data.ts": "Wave 2 master-data seed: refuses production targets before connecting; reads Company with the base client, then every read and write is company-scoped (runAsCompany + createScopedPrisma); insert-only, dry run by default",
+    "scripts/test-mc-seed-master-db.ts": "multi-company test: base client seeds two synthetic companies and an Admin, and reads back what the seed-master import wrote"
   }
 }
