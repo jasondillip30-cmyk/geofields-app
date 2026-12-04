@@ -29,6 +29,7 @@ function printPlan(plan: DrillPlan) {
   console.info(JSON.stringify({ summary: drillPlanSummary(plan) }, null, 2));
   // Billing feed: a rate line whose unit does not match the measure adds 0; list it for review (row id and item code only, no amounts).
   for (const u of (plan.billing?.unitMismatch ?? []).slice(0, 200)) console.info(`REVIEW ${u.row}: rate ${u.itemCode} has a different unit; billed 0 for that line`);
+  for (const u of (plan.billing?.heldFx ?? []).slice(0, 200)) console.info(`REVIEW ${u.row}: rate ${u.itemCode} is not in USD and has no booked FX rate; summary left unpriced`);
   for (const e of plan.errors.slice(0, 200)) console.info(`ERROR ${e.row}: ${e.message}`);
   if (plan.errors.length > 200) console.info(`... and ${plan.errors.length - 200} more error(s)`);
 }

@@ -12,13 +12,12 @@
 // - No line has a rate in force: contract fallback. PER_METER = metres x contractRatePerM; DAY_RATE = one contractDayRate per project and day
 //   (the caller passes dayRateAlreadyTaken for the second and later rows of the same project-day); LUMP_SUM = 0 (the lump sum stays on the
 //   project). Nothing to bill = basis NONE, amount 0.
-import { calculateDrillReportBillableAmount } from "@/lib/drill-report-billable-amount";
 
 export type BillableBasis = "LINES" | "PER_METER" | "DAY_RATE" | "LUMP_SUM" | "NONE";
-export type RateLine = { itemCode: string; unit: string; unitRate: number; effectiveFrom: string | null; effectiveTo: string | null };
+export type RateLine = { itemCode: string; unit: string; unitRate: number; effectiveFrom: string | null; effectiveTo: string | null; held?: boolean };
 export type ContractTerms = { contractType: "PER_METER" | "DAY_RATE" | "LUMP_SUM"; contractRatePerM: number; contractDayRate: number; projectStart: string };
 export type SummaryMeasures = { isoDate: string; metres: string | null; workHours: string | null };
-export type SummaryBillable = { amount: string; basis: BillableBasis; unmatched: string[]; unitMismatch: string[] };
+export type SummaryBillable = { amount: string; basis: BillableBasis; unmatched: string[]; unitMismatch: string[]; held?: string[] };
 
 const UNIT_SYNONYMS: Record<string, string> = {
   m: "m", metre: "m", meter: "m", metres: "m", meters: "m", mtr: "m",
@@ -44,38 +43,61 @@ export function ratesInForce(rates: readonly RateLine[], isoDate: string, projec
   return [...byCode.values()].map(({ from: _from, ...r }) => r);
 }
 
-const toNumber = (v: string | null) => (v == null || v === "" ? 0 : Number(v));
-/** Half-up to cents, as text (never a float in storage). */
-export function toCents(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return "0.00";
-  return (Math.round((value + Number.EPSILON) * 100) / 100).toFixed(2);
+// ---- exact money (Scout F1): scaled BigInt decimals, ROUND_HALF_UP to cents; never a float product ----
+type Dec = { n: bigint; s: number }; // value = n / 10^s
+const POW10 = (k: number) => 10n ** BigInt(k);
+/** A decimal string or a JS number (its shortest round-trip text, e.g. 1930.215) as an exact scaled integer. */
+export function toDec(value: string | number | null | undefined): Dec {
+  if (value == null || value === "") return { n: 0n, s: 0 };
+  const text = typeof value === "number" ? (Number.isFinite(value) ? String(value) : "0") : value.trim();
+  const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(text);
+  if (!m || (m[2] === "" && (m[3] ?? "") === "")) throw new Error(`Not a decimal number: ${text.slice(0, 40)}`);
+  const digits = (m[2] || "0") + (m[3] ?? "");
+  let s = (m[3] ?? "").length - Number(m[4] ?? 0);
+  let n = BigInt(digits);
+  if (s < 0) { n *= POW10(-s); s = 0; }
+  return { n: m[1] === "-" ? -n : n, s };
 }
+const mul = (a: Dec, b: Dec): Dec => ({ n: a.n * b.n, s: a.s + b.s });
+const add = (a: Dec, b: Dec): Dec => { const s = Math.max(a.s, b.s); return { n: a.n * POW10(s - a.s) + b.n * POW10(s - b.s), s }; };
+const positive = (d: Dec) => d.n > 0n;
+/** ROUND_HALF_UP to cents, as fixed 2-decimal text; zero or negative gives "0.00". */
+export function decToCents(d: Dec): string {
+  if (d.n <= 0n) return "0.00";
+  const cents = d.s <= 2 ? d.n * POW10(2 - d.s) : (d.n * 2n + POW10(d.s - 2)) / (2n * POW10(d.s - 2));
+  const t = cents.toString().padStart(3, "0");
+  return `${t.slice(0, -2)}.${t.slice(-2)}`;
+}
+/** quantity x rate, half-up to cents (exact). */
+export const lineCents = (quantity: string | number, rate: string | number) => decToCents(mul(toDec(quantity), toDec(rate)));
+/** Kept for callers: half-up to cents of a number via its decimal text (no float multiply). */
+export const toCents = (value: number) => (Number.isFinite(value) ? decToCents(toDec(value)) : "0.00");
 
 export function summaryBillable(s: SummaryMeasures, contract: ContractTerms, rates: readonly RateLine[], dayRateAlreadyTaken = false): SummaryBillable {
   const inForce = new Map(ratesInForce(rates, s.isoDate, contract.projectStart).map((r) => [r.itemCode, r]));
   const derived = [
-    { itemCode: "METER_DRILLED", unit: "m", quantity: toNumber(s.metres) },
-    { itemCode: "WORK_TIME", unit: "hr", quantity: toNumber(s.workHours) }
-  ].filter((l) => l.quantity > 0);
+    { itemCode: "METER_DRILLED", unit: "m", quantity: toDec(s.metres) },
+    { itemCode: "WORK_TIME", unit: "hr", quantity: toDec(s.workHours) }
+  ].filter((l) => positive(l.quantity));
   const withRate = derived.filter((l) => inForce.has(l.itemCode));
   const unmatched = derived.filter((l) => !inForce.has(l.itemCode)).map((l) => l.itemCode);
+  // Sentinel SF: a line in force whose rate is held (non-USD, no booked FX rate) leaves the summary unpriced (NONE, re-priceable once the
+  // rate is booked). It never falls back to the contract rate and never bills the other lines alone.
+  const held = withRate.filter((l) => inForce.get(l.itemCode)!.held).map((l) => l.itemCode);
+  if (held.length > 0) return { amount: "0.00", basis: "NONE", unmatched, unitMismatch: [], held };
   if (withRate.length > 0) {
     const unitMismatch = withRate.filter((l) => canonicalUnit(inForce.get(l.itemCode)!.unit) !== l.unit).map((l) => l.itemCode);
-    const amount = calculateDrillReportBillableAmount({
-      billableLines: withRate,
-      activeRateItems: withRate.map((l) => { const r = inForce.get(l.itemCode)!; return { itemCode: r.itemCode, unit: canonicalUnit(r.unit), unitRate: r.unitRate }; }),
-      fallbackMeters: 0,
-      fallbackContractRate: 0
-    });
-    return { amount: toCents(amount), basis: "LINES", unmatched, unitMismatch };
+    let total: Dec = { n: 0n, s: 0 };
+    for (const l of withRate) if (!unitMismatch.includes(l.itemCode)) total = add(total, mul(l.quantity, toDec(inForce.get(l.itemCode)!.unitRate)));
+    return { amount: decToCents(total), basis: "LINES", unmatched, unitMismatch };
   }
   if (contract.contractType === "PER_METER") {
-    const amount = calculateDrillReportBillableAmount({ billableLines: [], activeRateItems: [], fallbackMeters: toNumber(s.metres), fallbackContractRate: contract.contractRatePerM });
-    return { amount: toCents(amount), basis: amount > 0 ? "PER_METER" : "NONE", unmatched, unitMismatch: [] };
+    const amount = decToCents(mul(toDec(s.metres), toDec(contract.contractRatePerM)));
+    return { amount, basis: amount !== "0.00" ? "PER_METER" : "NONE", unmatched, unitMismatch: [] };
   }
   if (contract.contractType === "DAY_RATE") {
     if (dayRateAlreadyTaken || !(contract.contractDayRate > 0)) return { amount: "0.00", basis: dayRateAlreadyTaken ? "DAY_RATE" : "NONE", unmatched, unitMismatch: [] };
-    return { amount: toCents(contract.contractDayRate), basis: "DAY_RATE", unmatched, unitMismatch: [] };
+    return { amount: decToCents(toDec(contract.contractDayRate)), basis: "DAY_RATE", unmatched, unitMismatch: [] };
   }
   return { amount: "0.00", basis: "LUMP_SUM", unmatched, unitMismatch: [] };
 }

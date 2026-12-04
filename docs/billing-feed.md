@@ -23,3 +23,14 @@ and screen do not return it (a later cost-visibility toggle decides who may see 
 New rows are priced at insert. A correction of a measured field re-prices. A stored row that was never priced (NULL/NONE) and is billable now
 becomes a pricing-only correction (`billable_amount`, `billable_basis`) that needs the diff sign-off code like any correction; old values go to
 the audit log. A priced row is never re-priced by a rate-card edit. stdout shows counts by basis only; amounts appear only in the private 0600 diff CSV.
+
+## Fixes after review (feat/wave2-billing-feed fix commit)
+- Sentinel SF: a non-USD rate line without a booked `fxRate` is **held**: when it is in force for a summary's line, the summary stays unpriced
+  (basis NONE, amount 0, `REVIEW ... no booked FX rate` in the dry run). It never falls back to the contract rate and never bills the other lines
+  alone. Once the rate is booked, the next re-import prices it through a signed pricing correction.
+- Scout F1: money is exact. Quantities and rates are parsed to scaled integers (a JS number via its shortest decimal text, e.g. 1930.215),
+  multiplied and summed exactly, then rounded ROUND_HALF_UP to cents (5.00 m x 1930.215 = 9651.08). A deterministic 5000-case fuzz test
+  checks against Prisma.Decimal.
+- Scout F2: `GET /api/audit-logs` passes before/after values through `redactCostFields` (`src/lib/cost-visibility.ts`): billable_*,
+  rates, contract values, revenue, margin, cost-per-metre keys and `{field, old, new}` changes of those keys show "hidden" to every role
+  except ADMIN. The cost toggle (dec4 §1) will drive the same helper.

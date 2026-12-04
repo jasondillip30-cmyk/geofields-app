@@ -28,14 +28,15 @@ export async function loadDrillExisting(db: ScopedDb): Promise<Existing> {
     db.drillingSummary.findMany({
       select: { id: true, projectId: true, naturalKey: true, workDate: true, holeNumber: true, plodRef: true, areaLocation: true, rigId: true, fromMeter: true, toMeter: true, metres: true, workHours: true, packMoveSet: true, billableAmount: true, billableBasis: true }
     }),
-    // Billing feed (dec4 §2): the active rate card. Lines still waiting for an FX rate (non-USD original, no booked rate) never price a summary.
+    // Billing feed (dec4 §2): the active rate card. Lines still waiting for an FX rate (non-USD original, no booked rate) are held: they leave the summary unpriced.
     db.projectBillingRateItem.findMany({ where: { isActive: true }, select: { projectId: true, itemCode: true, unit: true, unitRate: true, effectiveFrom: true, effectiveTo: true, originalCurrency: true, fxRate: true } })
   ]);
   const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
   const rates = new Map<string, RateLine[]>();
   for (const r of rateItems) {
-    if (r.originalCurrency && r.originalCurrency.toUpperCase() !== "USD" && r.fxRate == null) continue;
-    rates.set(r.projectId, [...(rates.get(r.projectId) ?? []), { itemCode: r.itemCode, unit: r.unit, unitRate: r.unitRate, effectiveFrom: day(r.effectiveFrom), effectiveTo: day(r.effectiveTo) }]);
+    // Sentinel SF: a non-USD line without a booked FX rate is HELD, not skipped: skipping would let the contract rate price the summary.
+    const held = Boolean(r.originalCurrency && r.originalCurrency.trim().toUpperCase() !== "USD" && r.fxRate == null);
+    rates.set(r.projectId, [...(rates.get(r.projectId) ?? []), { itemCode: r.itemCode, unit: r.unit, unitRate: r.unitRate, effectiveFrom: day(r.effectiveFrom), effectiveTo: day(r.effectiveTo), held }]);
   }
   const contracts = new Map<string, ContractTerms>(
     projects.map((p) => [p.id, { contractType: p.contractType, contractRatePerM: p.contractRatePerM, contractDayRate: p.contractDayRate, projectStart: day(p.startDate)! }])

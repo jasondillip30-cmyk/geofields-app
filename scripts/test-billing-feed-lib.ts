@@ -1,8 +1,9 @@
 // Wave 2, dec4 spec §2 billing feed, pure parts: the per-summary billable calculator (rate card in force on the date, units, contract fallback,
 // day rate once per project-day) and the drilling plan's price-once rules. SYNTHETIC data only. No database (see test-mc-drilling-import-db).
 import assert from "node:assert/strict";
+import { Prisma } from "@prisma/client";
 
-import { canonicalUnit, ratesInForce, summaryBillable, toCents, type ContractTerms, type RateLine } from "../src/lib/billing/summary-billable";
+import { canonicalUnit, decToCents, lineCents, ratesInForce, summaryBillable, toCents, toDec, type ContractTerms, type RateLine } from "../src/lib/billing/summary-billable";
 import { buildDrillPlan, drillPlanSummary, naturalKeyOf } from "./lib/drilling-import/plan";
 import type { DrillRow, Existing, StoredSummary } from "./lib/drilling-import/types";
 
@@ -85,5 +86,36 @@ assert.deepEqual([dp.corrections[0].changes.map((c) => c.field), dp.replacements
 // no billing terms loaded (older callers): nothing priced
 dp = buildDrillPlan(sheet([R({})]), { ...ex([]), billing: undefined }, NOW);
 assert.deepEqual([dp.toAdd[0].billableBasis, dp.billing], [undefined, null]);
+
+// ---- Sentinel SF: a held (non-USD, no booked FX) rate never falls back to USD pricing ----
+assert.deepEqual(summaryBillable(S(), perM, [L({ held: true })]), { amount: "0.00", basis: "NONE", unmatched: ["WORK_TIME"], unitMismatch: [], held: ["METER_DRILLED"] }, "held line: unpriced, not the contract rate");
+assert.equal(summaryBillable(S(), perM, [L({ held: true }), L({ itemCode: "WORK_TIME", unit: "hr", unitRate: 40 })]).basis, "NONE", "and the other lines are not billed alone");
+assert.equal(summaryBillable(S(), dayR, [L({ held: true })]).basis, "NONE", "no day-rate fallback either");
+assert.equal(summaryBillable(S({ metres: null }), perM, [L({ held: true })]).basis, "NONE", "held line with no quantity: still no fallback (metres null -> NONE anyway)");
+assert.equal(summaryBillable(S({ workHours: "0" }), perM, [L({ held: true, effectiveTo: "2021-01-31" })]).basis, "PER_METER", "a held line not in force on the date does not block");
+dp = buildDrillPlan(sheet([R({})]), ex([], perM, [L({ held: true })]), NOW);
+assert.deepEqual([dp.toAdd[0].billableAmount, dp.toAdd[0].billableBasis, dp.billing!.heldFx], ["0.00", "NONE", [{ row: "d0001", itemCode: "METER_DRILLED" }]]);
+
+// ---- Scout F1: exact money, ROUND_HALF_UP ----
+assert.equal(lineCents("5.00", 1930.215), "9651.08", "5.00 m @ 1930.215 (float math gives 9651.07)");
+assert.equal(summaryBillable(S({ metres: "5.00", workHours: null }), perM, [L({ unitRate: 1930.215 })]).amount, "9651.08");
+assert.equal(summaryBillable(S({ metres: "5.00", workHours: null }), { ...perM, contractRatePerM: 1930.215 }, []).amount, "9651.08", "contract fallback too");
+assert.deepEqual([decToCents(toDec("0.005")), decToCents(toDec("0.00499999")), decToCents(toDec("1e2")), decToCents(toDec(1e-7)), decToCents(toDec("-3"))], ["0.01", "0.00", "100.00", "0.00", "0.00"]);
+assert.throws(() => toDec("12abc"), /Not a decimal/);
+// deterministic fuzz against Prisma.Decimal (decimal.js) as the reference
+let seed = 0x5eed1234;
+const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
+const D = Prisma.Decimal;
+for (let i = 0; i < 5000; i += 1) {
+  const metres = (Math.floor(rnd() * 100000) / 100).toFixed(2);
+  const hours = (Math.floor(rnd() * 2400) / 100).toFixed(2);
+  const rateM = Math.round(rnd() * 5_000_000) / 1000 + (rnd() < 0.3 ? 0.0005 : 0); // up to 4 decimals, many exact .xx5 ties
+  const rateH = Math.round(rnd() * 50_000) / 100;
+  const ref = new D(metres).mul(new D(String(rateM))).add(new D(hours).mul(new D(String(rateH)))).toDecimalPlaces(2, D.ROUND_HALF_UP);
+  const got = summaryBillable(S({ metres, workHours: hours }), perM, [L({ unitRate: rateM }), L({ itemCode: "WORK_TIME", unit: "hr", unitRate: rateH })]).amount;
+  assert.equal(got, ref.gt(0) ? ref.toFixed(2) : "0.00", `fuzz ${i}: ${metres} m @ ${rateM} + ${hours} h @ ${rateH}`);
+  const one = new D(metres).mul(new D(String(rateM))).toDecimalPlaces(2, D.ROUND_HALF_UP);
+  assert.equal(lineCents(metres, rateM), one.gt(0) ? one.toFixed(2) : "0.00");
+}
 
 console.log("billing feed lib: ok");

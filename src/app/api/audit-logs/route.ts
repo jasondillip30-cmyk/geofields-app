@@ -5,6 +5,7 @@ import { ADMIN_SETTINGS_AUDIT_MODULE } from "@/lib/app-settings/write";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { parseAuditJson } from "@/lib/audit";
 import { canViewIndividualPay, redactAuditValueForViewer } from "@/lib/pay-visibility";
+import { canSeeCostsByRole, redactCostFields } from "@/lib/cost-visibility";
 import { prisma } from "@/lib/prisma";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
@@ -81,6 +82,8 @@ async function handleGET(request: NextRequest) {
     })
   ]);
 
+  // Scout F2: cost figures (billable amounts, rates, contract values, revenue, margin) only for roles allowed to see costs.
+  const seeCosts = canSeeCostsByRole(auth.session.role);
   return NextResponse.json({
     data: logs.map((entry) => ({
       id: entry.id,
@@ -90,8 +93,8 @@ async function handleGET(request: NextRequest) {
       action: entry.action,
       description: entry.description,
       // Pay values stay out of the activity log for roles without pay access (A6).
-      beforeValue: redactAuditValueForViewer(entry, parseAuditJson(entry.beforeValueJson), auth.session.role),
-      afterValue: redactAuditValueForViewer(entry, parseAuditJson(entry.afterValueJson), auth.session.role),
+      beforeValue: redactCostFields(redactAuditValueForViewer(entry, parseAuditJson(entry.beforeValueJson), auth.session.role), seeCosts),
+      afterValue: redactCostFields(redactAuditValueForViewer(entry, parseAuditJson(entry.afterValueJson), auth.session.role), seeCosts),
       actorId: entry.actorId,
       actorName: entry.actor?.fullName || entry.actorName,
       actorRole: entry.actor?.role || entry.actorRole,

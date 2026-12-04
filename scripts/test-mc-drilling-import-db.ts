@@ -378,6 +378,20 @@ async function main() {
     assert.deepEqual(fdry.corrections[0].changes.slice(-1), [{ field: "billable_amount", old: "1000.00", new: "1400.00" }]);
     await asA(() => applyDrillSheet(db, sheet(fixRp), { companyId: COMPANY_A, actor, sheetSha256: "a3".repeat(32), signOff: replaceSignOff("a3".repeat(32), fdry.corrections), now: NOW }));
     assert.equal((await rp())[0].billableAmount.toString(), "1400", "12 m x 100 + 5 h x 40 (WORK_TIME in force from the project start)");
+    // Sentinel SF: a non-USD rate line with no booked FX rate leaves the summary unpriced; it never falls back to the USD contract rate.
+    const fxp = await asA(() => db.project.create({ data: { clientId: cx.id, name: "Fx Hold Pit", location: "L", startDate: new Date("2020-01-01"), contractRatePerM: 85 } }));
+    await asA(() => db.projectBillingRateItem.create({ data: { projectId: fxp.id, itemCode: "METER_DRILLED", label: "Metres", unit: "m", unitRate: 100, originalAmount: "230000", originalCurrency: "TZS" } }));
+    const fxRows = [R({ row: "d0001", project: "Fx Hold Pit", date: "2021-04-01", hole: "FX-1" })];
+    const fxDry = await asA(() => dryRunDrillSheet(db, sheet(fxRows)));
+    assert.deepEqual([fxDry.toAdd[0].billableBasis, fxDry.toAdd[0].billableAmount, fxDry.billing!.heldFx.length], ["NONE", "0.00", 1]);
+    await asA(() => applyDrillSheet(db, sheet(fxRows), { companyId: COMPANY_A, actor, sheetSha256: "a4".repeat(32), now: NOW }));
+    const fxRow = await base.drillingSummary.findFirstOrThrow({ where: { projectId: fxp.id } });
+    assert.deepEqual([fxRow.billableAmount.toString(), fxRow.billableBasis], ["0", "NONE"], "held FX line: unpriced, not metres x the USD contract rate");
+    // once the FX rate is booked the NONE row is priced by a signed correction
+    await base.projectBillingRateItem.updateMany({ where: { projectId: fxp.id }, data: { fxRate: "2300", fxRateDate: new Date("2020-01-01"), fxSource: "TEST" } });
+    const fxDry2 = await asA(() => dryRunDrillSheet(db, sheet(fxRows)));
+    assert.deepEqual(fxDry2.corrections[0].changes, [{ field: "billable_amount", old: "0.00", new: "1000.00" }, { field: "billable_basis", old: "NONE", new: "LINES" }]);
+
     // the API never returns the amount
     const apiSrc = fs.readFileSync("src/app/api/drilling-summaries/route.ts", "utf8");
     assert.doesNotMatch(apiSrc.replace(/\/\/.*$/gm, ""), /billable/i, "the summaries API selects no billable field");

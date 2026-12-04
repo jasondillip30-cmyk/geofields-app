@@ -30,6 +30,24 @@ async function main() {
       afterValueJson: JSON.stringify({ category: "Labor", amount: 999.99 })
     } });
 
+    // Scout F2: drilling replace history carries billing figures; only ADMIN reads them.
+    await prisma.auditLog.create({ data: {
+      module: "drilling-replace", entityType: "drilling-summary", entityId: "gf5-ds1", action: "replace", actorName: "GF5",
+      beforeValueJson: JSON.stringify({ billable_amount: "8765.43", billable_basis: "PER_METER", metres: "10.00" }),
+      afterValueJson: JSON.stringify({ batch: "drl-x", changes: [{ field: "billable_amount", old: "8765.43", new: "9651.08" }, { field: "metres", old: "10.00", new: "12.00" }], unitRate: 1930.215 })
+    } });
+    for (const actor of [manager, office]) {
+      const ds = await call(auditLogs.GET(await request("/api/audit-logs?entityType=drilling-summary", actor)), 200, `${actor.role} drilling history`);
+      const text = JSON.stringify(ds.data);
+      assert.doesNotMatch(text, /8765\.43|9651\.08|PER_METER|1930\.215/, `${actor.role}: no cost figures`);
+      assert.equal(ds.data[0].beforeValue.billable_amount, "hidden");
+      assert.equal(ds.data[0].beforeValue.metres, "10.00", "operational values stay");
+      assert.deepEqual(ds.data[0].afterValue.changes[0], { field: "billable_amount", old: "hidden", new: "hidden" });
+      assert.deepEqual(ds.data[0].afterValue.changes[1], { field: "metres", old: "10.00", new: "12.00" });
+    }
+    const adminDs = await call(auditLogs.GET(await request("/api/audit-logs?entityType=drilling-summary", admin)), 200, "admin drilling history");
+    assert.match(JSON.stringify(adminDs.data), /8765\.43.*9651\.08/s, "Admin sees the billing figures");
+
     // (2) Roles without reports:view get 403; Office reads a restricted, redacted feed.
     for (const actor of [field, mechanic]) await call(auditLogs.GET(await request("/api/audit-logs", actor)), 403, actor.role);
     await call(auditLogs.GET(await request("/api/audit-logs", null)), 401, "anonymous");
