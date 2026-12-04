@@ -2,6 +2,8 @@ import type { MaintenanceStatus, Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { redactCostFields } from "@/lib/cost-visibility";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { withPayVisibility } from "@/lib/pay-visibility-server";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
@@ -283,7 +285,8 @@ async function getHandler(request: NextRequest) {
     notes.push("Some recognized costs are missing project/rig/client linkage and are reported as Unassigned.");
   }
 
-  return NextResponse.json({
+  const seeCosts = await canSeeCosts(auth.session.role); // dec4 §1 cost toggle
+  return NextResponse.json(redactCostFields({
     filters: {
       from: request.nextUrl.searchParams.get("from"),
       to: request.nextUrl.searchParams.get("to"),
@@ -367,7 +370,7 @@ async function getHandler(request: NextRequest) {
       rigProfitability: true
     },
     notes
-  });
+  }, seeCosts));
 }
 
 function aggregateRevenueBy<T extends { billableAmount: number }>(

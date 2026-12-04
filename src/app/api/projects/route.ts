@@ -2,6 +2,7 @@ import { Prisma, ProjectContractType } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireAnyApiPermission, requireApiPermission } from "@/lib/auth/api-guard";
+import { redactCostFields } from "@/lib/cost-visibility";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import {
   NEW_PROJECT_BILLING_REQUIRED,
@@ -106,11 +107,11 @@ async function handleGET(request: NextRequest) {
 
   if (projectId) {
     const scopedProject = mappedProjects.filter((project) => project.id === projectId);
-    return NextResponse.json({ data: scopedProject });
+    return NextResponse.json(redactCostFields({ data: scopedProject }, auth.costsVisible));
   }
 
   if (!hasScopeFilter) {
-    return NextResponse.json({ data: mappedProjects });
+    return NextResponse.json(redactCostFields({ data: mappedProjects }, auth.costsVisible));
   }
 
   const reports = await prisma.drillReport.findMany({
@@ -154,7 +155,7 @@ async function handleGET(request: NextRequest) {
     return true;
   });
 
-  return NextResponse.json({ data: filteredProjects });
+  return NextResponse.json(redactCostFields({ data: filteredProjects }, auth.costsVisible)); // dec4 §1: rates and contract values hidden with the toggle
 }
 
 async function handlePOST(request: NextRequest) {

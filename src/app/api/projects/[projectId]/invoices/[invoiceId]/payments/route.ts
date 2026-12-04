@@ -1,7 +1,7 @@
 import { ProjectInvoiceStatus } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
-import { requireAnyApiPermission, requireApiPermission } from "@/lib/auth/api-guard";
+import { requireAnyApiPermission, requireApiPermissionWithCosts } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { deriveInvoiceCollectionStatus } from "@/lib/project-revenue-realization";
@@ -11,7 +11,7 @@ async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string; invoiceId: string }> }
 ) {
-  const auth = await requireAnyApiPermission(request, ["projects:view", "finance:view"]);
+  const auth = await requireAnyApiPermission(request, ["projects:view", "finance:view"], { moneyRoute: true });
   if (!auth.ok) {
     return auth.response;
   }
@@ -40,7 +40,7 @@ async function handlePOST(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string; invoiceId: string }> }
 ) {
-  const auth = await requireApiPermission(request, "projects:manage");
+  const auth = await requireApiPermissionWithCosts(request, "projects:manage");
   if (!auth.ok) {
     return auth.response;
   }

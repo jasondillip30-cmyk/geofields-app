@@ -4,12 +4,14 @@
 // from the Admin role is allowed: this panel and its API never depend on the cost toggle, so an Admin can always turn costs back on.
 import { useCallback, useEffect, useState } from "react";
 
+import { useRole } from "@/components/layout/role-provider";
 import { Card } from "@/components/ui/card";
 
 type RoleEntry = { role: string; visible: boolean; isDefault: boolean };
 const LABEL: Record<string, string> = { ADMIN: "Admin", MANAGER: "Manager", OFFICE: "Office", STAFF: "Staff", MECHANIC: "Mechanic", FIELD: "Field" };
 
 export function CostVisibilityPanel() {
+  const { refreshSession } = useRole();
   const [roles, setRoles] = useState<RoleEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<RoleEntry | null>(null);
@@ -44,6 +46,7 @@ export function CostVisibilityPanel() {
     setPending(null);
     setReason("");
     await load();
+    await refreshSession(); // the signed-in Admin's own menus and costsVisible follow the new setting right away
   }
 
   return (

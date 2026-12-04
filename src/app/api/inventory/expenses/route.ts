@@ -2,6 +2,7 @@ import { EntryApprovalStatus, type Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { filterRecognizedApprovedExpenses } from "@/lib/financial-expense-recognition";
 import { andWhere, cursorFromRow, keysetWhere, listPagingMetaForAppliedWindow, parseListPaging, prismaPageArgs, sliceListPage, windowedDateFilter } from "@/lib/list-paging";
 import { prisma } from "@/lib/prisma";
@@ -15,6 +16,8 @@ async function handleGET(request: NextRequest) {
   if (!auth.ok) {
     return auth.response;
   }
+  // dec4 §1 cost toggle: this is the expense list, so it is money for every role.
+  if (!(await canSeeCosts(auth.session.role))) return NextResponse.json({ message: "Forbidden: costs are hidden for your role." }, { status: 403 });
 
   const fromDate = parseDate(request.nextUrl.searchParams.get("from") || "");
   const toDate = parseDate(request.nextUrl.searchParams.get("to") || "");

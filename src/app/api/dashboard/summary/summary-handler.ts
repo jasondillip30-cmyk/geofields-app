@@ -2,6 +2,8 @@ import type { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { redactCostFields } from "@/lib/cost-visibility";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { withPayVisibility } from "@/lib/pay-visibility-server";
 import {
   getFinancialInclusionPolicy,
@@ -859,7 +861,8 @@ async function getHandler(request: NextRequest) {
       { channel: "finance" }
     );
 
-    return NextResponse.json(responsePayload);
+    // dec4 §1 cost toggle: roles whose costs are hidden get the operational dashboard without money figures.
+    return NextResponse.json(redactCostFields(responsePayload, await canSeeCosts(auth.session.role)));
   } catch (error) {
     console.error("[expense-visibility][dashboard-summary][error]", {
       step: failingStep,

@@ -165,12 +165,12 @@ async function handleGET(request: NextRequest) {
 
   // dec4 §1 cost toggle: roles whose costs are hidden get the operational report without billable amounts, rates or contract values.
   const seeCosts = await canSeeCosts(auth.session.role);
-  return NextResponse.json(redactCostFields({
-    data,
-    stats: calculateStats(enrichedStatsRows ?? data),
+  // counts and paging are operational (a report count is not money), so only data and stats are redacted.
+  return NextResponse.json({
+    ...redactCostFields({ data, stats: calculateStats(enrichedStatsRows ?? data) }, seeCosts),
     counts: { total: ageRows.length, ...pendingAgeCounts(ageRows.map((row) => row.submittedAt ?? row.date)) },
     ...(paging ? { paging: listPagingMetaForAppliedWindow(paging, page.nextCursor, date) } : {})
-  }, seeCosts));
+  });
 }
 
 async function handlePOST(request: NextRequest) {
@@ -459,12 +459,13 @@ async function handlePOST(request: NextRequest) {
   });
   const reportsWithEffectiveBillable = await enrichReportsWithEffectiveBillableAmount(reports);
 
+  // dec4 §1 cost toggle: the echo carries the same money as the list, so it is redacted the same way.
   return NextResponse.json(
-    {
+    redactCostFields({
       data: created,
       calculatedBillableAmount: billableAmount,
       stats: calculateStats(reportsWithEffectiveBillable)
-    },
+    }, await canSeeCosts(auth.session.role)),
     { status: 201 }
   );
 }

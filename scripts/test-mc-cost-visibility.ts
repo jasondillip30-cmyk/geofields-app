@@ -10,6 +10,18 @@ import * as revenue from "../src/app/api/revenue/summary/route";
 import * as auditLogs from "../src/app/api/audit-logs/route";
 import * as session from "../src/app/api/auth/session/route";
 import * as reports from "../src/app/api/drilling-reports/route";
+import * as reportById from "../src/app/api/drilling-reports/[reportId]/route";
+import * as reportStatus from "../src/app/api/drilling-reports/[reportId]/status/route";
+import * as projectsApi from "../src/app/api/projects/route";
+import * as commercials from "../src/app/api/projects/[projectId]/commercials/route";
+import * as changeOrders from "../src/app/api/projects/[projectId]/commercials/change-orders/route";
+import * as invoices from "../src/app/api/projects/[projectId]/invoices/route";
+import * as payments from "../src/app/api/projects/[projectId]/invoices/[invoiceId]/payments/route";
+import * as offlineApi from "../src/app/api/offline-drilling/route";
+import * as summaryReport from "../src/app/api/summary-report/route";
+import * as dashboard from "../src/app/api/dashboard/summary/route";
+import * as expensesApi from "../src/app/api/expenses/route";
+import * as invExpenses from "../src/app/api/inventory/expenses/route";
 import { canAccess } from "../src/lib/auth/permissions";
 import { canAccessWithCosts, DEFAULT_COST_VISIBILITY, redactCostFields } from "../src/lib/cost-visibility";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
@@ -26,6 +38,7 @@ async function main() {
   assert.equal(canAccessWithCosts("OFFICE", "finance:view", undefined), true, "not loaded yet: role default");
   assert.equal(canAccessWithCosts("OFFICE", "drilling:view", false), true, "non-cost permissions untouched");
   const when = new Date("2026-01-01T00:00:00Z");
+  assert.deepEqual(redactCostFields({ amount: 1, total: 2, price: 3, fxRate: 4, n: 5 }, false), { amount: "hidden", total: "hidden", price: "hidden", fxRate: "hidden", n: 5 }, "generic money names are cost keys");
   assert.deepEqual(redactCostFields({ a: { billableAmount: 5, at: when }, list: [{ unitRate: 1 }] }, false), { a: { billableAmount: "hidden", at: when }, list: [{ unitRate: "hidden" }] }, "dates kept, nested keys hidden");
 
   assertMcTestDatabaseUrl();
@@ -107,6 +120,60 @@ async function main() {
     assert.equal((await put(users.ADMIN.id, { role: "ADMIN", value: false, expectedValue: true, reason: "Test: hide from Admins" })).status, 200);
     assert.equal((await rev(users.ADMIN.id)).status, 403, "Admin: money API denied");
     assert.equal(await me(users.ADMIN.id), false);
+    // ---- every money route group follows the toggle for a forced-OFF Admin (dec4 fix: requireAnyApiPermission used to skip it) ----
+    const rigLive = await base.rig.create({ data: { companyId: COMPANY_A, rigCode: "COST-RIG2", model: "m", serialNumber: "cost-2", status: "ACTIVE" } as never });
+    const pRoute = await base.project.create({ data: { companyId: COMPANY_A, clientId: client.id, name: "Route Pit", location: "L", startDate: new Date("2020-01-01"), status: "ACTIVE", assignedRigId: rigLive.id, contractRatePerM: 7351 } as never });
+    await base.projectBillingRateItem.create({ data: { companyId: COMPANY_A, projectId: pRoute.id, itemCode: "METER_DRILLED", label: "Metres", unit: "m", unitRate: 8731 } });
+    await base.projectChangeOrder.create({ data: { companyId: COMPANY_A, projectId: pRoute.id, description: "CO", addedValue: 6613 } });
+    const inv = await base.projectInvoice.create({ data: { companyId: COMPANY_A, projectId: pRoute.id, invoiceNumber: "COST-INV-1", issueDate: new Date("2026-01-01"), amount: 9917 } });
+    await base.projectInvoicePayment.create({ data: { companyId: COMPANY_A, invoiceId: inv.id, paymentDate: new Date("2026-01-02"), amount: 4409 } });
+    const draft = await base.drillReport.create({ data: { companyId: COMPANY_A, projectId: pRoute.id, rigId: rigLive.id, clientId: client.id, date: new Date("2026-02-05"), holeNumber: "COST-H2", areaLocation: "North", fromMeter: 0, toMeter: 10, totalMetersDrilled: 10, workHours: 5, billableAmount: 5521.37, approvalStatus: "DRAFT", submittedById: users.ADMIN.id } as never });
+    const money = /7351|8731|6613|9917|4409|5521\.37/;
+    const A = users.ADMIN.id;
+    const pid = fx.params({ projectId: pRoute.id });
+    const call = async (path: string, h: (r: never, c: never) => Promise<Response>, ctx: unknown, method = "GET", body?: unknown, who = A) => fx.json(h(fx.req(path, await fx.token(who), method, body) as never, ctx as never));
+    const projList = await as(A, "/api/projects", projectsApi.GET as never);
+    assert.equal(projList.status, 200);
+    assert.doesNotMatch(JSON.stringify(projList.body), money, "GET /api/projects: no rates or contract values");
+    const proj = projList.body!.data.find((x: Json) => x.id === pRoute.id);
+    assert.deepEqual([proj.contractRatePerM, proj.billingRateItems[0].unitRate, proj.name], ["hidden", "hidden", "Route Pit"], "operational fields stay");
+    for (const [name, res] of [
+      ["commercials", await call(`/api/projects/${pRoute.id}/commercials`, commercials.GET as never, pid)],
+      ["change orders", await call(`/api/projects/${pRoute.id}/commercials/change-orders`, changeOrders.GET as never, pid)],
+      ["invoices", await call(`/api/projects/${pRoute.id}/invoices`, invoices.GET as never, pid)],
+      ["payments", await call(`/api/projects/${pRoute.id}/invoices/${inv.id}/payments`, payments.GET as never, fx.params({ projectId: pRoute.id, invoiceId: inv.id }))],
+      ["invoice create", await call(`/api/projects/${pRoute.id}/invoices`, invoices.POST as never, pid, "POST", { invoiceNumber: "COST-INV-2", issueDate: "2026-01-03", amount: 10 })],
+      ["change order create", await call(`/api/projects/${pRoute.id}/commercials/change-orders`, changeOrders.POST as never, pid, "POST", { description: "x", addedValue: 10 })],
+      ["expenses", await as(A, "/api/expenses", expensesApi.GET as never)],
+      ["inventory expenses", await as(A, "/api/inventory/expenses", invExpenses.GET as never)]
+    ] as const) {
+      assert.equal(res.status, 403, `${name}: denied for an Admin whose costs are OFF`);
+      assert.match(JSON.stringify(res.body), /costs are hidden/, name);
+    }
+    assert.equal(await base.projectInvoice.count({ where: { projectId: pRoute.id } }), 1, "the denied invoice create wrote nothing");
+    const stat = await call(`/api/drilling-reports/${draft.id}/status`, reportStatus.POST as never, fx.params({ reportId: draft.id }), "POST", { action: "submit" });
+    assert.equal(stat.status, 200, JSON.stringify(stat.body).slice(0, 300));
+    assert.doesNotMatch(JSON.stringify(stat.body), money, "drill report status echo: no billable amount");
+    const reportBody = { date: "2026-03-01", projectId: pRoute.id, rigId: rigLive.id, holeNumber: "COST-H3", areaLocation: "North", fromMeter: 0, toMeter: 10, totalMetersDrilled: 10, workHours: 5, shift: "DAY" };
+    const posted = await call("/api/drilling-reports", reports.POST as never, {}, "POST", reportBody);
+    assert.equal(posted.status, 201, JSON.stringify(posted.body).slice(0, 300));
+    assert.equal(posted.body!.calculatedBillableAmount, "hidden", "drill report POST echo");
+    assert.doesNotMatch(JSON.stringify(posted.body), /"billableAmount":\d/, "no billable number anywhere in the POST echo");
+    const patched = await call(`/api/drilling-reports/${draft.id}`, reportById.PATCH as never, fx.params({ reportId: draft.id }), "PATCH", { ...reportBody, date: "2026-02-05", holeNumber: "COST-H2", expectedUpdatedAt: undefined });
+    assert.equal(patched.status, 200, JSON.stringify(patched.body).slice(0, 300));
+    assert.doesNotMatch(JSON.stringify(patched.body), /"billableAmount":\d/, "drill report PATCH echo");
+    const off = await call("/api/offline-drilling", offlineApi.GET as never, {});
+    assert.equal(off.status, 200, JSON.stringify(off.body).slice(0, 300));
+    assert.doesNotMatch(JSON.stringify(off.body), money, "offline drilling setup carries no rates");
+    const sr = await as(A, "/api/summary-report", summaryReport.GET as never);
+    assert.equal(sr.status, 200);
+    assert.deepEqual([sr.body!.totals.totalRevenue, sr.body!.totals.totalExpenses, sr.body!.totals.grossProfit], ["hidden", "hidden", "hidden"], "summary report totals");
+    assert.doesNotMatch(JSON.stringify(sr.body), /"revenue":\d|"expenses":\d|"profit":\d/, "summary report: no revenue/expense/profit numbers");
+    const dash = await as(A, "/api/dashboard/summary", dashboard.GET as never);
+    assert.equal(dash.status, 200, JSON.stringify(dash.body).slice(0, 200));
+    assert.doesNotMatch(JSON.stringify(dash.body), /"totalRecognizedSpend":\d|"revenue":\d|"profit":\d/, "dashboard: no revenue, profit or spend numbers");
+    // the same calls work for an Admin whose costs are ON (company B's Admin has no data here, so check the projects list and invoices only)
+    assert.equal((await as(adminB.id, "/api/projects", projectsApi.GET as never)).status, 200);
     assert.equal((await as(users.ADMIN.id, "/api/admin/cost-visibility", costRoute.GET as never)).status, 200, "the setting stays reachable");
     assert.equal((await rev(adminB.id)).status, 200, "company B's Admin unaffected");
     const back = await put(users.ADMIN.id, { role: "ADMIN", value: true, expectedValue: false, reason: "Test: Admins see costs again" });

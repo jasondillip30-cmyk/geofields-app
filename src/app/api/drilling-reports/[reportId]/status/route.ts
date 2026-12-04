@@ -2,6 +2,8 @@ import { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { redactCostFields } from "@/lib/cost-visibility";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { loadWorkflowSettingsForDecision } from "@/lib/app-settings/read";
 import { canDecideDrillingReport, canUseElevatedDrillingEdit } from "@/lib/auth/approval-policy";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
@@ -160,7 +162,7 @@ async function handlePOST(
   if ("message" in updated) {
     return NextResponse.json({ message: updated.message }, { status: 409 });
   }
-  return NextResponse.json({ data: updated });
+  return NextResponse.json(redactCostFields({ data: updated }, await canSeeCosts(auth.session.role))); // dec4 §1 cost toggle
 }
 
 function parseAction(value: string): StatusAction | null {

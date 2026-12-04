@@ -137,9 +137,15 @@ export async function requireApiPermission(request: NextRequest, permission: Per
   return { ok: true as const, session };
 }
 
+/**
+ * `moneyRoute: true` = the whole response is money (commercials, change orders, invoices, payments): denied while costs are hidden for the
+ * caller's role. Without it the route stays reachable and must redact its own money with `auth.costsVisible` (redactCostFields).
+ * A cost permission (finance:*) in the list only counts while costs are visible; the toggle never grants anything.
+ */
 export async function requireAnyApiPermission(
   request: NextRequest,
-  permissions: Permission[]
+  permissions: Permission[],
+  options: { moneyRoute?: boolean } = {}
 ) {
   // Multi-company: a fresh request context on the caller, bound to the session company once checked.
   // Must stay the first, synchronous statement (see enterRequestCompanyContext).
@@ -169,7 +175,27 @@ export async function requireAnyApiPermission(
     };
   }
 
-  return { ok: true as const, session };
+  // dec4 §1 cost toggle (fresh read, fails closed). Same rule as requireApiPermission, which this guard used to skip.
+  const costsVisible = await canSeeCosts(session.role);
+  const allowedWithoutCosts = permissions.some((permission) => canAccess(session.role, permission) && !isCostPermission(permission));
+  if (!costsVisible && (options.moneyRoute || !allowedWithoutCosts)) {
+    return {
+      ok: false as const,
+      response: NextResponse.json({ message: "Forbidden: costs are hidden for your role." }, { status: 403 })
+    };
+  }
+
+  return { ok: true as const, session, costsVisible };
+}
+
+/** Mutation on a money route (invoices, payments, change orders, commercials): the permission, then the cost toggle (hidden = 403). */
+export async function requireApiPermissionWithCosts(request: NextRequest, permission: Permission) {
+  const auth = await requireApiPermission(request, permission);
+  if (!auth.ok) return auth;
+  if (!(await canSeeCosts(auth.session.role))) {
+    return { ok: false as const, response: NextResponse.json({ message: "Forbidden: costs are hidden for your role." }, { status: 403 }) };
+  }
+  return { ...auth, costsVisible: true as const };
 }
 
 /** Signed-in, existing, active user (role from the database); no permission check. */
