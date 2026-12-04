@@ -7,6 +7,7 @@
 // mapped field: the rate), fold them into replaceSignOff() next to the sheet sha, and write each one with recordReplace() inside the FxRate
 // import transaction (after its advisory lock). No other change is needed here.
 import crypto from "node:crypto";
+import fs from "node:fs";
 import { recordAuditLog } from "../../../src/lib/audit";
 import type { ScopedDb } from "../../../src/lib/db/scoped-prisma";
 import { csvStringify, neutralizeCell } from "../seed-master/text";
@@ -85,4 +86,30 @@ export function renderDiffCsv(corrections: readonly Correction[], unchanged: num
   for (const c of corrections) for (const x of c.changes) rows.push([c.row, c.table, c.id, x.field, x.old ?? "", x.new ?? ""].map(neutralizeCell));
   rows.push([`# ${corrections.length} correction(s); ${unchanged} unchanged; ${notInFile} stored row(s) not in the file (never deleted)`, "", "", "", "", ""]);
   return csvStringify(rows);
+}
+
+export class DiffFileConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DiffFileConflictError";
+  }
+}
+
+/**
+ * Write the private diff file (0600, exclusive create). If a file is already there it is never overwritten or followed: it must be a regular
+ * file (not a symlink) with mode 0600 and EXACTLY this content (a repeat dry run of the same diff), else the dry run is refused.
+ */
+export function writeDiffFileOnce(file: string, content: string): "written" | "same" {
+  try {
+    const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
+    try { fs.writeFileSync(fd, content); } finally { fs.closeSync(fd); }
+    return "written";
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+  }
+  const st = fs.lstatSync(file);
+  if (!st.isFile() || st.isSymbolicLink()) throw new DiffFileConflictError("Dry run refused: the diff file path already exists and is not a regular file. Remove it and dry-run again.");
+  if ((st.mode & 0o777) !== 0o600) throw new DiffFileConflictError("Dry run refused: the existing diff file is not private (mode 0600). Remove it and dry-run again.");
+  if (fs.readFileSync(file, "utf8") !== content) throw new DiffFileConflictError("Dry run refused: a diff file for this sign-off code already exists with different content. Remove it and dry-run again.");
+  return "same";
 }

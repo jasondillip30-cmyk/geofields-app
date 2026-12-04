@@ -74,14 +74,21 @@ async function main() {
     executeSqlFile(scratch.url, `prisma/migrations/${MIG2}/migration.sql`);
     assert.match(await fnBody(), /audited_replace/);
     const snap2 = await snapshot();
-    assert.equal(snap2, snap1, "no constraint, index or trigger changed: only the function body");
+    assert.equal(snap2, snap1.replace('{"tgname":"DrillingSummary_no_truncate"}', '{"tgname":"DrillingSummary_no_delete"},{"tgname":"DrillingSummary_no_truncate"}'), "no constraint or index changed; one new trigger: the BEFORE DELETE guard");
+    // Sentinel 4: pinned search_path, SECURITY INVOKER, on all three functions.
+    const fnConf = await q<{ proname: string; conf: string | null; secdef: boolean }>(`SELECT proname, array_to_string(proconfig, ',') AS conf, prosecdef AS secdef FROM pg_proc WHERE proname IN ('DrillingSummary_refuse_update', 'DrillingSummary_refuse_delete', 'DrillingSummary_audit_batch') ORDER BY 1`);
+    assert.deepEqual(fnConf.map((f) => [f.proname, f.conf, f.secdef]), [
+      ["DrillingSummary_audit_batch", "search_path=public, pg_temp", false], ["DrillingSummary_refuse_delete", "search_path=public, pg_temp", false], ["DrillingSummary_refuse_update", "search_path=public, pg_temp", false]
+    ]);
+    assert.match(await fnBody(), /public\."AuditLog"/, "the audit table is schema-qualified");
     executeSqlFile(scratch.url, `prisma/rollback/${MIG2}.down.sql`);
     assert.doesNotMatch(await fnBody(), /audited_replace/, "rollback restores the refuse-always lock");
+    assert.equal(await snapshot(), snap1, "rollback removes the DELETE guard");
     executeSqlFile(scratch.url, `prisma/rollback/${MIG2}.down.sql`); // safe to re-run
     executeSqlFile(scratch.url, `prisma/migrations/${MIG2}/migration.sql`);
     executeSqlFile(scratch.url, `prisma/migrations/${MIG2}/migration.sql`);
     assert.match(await fnBody(), /audited_replace/);
-    assert.equal(await snapshot(), snap1);
+    assert.equal(await snapshot(), snap2);
     assert.equal(await n(`SELECT count(*) AS n FROM pg_constraint WHERE ${CONTRACT_CFK_WHERE}`), EXPECTED_CFK_COUNT, "G1 still 106");
 
     const db = createScopedPrisma(base);
@@ -134,13 +141,16 @@ async function main() {
     // dec4 §3: the only way through the UPDATE lock is the audited path. The GUC alone is not enough; a replace audit entry for THIS row written in
     // THIS transaction is required; the match key and lock fields never change; and the GUC ends with its transaction.
     const openPath = (tx: { $executeRawUnsafe: (sql: string) => Promise<number> }) => tx.$executeRawUnsafe(`SELECT set_config('geofields.audited_replace', 'test', true)`);
-    const auditFor = (dbx: { auditLog: { create: (a: never) => Promise<unknown> } }, id: string) => dbx.auditLog.create({ data: { companyId: COMPANY_A, module: "t", entityType: "drilling-summary", entityId: id, action: "replace" } } as never);
+    const auditFor = (dbx: { auditLog: { create: (a: never) => Promise<unknown> } }, id: string, batch = "test") => dbx.auditLog.create({ data: { companyId: COMPANY_A, module: "t", entityType: "drilling-summary", entityId: id, action: "replace", afterValueJson: JSON.stringify({ batch }) } } as never);
     await assert.rejects(base.$transaction(async (tx) => { await openPath(tx); await tx.drillingSummary.update({ where: { id: t.id }, data: { metres: "6" } }); }), /no replace audit entry/, "GUC without an audit entry");
     await assert.rejects(base.$transaction(async (tx) => { await auditFor(tx, t.id); await tx.drillingSummary.update({ where: { id: t.id }, data: { metres: "6" } }); }), /locked historical records/, "audit entry without the GUC");
     await assert.rejects(base.$transaction(async (tx) => { await openPath(tx); await auditFor(tx, "some-other-row"); await tx.drillingSummary.update({ where: { id: t.id }, data: { metres: "6" } }); }), /no replace audit entry/, "an audit entry for another row");
+    // Sentinel 2: the entry must name the same batch as the GUC; a malformed afterValueJson does not break the check.
+    await assert.rejects(base.$transaction(async (tx) => { await openPath(tx); await auditFor(tx, t.id, "another-batch"); await tx.drillingSummary.update({ where: { id: t.id }, data: { metres: "6" } }); }), /no replace audit entry/, "an audit entry for another batch");
+    await assert.rejects(base.$transaction(async (tx) => { await openPath(tx); await tx.auditLog.create({ data: { companyId: COMPANY_A, module: "t", entityType: "drilling-summary", entityId: t.id, action: "replace", afterValueJson: "{not json" } } as never); await tx.drillingSummary.update({ where: { id: t.id }, data: { metres: "6" } }); }), /no replace audit entry/, "a malformed audit entry is ignored, not an error");
     await auditFor(base, t.id);
     await assert.rejects(base.$transaction(async (tx) => { await openPath(tx); await tx.drillingSummary.update({ where: { id: t.id }, data: { metres: "6" } }); }), /no replace audit entry/, "an audit entry from an earlier transaction");
-    for (const data of [{ workDate: new Date("2021-05-02") }, { projectId: cli.id }, { holeNumber: "X" }, { importBatchId: "other" }, { entrySource: "MANUAL" }]) {
+    for (const data of [{ workDate: new Date("2021-05-02") }, { projectId: cli.id }, { holeNumber: "X" }, { importBatchId: "other" }, { sourceRef: "other" }, { entrySource: "MANUAL" }]) {
       await assert.rejects(base.$transaction(async (tx) => { await openPath(tx); await auditFor(tx, t.id); await tx.drillingSummary.update({ where: { id: t.id }, data: data as never }); }), /only the mapped fields|entry_check/, `key/lock field ${Object.keys(data)[0]}`);
     }
     await base.$transaction(async (tx) => { await openPath(tx); await auditFor(tx, t.id); await tx.drillingSummary.update({ where: { id: t.id }, data: { metres: "6" } }); });
@@ -160,7 +170,13 @@ async function main() {
     assert.match(await rig409!.json().then((b: { message: string }) => b.message), /drilling summaries/);
     await assert.rejects(base.drillingSummary.create({ data: { ...raw(), companyId: undefined } as never }));
     await assert.rejects(base.drillingSummary.create({ data: raw({ naturalKey: t.naturalKey }) as never }), /Unique constraint/, "one natural key per project");
+    // Scout I-1: no row-level DELETE either (the project/rig 409 above is a RESTRICT foreign-key refusal, not a delete of summary rows).
+    await assert.rejects(base.drillingSummary.delete({ where: { id: t.id } }), /cannot be deleted/, "BEFORE DELETE guard");
+    await assert.rejects(base.$executeRawUnsafe(`DELETE FROM "DrillingSummary"`), /cannot be deleted/);
+    // test clean-up only (superuser on a scratch DB): lift the guard for one statement
+    await base.$executeRawUnsafe(`ALTER TABLE "DrillingSummary" DISABLE TRIGGER "DrillingSummary_no_delete"`);
     await base.drillingSummary.delete({ where: { id: t.id } });
+    await base.$executeRawUnsafe(`ALTER TABLE "DrillingSummary" ENABLE TRIGGER "DrillingSummary_no_delete"`);
     assert.equal(await total(), 0);
 
     // ---- dry run writes nothing; project / client / rig linking ----
@@ -371,6 +387,15 @@ async function main() {
     const diffPath = `${fixPath}.replace-diff-${diffCode}.csv`;
     assert.equal(fs.statSync(diffPath).mode & 0o777, 0o600);
     assert.match(fs.readFileSync(diffPath, "utf8"), /DrillingSummary,[^,]+,to_m,30\.00,31\.00/);
+    // Sentinel 10: a repeat dry run of the same diff reuses the identical file; a tampered or loosened file is refused, never trusted
+    assert.equal(run(["import", `--company=${companyA}`, `--sheet=${fixPath}`]).status, 0, "same diff, same file: fine");
+    const goodDiff = fs.readFileSync(diffPath, "utf8");
+    fs.writeFileSync(diffPath, goodDiff.replace("31.00", "99.00"));
+    const tampered = run(["import", `--company=${companyA}`, `--sheet=${fixPath}`]);
+    assert.notEqual(tampered.status, 0); assert.match(tampered.stderr, /already exists with different content/);
+    fs.writeFileSync(diffPath, goodDiff); fs.chmodSync(diffPath, 0o644);
+    assert.match(run(["import", `--company=${companyA}`, `--sheet=${fixPath}`]).stderr, /not private/);
+    fs.chmodSync(diffPath, 0o600);
     const fixExec = (code2: string) => run(["import", `--company=${companyA}`, `--sheet=${fixPath}`, "--execute", "--actor=drill-admin-a@example.invalid", `--sign-off=${code2}`]);
     const { sha256: fixSha } = { sha256: crypto.createHash("sha256").update(fs.readFileSync(fixPath)).digest("hex") };
     assert.match(fixExec(fixSha.slice(0, 12)).stderr, /sign-off does not match/, "the sheet code alone does not sign corrections");
@@ -378,7 +403,7 @@ async function main() {
     assert.equal(fixDone.status, 0, fixDone.stdout + fixDone.stderr); noNames(fixDone, "correction execute");
     assert.match(fixDone.stdout, /"replaced": 1/);
     assert.equal(JSON.parse(fs.readFileSync(`${fixPath}.drilling-manifest.json`, "utf8")).replaced.length, 1, "a correction-only run writes a manifest");
-    console.log("drilling-import db passed: migration on top of the contract step (rollback, re-apply, idempotent, 108 cfk); locked, billable 0, tenant FKs; Admin-only; audited replace (GUC + same-transaction audit entry, key fields fixed, diff sign-off, stale code refused, all-or-nothing); scoped; same-transaction audit; idempotent; all-or-nothing; advisory lock; CLI guards, sign-off, manifest, no customer text");
+    console.log("drilling-import db passed: migration on top of the contract step (rollback, re-apply, idempotent, 108 cfk); locked (UPDATE, DELETE, TRUNCATE), billable 0, tenant FKs; Admin-only; audited replace (GUC + same-transaction audit entry, key fields fixed, diff sign-off, stale code refused, all-or-nothing); scoped; same-transaction audit; idempotent; all-or-nothing; advisory lock; CLI guards, sign-off, manifest, no customer text");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
     await base?.$disconnect();

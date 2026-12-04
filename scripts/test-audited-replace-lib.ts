@@ -1,8 +1,11 @@
 // Wave 2, dec4 spec §3 (Q3 reversed), pure parts of the audited replace: per-field diff, the sign-off code that signs the diff, the diff file,
 // and the match-then-replace plans for clients, projects and drilling summaries. SYNTHETIC data only. No database (see the two -db tests).
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
-import { assertSignOff, correctionLine, fieldDiff, renderDiffCsv, replaceSignOff, SignOffMismatchError, type Correction } from "./lib/replace/audited-replace";
+import { assertSignOff, correctionLine, DiffFileConflictError, writeDiffFileOnce, fieldDiff, renderDiffCsv, replaceSignOff, SignOffMismatchError, type Correction } from "./lib/replace/audited-replace";
 import { buildDrillPlan, naturalKeyOf } from "./lib/drilling-import/plan";
 import type { DrillRow, Existing as DrillExisting, StoredSummary } from "./lib/drilling-import/types";
 import { buildPlan, planSummary } from "./lib/seed-master/plan";
@@ -37,6 +40,29 @@ const csv = renderDiffCsv([{ row: "p01", table: "Project", id: "p1", changes: [{
 assert.match(csv, /^row,table,id,field,old,new\r\n/);
 assert.match(csv, /p01,Project,p1,location,Old Camp,'=HYPERLINK\(1\)/);
 assert.match(csv, /1 correction\(s\); 3 unchanged; 2 stored row\(s\) not in the file/);
+
+// ---- diff file: exclusive create; an existing file is reused only if it is a regular 0600 file with exactly this content ----
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "replace-diff-"));
+  try {
+    const f = path.join(dir, "s.csv.replace-diff-abc.csv");
+    assert.equal(writeDiffFileOnce(f, "a,b\r\n"), "written");
+    assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+    assert.equal(writeDiffFileOnce(f, "a,b\r\n"), "same");
+    assert.throws(() => writeDiffFileOnce(f, "a,c\r\n"), DiffFileConflictError);
+    assert.equal(fs.readFileSync(f, "utf8"), "a,b\r\n", "never overwritten");
+    fs.chmodSync(f, 0o644);
+    assert.throws(() => writeDiffFileOnce(f, "a,b\r\n"), /not private/);
+    const target = path.join(dir, "elsewhere.txt");
+    fs.writeFileSync(target, "a,b\r\n", { mode: 0o600 });
+    const link = path.join(dir, "link.csv");
+    fs.symlinkSync(target, link);
+    assert.throws(() => writeDiffFileOnce(link, "x"), /not a regular file/);
+    assert.equal(fs.readFileSync(target, "utf8"), "a,b\r\n", "a symlink is never followed for writing");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 // ---- seed plan: match then replace (clients and projects) ----
 const S = (o: Partial<SheetRow>): SheetRow => ({ row: "c01", type: "client", suggestedName: "", finalName: "", action: "add", client: "", location: "", startDate: "", endDate: "", status: "ok", sources: "", notes: "", ...o });

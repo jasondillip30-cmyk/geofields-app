@@ -8,6 +8,9 @@ SET LOCAL statement_timeout = '120s';
 DROP TABLE IF EXISTS "DrillingSummary";
 DROP FUNCTION IF EXISTS "DrillingSummary_refuse_update"();
 DROP FUNCTION IF EXISTS "DrillingSummary_refuse_truncate"();
+-- Added by 20261204140000_wave2_audited_replace (dropped here too, in case only this rollback is run).
+DROP FUNCTION IF EXISTS "DrillingSummary_refuse_delete"();
+DROP FUNCTION IF EXISTS "DrillingSummary_audit_batch"(text);
 
 DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261204120000_wave2_drilling_summary_expand';
 COMMIT;

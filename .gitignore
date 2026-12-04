@@ -53,3 +53,7 @@ tsconfig.tsbuildinfo
 review-sheet.csv
 review-sheet.html
 *.seed-manifest.json
+
+# Wave 2 audited replace and drilling import outputs (private, next to the sheet; never commit)
+*.replace-diff-*.csv
+*.drilling-manifest.json

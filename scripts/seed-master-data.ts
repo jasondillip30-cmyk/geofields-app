@@ -9,7 +9,7 @@ import { PrismaClient } from "@prisma/client";
 import { runAsCompany } from "../src/lib/db/company-context";
 import { createScopedPrisma } from "../src/lib/db/scoped-prisma";
 import { scrubHosts } from "../src/lib/prod-db-guard";
-import { correctionLine, renderDiffCsv, replaceSignOff } from "./lib/replace/audited-replace";
+import { correctionLine, DiffFileConflictError, renderDiffCsv, replaceSignOff, writeDiffFileOnce } from "./lib/replace/audited-replace";
 import { ActorRefusedError, applySheet, dryRunSheet, loadExisting, PlanBlockedError, resolveAdminActor } from "./lib/seed-master/apply";
 import { assertOffRepo, assertSeedTarget, fileId, parseSeedArgs, readSheetFile, writeNewPrivateFile } from "./lib/seed-master/cli";
 import { extractWorkbook, groupCandidates } from "./lib/seed-master/extract";
@@ -87,7 +87,8 @@ async function main() {
       const signOff = replaceSignOff(sha256, plan.corrections);
       if (plan.corrections.length > 0) {
         const diffPath = assertOffRepo(`${path.resolve(args.sheet)}.replace-diff-${signOff}.csv`, "The diff file");
-        if (!fs.existsSync(diffPath)) writeNewPrivateFile(diffPath, renderDiffCsv(plan.corrections, plan.exists.length, notInFileCount(plan)));
+        // Finding 10: never trust a file that is already there; it must be a regular 0600 file with exactly this diff, else refuse.
+        writeDiffFileOnce(diffPath, renderDiffCsv(plan.corrections, plan.exists.length, notInFileCount(plan)));
         console.info(`Correction diff (old -> new per field): ${diffPath}`);
       }
       console.info(`DRY RUN: nothing was written. ${plan.corrections.length > 0 ? "Diff" : "Sheet"} sign-off code: ${signOff}`);
@@ -115,7 +116,7 @@ main()
     } else if (error instanceof ReviewSheetError) {
       console.error(error.message);
       for (const p of error.problems) console.error(`  ${p}`);
-    } else if (error instanceof XlsxError || error instanceof ActorRefusedError) {
+    } else if (error instanceof XlsxError || error instanceof ActorRefusedError || error instanceof DiffFileConflictError) {
       console.error(`${error.name}: ${error.message}`);
     } else {
       console.error(scrubHosts(error instanceof Error ? error.message : String(error)));
