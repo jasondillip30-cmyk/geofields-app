@@ -5,6 +5,8 @@ import { AccessGate } from "@/components/layout/access-gate";
 import { Card, MetricCard } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { requirePagePermission } from "@/lib/auth/page-session";
+import { rigFinancialsVisible } from "@/lib/cost-visibility-pages";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { normalizeBreakdownStatus } from "@/lib/breakdown-lifecycle";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
@@ -45,7 +47,8 @@ async function RigProfilePage({
   const fromDate = parseDateOrNull(normalizeQueryValue(query.from));
   const toDate = parseDateOrNull(normalizeQueryValue(query.to), true);
   const role: UserRole = session.role;
-  const hideFinancials = role === "MECHANIC" || role === "FIELD";
+  // dec4 §1 cost toggle, decided on the server (revenue, expenses, profit and costs are only rendered when visible).
+  const hideFinancials = !rigFinancialsVisible(role, await canSeeCosts(role));
 
   const rig = await prisma.rig.findUnique({
     where: { id: rigId }

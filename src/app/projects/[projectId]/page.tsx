@@ -8,6 +8,8 @@ import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { formatCurrency } from "@/lib/utils";
 import { requirePagePermission } from "@/lib/auth/page-session";
+import { projectPageMoney } from "@/lib/cost-visibility-pages";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { prisma } from "@/lib/prisma";
 import { formatProjectContractRateDisplay } from "@/lib/project-contract-display";
 import { resolveProjectOperationalStatus, scheduledProjectCloseout } from "@/lib/project-status-policy";
@@ -22,7 +24,7 @@ async function ProjectWorkspacePage({
 }: {
   params: Promise<{ projectId: string }>;
 }) {
-  await requirePagePermission("projects:view"); // DB-checked session, role permission and company context for the scoped client
+  const session = await requirePagePermission("projects:view"); // DB-checked session, role permission and company context for the scoped client
   const { projectId } = await params;
   const project = await prisma.project.findUnique({
     where: { id: projectId },
@@ -64,9 +66,8 @@ async function ProjectWorkspacePage({
   const status = resolveProjectOperationalStatus(project);
   const closedAt = project.closedAt ?? scheduledProjectCloseout(project.endDate);
   const drillingReportsHref = `${spendingHref}&view=drilling-reports`;
-  const primaryContractRate =
-    project.billingRateItems.find((line) => line.unit.toLowerCase() === "meter")?.unitRate ||
-    project.contractRatePerM;
+  // dec4 §1 cost toggle, decided on the server: when costs are hidden no rate or contract value is rendered or passed to a client component.
+  const money = projectPageMoney(project, await canSeeCosts(session.role));
 
   return (
     <AccessGate denyBehavior="redirect" permission="projects:view">
@@ -111,9 +112,11 @@ async function ProjectWorkspacePage({
           </div>
         </section>
 
-        <AccessGate permission="finance:view">
-          <ProjectFinancialOverview projectId={project.id} contractRate={primaryContractRate} />
-        </AccessGate>
+        {money.visible ? (
+          <AccessGate permission="finance:view">
+            <ProjectFinancialOverview projectId={project.id} contractRate={money.primaryContractRate} />
+          </AccessGate>
+        ) : null}
 
         <AccessGate permission="drilling:view">
           <ProjectShiftGrid key={project.id} projectId={project.id} reportsHref={drillingReportsHref} />
@@ -131,7 +134,7 @@ async function ProjectWorkspacePage({
               ["Assigned rig", project.assignedRig?.rigCode || "Unassigned"],
               ["Backup rig", project.backupRig?.rigCode || "Unassigned"],
               ["Project type", formatProjectType(project.contractType)],
-              ["Contract rate", formatProjectContractRateDisplay(project)],
+              ["Contract rate", money.visible ? formatProjectContractRateDisplay(project) : "Hidden"],
               ["Start date", formatDate(project.startDate)],
               ["Scheduled end date", project.endDate ? formatDate(project.endDate) : "-"],
               ...(closedAt ? [["Closed on", formatDate(closedAt)]] : []),
@@ -144,12 +147,12 @@ async function ProjectWorkspacePage({
           {project.billingRateItems.length > 0 ? (
             <DataTable
               compact
-              columns={["Line", "Stage / Depth", "Unit", "Rate"]}
+              columns={money.visible ? ["Line", "Stage / Depth", "Unit", "Rate"] : ["Line", "Stage / Depth", "Unit"]}
               rows={project.billingRateItems.map((line) => [
                 line.label || line.itemCode,
                 formatStageDepth(line.drillingStageLabel, line.depthBandStartM, line.depthBandEndM),
                 line.unit,
-                formatCurrency(line.unitRate)
+                ...(money.visible ? [formatCurrency(money.rateOf(line) ?? 0)] : [])
               ])}
             />
           ) : (

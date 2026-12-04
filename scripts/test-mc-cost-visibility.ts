@@ -24,6 +24,8 @@ import * as expensesApi from "../src/app/api/expenses/route";
 import * as invExpenses from "../src/app/api/inventory/expenses/route";
 import { canAccess } from "../src/lib/auth/permissions";
 import { canAccessWithCosts, DEFAULT_COST_VISIBILITY, redactCostFields } from "../src/lib/cost-visibility";
+import fs from "node:fs";
+import { projectPageMoney, rigFinancialsVisible } from "../src/lib/cost-visibility-pages";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
 
@@ -41,6 +43,17 @@ async function main() {
   assert.deepEqual(redactCostFields({ amount: 1, total: 2, price: 3, fxRate: 4, n: 5 }, false), { amount: "hidden", total: "hidden", price: "hidden", fxRate: "hidden", n: 5 }, "generic money names are cost keys");
   assert.deepEqual(redactCostFields({ a: { billableAmount: 5, at: when }, list: [{ unitRate: 1 }] }, false), { a: { billableAmount: "hidden", at: when }, list: [{ unitRate: "hidden" }] }, "dates kept, nested keys hidden");
 
+  // ---- server pages (Sentinel): money is left out on the server, not only hidden by a client gate ----
+  const pj = { contractRatePerM: 85, billingRateItems: [{ unit: "meter", unitRate: 120 }] };
+  assert.deepEqual([projectPageMoney(pj, true).visible, projectPageMoney(pj, true).primaryContractRate, projectPageMoney(pj, true).rateOf(pj.billingRateItems[0])], [true, 120, 120]);
+  assert.deepEqual([projectPageMoney(pj, false).visible, projectPageMoney(pj, false).primaryContractRate, projectPageMoney(pj, false).rateOf(pj.billingRateItems[0])], [false, null, null], "hidden: no rate reaches the page");
+  assert.deepEqual(["ADMIN", "MANAGER", "OFFICE", "STAFF"].map((r) => rigFinancialsVisible(r, false)), [false, false, false, false], "a forced-OFF Admin gets no rig revenue/expenses/profit");
+  assert.deepEqual(["ADMIN", "STAFF", "MECHANIC", "FIELD"].map((r) => rigFinancialsVisible(r, true)), [true, true, false, false], "Mechanic/Field rule unchanged");
+  const projectPage = fs.readFileSync("src/app/projects/[projectId]/page.tsx", "utf8");
+  assert.match(projectPage, /projectPageMoney\(project, await canSeeCosts\(session\.role\)\)/, "project page decides on the server");
+  assert.doesNotMatch(projectPage, /formatCurrency\(line\.unitRate\)|contractRate=\{primaryContractRate\}/, "project page never renders a raw rate");
+  const rigPage = fs.readFileSync("src/app/rigs/[rigId]/page.tsx", "utf8");
+  assert.match(rigPage, /hideFinancials = !rigFinancialsVisible\(role, await canSeeCosts\(role\)\)/, "rig page decides on the server");
   assertMcTestDatabaseUrl();
   const base = new PrismaClient();
   try {
