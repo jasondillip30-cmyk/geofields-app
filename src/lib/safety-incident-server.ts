@@ -30,11 +30,13 @@ export async function safetyActor(request: NextRequest) {
   const session = active.session;
   const user = await prisma.user.findUnique({
     where: { id: session.userId },
-    select: { id: true, role: true, isActive: true, status: true, isSafetyReviewer: true }
+    select: { id: true, role: true, isActive: true, status: true, isSafetyReviewer: true, fullName: true }
   });
   if (!isActiveMember(user)) throw new SafetyInputError("This account is not active.", 403);
   return {
     id: user.id,
+    name: user.fullName,
+    role: user.role,
     canCoordinate: user.role === "OFFICE",
     canReview: user.isSafetyReviewer && isSafetyReviewerEligible(user.role, user.isActive)
   };

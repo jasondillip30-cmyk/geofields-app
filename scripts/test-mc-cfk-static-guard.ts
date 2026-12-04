@@ -6,7 +6,7 @@ import { CONTRACT_CFK_WHERE, EXPECTED_CFK_COUNT, POST_CONTRACT_CFK_TABLES } from
 
 // Sentinel SF1: G1 excludes post-contract tables by owning table + schema, not by a constraint-name LIKE.
 assert.equal(EXPECTED_CFK_COUNT, 106);
-assert.deepEqual([...POST_CONTRACT_CFK_TABLES], ["DrillingSummary"]);
+assert.deepEqual([...POST_CONTRACT_CFK_TABLES], ["DrillingSummary", "SafetyHoursWorked"]);
 assert.match(CONTRACT_CFK_WHERE, /conrelid|pg_class/, "the filter names the owning table");
 assert.match(CONTRACT_CFK_WHERE, /current_schema/, "the filter is schema-qualified");
 assert.doesNotMatch(CONTRACT_CFK_WHERE, /conname NOT LIKE/, "do not exclude by constraint name");
@@ -14,7 +14,7 @@ assert.doesNotMatch(CONTRACT_CFK_WHERE, /conname NOT LIKE/, "do not exclude by c
 
 const repo = checkRepoCfk();
 assert.deepEqual(repo.failures, [], repo.failures.join("\n"));
-assert.equal(repo.count, 108, "108 tenant -> tenant relations (102 + invite/join-link creator and the membership invite/join-link links + DrillingSummary project and rig), each with a cfk_ FK");
+assert.equal(repo.count, 109, "109 tenant -> tenant relations (102 + invite/join-link creator and the membership invite/join-link links + DrillingSummary project and rig + SafetyHoursWorked project), each with a cfk_ FK");
 
 const schema = `model Project {
   id String @id

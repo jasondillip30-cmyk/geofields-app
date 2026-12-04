@@ -117,7 +117,7 @@ async function main() {
 
     const unvalidated = await db.$queryRawUnsafe<unknown[]>(`SELECT conname FROM pg_constraint WHERE conname LIKE 'cfk\\_%' AND NOT convalidated`);
     assert.deepEqual(unvalidated, [], "B3 validated every composite FK");
-    assert.equal(Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM pg_constraint WHERE conname LIKE 'cfk\\_%'`))[0].n), 108, "102 from phase 1 + 4 from the accounts expand migration + 2 from the drilling-summary expand migration");
+    assert.equal(Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM pg_constraint WHERE conname LIKE 'cfk\\_%'`))[0].n), 109, "102 from phase 1 + 4 from the accounts expand migration + 2 from the drilling-summary expand migration + 1 from the safety-hours expand migration");
 
     // 6. Constraints: NOT NULL, FK to Company, code format CHECK, blob prefix CHECK, transitional default.
     await assert.rejects(db.$executeRawUnsafe(`UPDATE "Rig" SET "companyId" = NULL`), /23502/);

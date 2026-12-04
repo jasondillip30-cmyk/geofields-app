@@ -258,6 +258,7 @@ model Company {
   copilotChatMessages             CopilotChatMessage[]
   appSettings                     AppSetting[]
   costVisibilitySettings          CostVisibilitySetting[]
+  safetyHoursWorked               SafetyHoursWorked[]
 }
 
 model User {
@@ -401,6 +402,7 @@ model Project {
   invoices                     ProjectInvoice[]
   billingRateItems             ProjectBillingRateItem[]
   safetyIncidents              SafetyIncident[]
+  safetyHoursWorked            SafetyHoursWorked[]
 
   @@unique([companyId, id])
   @@index([clientId])
@@ -1718,4 +1720,26 @@ model CostVisibilitySetting {
   updatedAt   DateTime @updatedAt
 
   @@unique([companyId, role])
+}
+
+/// Hours worked for the LTIFR / TRIFR denominator (dec4 spec §4). One figure per company (projectId NULL) or project and exact period.
+/// A saved MANUAL figure wins over any automatic source. Automatic sources (TIMESHEET, CREW_HOURS) are hooks only: nothing writes them yet.
+model SafetyHoursWorked {
+  id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  projectId   String?
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  periodStart DateTime @db.Date
+  periodEnd   DateTime @db.Date
+  hours       Decimal  @db.Decimal(12, 2)
+  source      String   @default("MANUAL")
+  note        String?
+  enteredById String
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([companyId, id])
+  @@index([companyId, periodStart, periodEnd])
 }

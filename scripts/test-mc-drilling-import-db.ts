@@ -45,7 +45,7 @@ async function main() {
     assert.equal(await n(`SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'companyId' AND column_default IS NOT NULL`), 0, "contract step applied: no companyId default anywhere");
     executeSqlFile(scratch.url, `prisma/rollback/${MIG}.down.sql`);
     assert.equal(await n(`SELECT count(*) AS n FROM information_schema.tables WHERE table_name = 'DrillingSummary'`), 0, "rollback drops the table");
-    assert.equal(await n(`SELECT count(*) AS n FROM pg_constraint WHERE conname LIKE 'cfk\\_%'`), 106, "back to the 106 contract-step cfk rows");
+    assert.equal(await n(`SELECT count(*) AS n FROM pg_constraint WHERE conname LIKE 'cfk\\_%'`), 107, "back to the 106 contract-step cfk rows + SafetyHoursWorked_projectId (a later expand migration, already applied)");
     executeSqlFile(scratch.url, `prisma/rollback/${MIG}.down.sql`); // safe to re-run
     executeSqlFile(scratch.url, `prisma/migrations/${MIG}/migration.sql`);
     const snapshot = async () => JSON.stringify([
@@ -56,7 +56,7 @@ async function main() {
     const snap1 = await snapshot();
     executeSqlFile(scratch.url, `prisma/migrations/${MIG}/migration.sql`);
     assert.equal(await snapshot(), snap1, "applying the migration twice changes nothing");
-    assert.equal(await n(`SELECT count(*) AS n FROM pg_constraint WHERE conname LIKE 'cfk\\_%'`), 108, "106 + cfk_DrillingSummary_projectId and _rigId");
+    assert.equal(await n(`SELECT count(*) AS n FROM pg_constraint WHERE conname LIKE 'cfk\\_%'`), 109, "106 + cfk_SafetyHoursWorked_projectId + cfk_DrillingSummary_projectId and _rigId");
     assert.equal(await n(`SELECT count(*) AS n FROM pg_constraint WHERE conname LIKE 'cfk\\_DrillingSummary\\_%' AND convalidated`), 2);
     assert.equal(await n(`SELECT count(*) AS n FROM information_schema.columns WHERE table_name = 'DrillingSummary' AND column_name = 'companyId' AND column_default IS NULL AND is_nullable = 'NO'`), 1, "companyId is NOT NULL with no default");
     assert.equal(await n(`SELECT count(*) AS n FROM pg_constraint WHERE ${CONTRACT_CFK_WHERE}`), EXPECTED_CFK_COUNT, "G1 still counts 106 after the expand migration");

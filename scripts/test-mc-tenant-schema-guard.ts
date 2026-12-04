@@ -7,7 +7,7 @@ const REQUIRE_NOT_NULL = true;
 
 const repo = checkRepoTenantSchema(process.cwd(), { requireNotNull: REQUIRE_NOT_NULL });
 assert.deepEqual(repo.failures, [], "schema.prisma tenant guard:\n" + repo.failures.join("\n"));
-assert.equal(repo.tenantModels.length, 46, "expected 46 tenant models (41 from the spec + AppSetting + UserInvite + JoinLink + DrillingSummary + CostVisibilitySetting)");
+assert.equal(repo.tenantModels.length, 47, "expected 47 tenant models (41 from the spec + AppSetting + UserInvite + JoinLink + DrillingSummary + CostVisibilitySetting + SafetyHoursWorked)");
 assert.ok(!repo.tenantModels.includes("Role"));
 assert.ok(!repo.tenantModels.includes("Company"));
 

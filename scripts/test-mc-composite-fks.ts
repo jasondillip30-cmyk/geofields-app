@@ -18,7 +18,7 @@ async function main() {
   try {
     const all = await listForeignKeys(db);
     const tenantTables = new Set(all.filter((f) => f.refTable === "Company").map((f) => f.table));
-    assert.equal(tenantTables.size, 46, "46 tenant tables (42 + UserInvite + JoinLink + DrillingSummary + CostVisibilitySetting) have the Company FK");
+    assert.equal(tenantTables.size, 47, "47 tenant tables (42 + UserInvite + JoinLink + DrillingSummary + CostVisibilitySetting + SafetyHoursWorked) have the Company FK");
     const single = all.filter((f) => f.columns.length === 1 && f.columns[0] !== "companyId" && tenantTables.has(f.table) && tenantTables.has(f.refTable));
     const composite = all.filter((f) => f.columns.length === 2 && f.columns[0] === "companyId");
     const missing = single.filter((f) => !composite.some((c) => c.table === f.table && c.columns[1] === f.columns[0] && c.refTable === f.refTable && c.refColumns.join() === "companyId,id"));
