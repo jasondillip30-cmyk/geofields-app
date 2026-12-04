@@ -34,16 +34,19 @@ END;
 $$;
 
 -- Reset computed amounts (the locked trigger is lifted for this one statement only), then restore the original check.
-ALTER TABLE "DrillingSummary" DISABLE TRIGGER "DrillingSummary_locked";
-UPDATE "DrillingSummary" SET "billableAmount" = 0 WHERE "billableAmount" <> 0;
-ALTER TABLE "DrillingSummary" ENABLE TRIGGER "DrillingSummary_locked";
+-- Guarded: on a re-run after the 120000 rollback the table is gone and this block does nothing.
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'DrillingSummary_entry_check') THEN
-    ALTER TABLE "DrillingSummary" ADD CONSTRAINT "DrillingSummary_entry_check" CHECK ("entrySource" = 'IMPORT' AND "billableAmount" = 0);
+  IF to_regclass('public."DrillingSummary"') IS NOT NULL THEN
+    ALTER TABLE "DrillingSummary" DISABLE TRIGGER "DrillingSummary_locked";
+    UPDATE "DrillingSummary" SET "billableAmount" = 0 WHERE "billableAmount" <> 0;
+    ALTER TABLE "DrillingSummary" ENABLE TRIGGER "DrillingSummary_locked";
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'DrillingSummary_entry_check') THEN
+      ALTER TABLE "DrillingSummary" ADD CONSTRAINT "DrillingSummary_entry_check" CHECK ("entrySource" = 'IMPORT' AND "billableAmount" = 0);
+    END IF;
+    ALTER TABLE "DrillingSummary" DROP CONSTRAINT IF EXISTS "DrillingSummary_billing_check";
+    ALTER TABLE "DrillingSummary" DROP COLUMN IF EXISTS "billableBasis";
   END IF;
 END $$;
-ALTER TABLE "DrillingSummary" DROP CONSTRAINT IF EXISTS "DrillingSummary_billing_check";
-ALTER TABLE "DrillingSummary" DROP COLUMN IF EXISTS "billableBasis";
 
 ALTER TABLE "ProjectBillingRateItem" DROP CONSTRAINT IF EXISTS "ProjectBillingRateItem_effective_check";
 DROP INDEX IF EXISTS "ProjectBillingRateItem_projectId_itemCode_effectiveFrom_key";

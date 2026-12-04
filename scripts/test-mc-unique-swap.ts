@@ -25,6 +25,7 @@ const B = "cmp_mc_b";
 /** Uniques on tenant models that are NOT company-prefixed, with the reason they are safe. */
 const KEPT_NON_COMPANY_UNIQUES: Record<string, string> = {
   "ProjectBillingRateItem:projectId+itemCode": "keyed by a project (global cuid) that belongs to one company",
+  "ProjectBillingRateItem:projectId+itemCode+effectiveFrom": "keyed by a project (global cuid) that belongs to one company (billing feed, dated rate lines)",
   "OfflineDrillingSubmission:userId+key (pk)": "keyed by a user (global cuid) that belongs to one company",
   "ProjectOperatingCostDraft:planId+costDate": "keyed by a plan (global cuid)",
   "ProjectOperatingCostDraft:projectId+employeeId+costDate": "keyed by project/employee (global cuids)",
