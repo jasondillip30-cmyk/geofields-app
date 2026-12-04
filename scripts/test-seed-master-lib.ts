@@ -178,7 +178,8 @@ const empty: Existing = { clients: [], projects: [] };
   assert.equal(ok.skipped.length, 3);
 }
 {
-  const ex2: Existing = { clients: [{ id: "cl_9", name: "Alpha Co" }], projects: [{ id: "pr_9", name: "Pit A", clientId: "cl_9" }] };
+  const ex2: Existing = { clients: [{ id: "cl_9", name: "Alpha Co" }], projects: [{ id: "pr_9", name: "Pit A", clientId: "cl_9", location: "N", startDate: new Date("2026-12-01"), endDate: null }] };
+  // Dec 4 §3: the stored project matches the sheet values, so it is unchanged (a differing value would be a correction; see test-audited-replace-lib).
   const p = buildPlan(sheet([
     row({ row: "c01", suggestedName: "ALPHA co" }),
     row({ row: "p01", type: "project", suggestedName: "pit a", client: "c01", location: "N", startDate: "2026-12-01" }),

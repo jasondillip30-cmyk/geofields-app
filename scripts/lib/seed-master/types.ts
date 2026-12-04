@@ -1,7 +1,7 @@
 // Wave 2 master-data seed: shared types.
 export type Existing = {
   clients: Array<{ id: string; name: string }>;
-  projects: Array<{ id: string; name: string; clientId: string }>;
+  projects: Array<{ id: string; name: string; clientId: string; location?: string; startDate?: Date; endDate?: Date | null }>;
 };
 
 export type CandidateType = "client" | "project";

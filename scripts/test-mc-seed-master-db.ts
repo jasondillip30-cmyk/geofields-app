@@ -10,6 +10,7 @@ import { PrismaClient } from "@prisma/client";
 
 import { runAsCompany } from "../src/lib/db/company-context";
 import { createScopedPrisma } from "../src/lib/db/scoped-prisma";
+import { replaceSignOff, SignOffMismatchError } from "./lib/replace/audited-replace";
 import { ActorRefusedError, applySheet, dryRunSheet, PlanBlockedError, resolveAdminActor } from "./lib/seed-master/apply";
 import { parseReviewCsv, renderReviewCsv } from "./lib/seed-master/review-sheet";
 import type { ParsedSheet, SheetRow } from "./lib/seed-master/types";
@@ -201,6 +202,53 @@ async function main() {
     const exec3 = run([`--actor=seed-admin-a@example.invalid`, `--sign-off=${code}`]);
     assert.equal(exec3.status, 0, exec3.stderr);
     assert.deepEqual(await counts(), final, "even without the manifest, a re-run creates nothing");
+    // ---- dec4 §3 audited replace: a matched client or project with a changed mapped field is corrected in place (same id) ----
+    const oldPit = await base.project.findFirstOrThrow({ where: { companyId: COMPANY_A, name: "Old Pit" } });
+    const fixRows = [
+      row({ row: "c01", suggestedName: "existing test co", finalName: "EXISTING TEST CO" }), // explicit final_name, same normalised key
+      row({ row: "p01", type: "project", suggestedName: "Old Pit", client: "c01", location: "Old Camp", startDate: "2025-01-01", endDate: "2025-12-31" }),
+      row({ row: "p02", type: "project", suggestedName: "Active Pit", client: "Alpha Test Co" }) // blanks keep the stored values: unchanged
+    ];
+    const fdry = await asA(() => dryRunSheet(db, sheet(fixRows)));
+    assert.deepEqual(fdry.errors, []);
+    assert.deepEqual(fdry.corrections.map((c) => [c.row, c.table, c.id, c.changes]), [
+      ["c01", "Client", existingClient.id, [{ field: "name", old: "Existing Test Co", new: "EXISTING TEST CO" }]],
+      ["p01", "Project", oldPit.id, [{ field: "location", old: "Old", new: "Old Camp" }, { field: "end_date", old: null, new: "2025-12-31" }]]
+    ]);
+    assert.deepEqual([fdry.exists.map((e) => e.row), fdry.clientsToAdd.length, fdry.projectsToAdd.length], [["p02"], 0, 0]);
+    assert.ok(fdry.notInFile.projects >= 2, "stored projects absent from the file are counted, never deleted");
+    const fsha = "f0".repeat(32);
+    const beforeFix = await counts();
+    await assert.rejects(asA(() => applySheet(db, sheet(fixRows), { companyId: COMPANY_A, actor, sheetSha256: fsha, now: NOW })), SignOffMismatchError, "corrections need the diff sign-off");
+    await assert.rejects(asA(() => applySheet(db, sheet(fixRows), { companyId: COMPANY_A, actor, sheetSha256: fsha, signOff: fsha.slice(0, 12), now: NOW })), /sign-off does not match/);
+    assert.deepEqual(await counts(), beforeFix, "refused: nothing written");
+    const fres = await asA(() => applySheet(db, sheet(fixRows), { companyId: COMPANY_A, actor, sheetSha256: fsha, signOff: replaceSignOff(fsha, fdry.corrections), now: NOW }));
+    assert.deepEqual(fres.replaced.map((r) => [r.table, r.id]), [["Client", existingClient.id], ["Project", oldPit.id]]);
+    const afterFix = await counts();
+    assert.deepEqual({ ...afterFix, audits: 0 }, { ...beforeFix, audits: 0 }, "replaced in place: no row added or removed");
+    assert.equal(afterFix.audits - beforeFix.audits, 3, "two replace entries and one batch entry");
+    assert.equal((await base.client.findUniqueOrThrow({ where: { id: existingClient.id } })).name, "EXISTING TEST CO");
+    const pitNow = await base.project.findUniqueOrThrow({ where: { id: oldPit.id } });
+    assert.deepEqual([pitNow.location, pitNow.endDate?.toISOString().slice(0, 10), pitNow.startDate.toISOString().slice(0, 10), pitNow.clientId], ["Old Camp", "2025-12-31", "2025-01-01", existingClient.id]);
+    assert.ok(pitNow.closedAt, "an end date in the past closes the project like the API does");
+    const fa = await base.auditLog.findMany({ where: { module: "seed-master-replace" }, orderBy: { entityType: "asc" } });
+    assert.deepEqual(fa.map((a) => [a.entityType, a.entityId, a.action, a.actorId, a.actorRole, a.companyId]), [["client", existingClient.id, "replace", adminA.id, "ADMIN", COMPANY_A], ["project", oldPit.id, "replace", adminA.id, "ADMIN", COMPANY_A]]);
+    assert.deepEqual(fa.map((a) => JSON.parse(a.beforeValueJson!)), [{ name: "Existing Test Co" }, { location: "Old", end_date: null }], "old values kept in the audit log");
+    assert.deepEqual(JSON.parse(fa[1].afterValueJson!).changes, [{ field: "location", old: "Old", new: "Old Camp" }, { field: "end_date", old: null, new: "2025-12-31" }]);
+    const fagain = await asA(() => applySheet(db, sheet(fixRows), { companyId: COMPANY_A, actor, sheetSha256: fsha, now: NOW }));
+    assert.deepEqual([fagain.replaced.length, fagain.summary.corrections], [0, 0], "re-run: unchanged, nothing written");
+    assert.deepEqual(await counts(), afterFix);
+    // all-or-nothing: a failing insert after the replace rolls the replace and its audit entry back
+    await base.$executeRawUnsafe(`CREATE FUNCTION seed_boom2() RETURNS trigger AS $$ BEGIN IF NEW.name = 'Boom Pit' THEN RAISE EXCEPTION 'boom2'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`);
+    await base.$executeRawUnsafe(`CREATE TRIGGER seed_boom2 BEFORE INSERT ON "Project" FOR EACH ROW EXECUTE FUNCTION seed_boom2()`);
+    const boomFix = [fixRows[0], row({ row: "p01", type: "project", suggestedName: "Old Pit", client: "c01", location: "Older Camp" }), row({ row: "p02", type: "project", suggestedName: "Boom Pit", client: "c01", location: "L", startDate: "2026-01-01" })];
+    const boomPlan = await asA(() => dryRunSheet(db, sheet(boomFix)));
+    await assert.rejects(asA(() => applySheet(db, sheet(boomFix), { companyId: COMPANY_A, actor, sheetSha256: fsha, signOff: replaceSignOff(fsha, boomPlan.corrections), now: NOW })), /boom2/);
+    assert.equal((await base.project.findUniqueOrThrow({ where: { id: oldPit.id } })).location, "Old Camp", "the replace rolled back");
+    assert.deepEqual(await counts(), afterFix, "and its audit entry");
+    await base.$executeRawUnsafe(`DROP TRIGGER seed_boom2 ON "Project"`);
+    await base.$executeRawUnsafe(`DROP FUNCTION seed_boom2()`);
+
     // ---- F1: concurrent executes of the same sheet create the projects once (per-company advisory lock) ----
     {
       const raceClient = await asA(() => db.client.create({ data: { name: "Race Test Co" } }));
@@ -224,7 +272,7 @@ async function main() {
       const locks = await base.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
       assert.equal(Number(locks[0].n), 0, "no advisory lock is left behind");
     }
-    console.log("seed-master db passed: Admin-only actor; insert-only; company scoped with companyId passed explicitly (no default); same-transaction audit; idempotent; all-or-nothing; rigs untouched; CLI dry run, sign-off, manifest and off-repo guards");
+    console.log("seed-master db passed: Admin-only actor; insert plus audited replace (same id, old values in the audit log, diff sign-off, all-or-nothing); company scoped with companyId passed explicitly (no default); same-transaction audit; idempotent; all-or-nothing; rigs untouched; CLI dry run, sign-off, manifest and off-repo guards");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
     await base?.$disconnect();

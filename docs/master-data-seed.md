@@ -69,3 +69,7 @@ Same as the API: `status` from the start date (`PLANNED` for a future start, els
 
 - Undo from the manifest. The manifest records every created id so a reviewed undo can be added.
 - A rehearsal on real customer files (needs Jason's approval; keep the files off the repo).
+
+## Corrections (dec4 §3)
+
+An `add` row that matches an existing client or project is a **correction** when a mapped field differs; it is replaced in place through the audited path (diff file, Diff sign-off code, old values in the audit log). See `docs/audited-replace.md`.

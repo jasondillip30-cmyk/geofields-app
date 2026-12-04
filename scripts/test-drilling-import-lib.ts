@@ -81,7 +81,8 @@ const existing: Existing = {
     { id: "p4", name: "twin pit", clientId: "c2", clientName: "Beta Test Co" }
   ],
   rigs: [{ id: "r1", rigCode: "RIG-1" }, { id: "r2", rigCode: "RIG-2" }, { id: "r3", rigCode: "rig-2" }],
-  keys: new Set()
+  keys: new Set(),
+  stored: []
 };
 assert.deepEqual(suggestProject(ex.titles.get("abcd1234:DD_Charges")!, existing), { project: "Testfield Pit", client: "Acme Test Co" });
 assert.equal(suggestProject([{ kind: "job", value: "Twin Pit" }], existing), null, "ambiguous without a client: no guess");

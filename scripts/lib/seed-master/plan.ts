@@ -1,8 +1,12 @@
 // Wave 2 master-data seed: turn an Admin-edited review sheet into a PLAN, with every row-level problem reported at once.
-// Pure (no database, no clock unless passed in). Insert-only: the plan has "to add", "exists", "skipped", "held", "merged"; there is no update or delete.
+// Pure (no database, no clock unless passed in). The plan has "to add", "corrections", "exists" (unchanged), "skipped", "held", "merged"; never a delete.
+// Dec 4 spec §3 (Q3 reversed): an `add` row that matches an existing client (company + normalised name) or project (company + client + normalised
+// name) is a CORRECTION when a mapped field differs: client name (only an explicit final_name counts), project name (explicit final_name), location,
+// start_date, end_date. A blank sheet value means "keep the stored value" (never clears). Corrections are written by the audited replace path.
 // Rigs are always held, whatever the action says: a rig needs a code, model and serial number that no workbook gives us.
 import { CLIENT_NAME_MAX_LENGTH } from "../../../src/lib/client-name";
 import { labelKey, parseIsoDate, validateName } from "./text";
+import { fieldDiff, type Correction } from "../replace/audited-replace";
 import type { Existing, ParsedSheet, SheetRow } from "./types";
 
 export const PROJECT_NAME_MAX_LENGTH = 200;
@@ -18,6 +22,9 @@ export type Plan = {
   clientsToAdd: PlannedClient[];
   projectsToAdd: PlannedProject[];
   exists: Array<{ row: string; type: string; name: string }>;
+  corrections: Correction[];
+  /** Stored clients / projects whose name is on no sheet row. Listed as a count; never deleted. */
+  notInFile: { clients: number; projects: number };
   skipped: Array<{ row: string; type: string; name: string }>;
   held: Array<{ row: string; type: string; name: string; reason: string }>;
   merged: Array<{ row: string; type: string; name: string; into: string }>;
@@ -27,7 +34,7 @@ const finalNameOf = (r: SheetRow) => r.finalName || r.suggestedName;
 const MAX_FUTURE_DAYS = 3 * 365;
 
 export function buildPlan(sheet: ParsedSheet, existing: Existing, now = new Date()): Plan {
-  const plan: Plan = { errors: [], clientsToAdd: [], projectsToAdd: [], exists: [], skipped: [], held: [], merged: [] };
+  const plan: Plan = { errors: [], clientsToAdd: [], projectsToAdd: [], exists: [], corrections: [], notInFile: { clients: 0, projects: 0 }, skipped: [], held: [], merged: [] };
   const err = (row: string, message: string) => plan.errors.push({ row, message });
   const byId = new Map<string, SheetRow>();
   for (const r of sheet.rows) {
@@ -37,7 +44,8 @@ export function buildPlan(sheet: ParsedSheet, existing: Existing, now = new Date
   }
 
   const existingClientByKey = new Map(existing.clients.map((c) => [labelKey(c.name), c]));
-  const existingProjectKeys = new Set(existing.projects.map((p) => `${p.clientId}:${labelKey(p.name)}`));
+  const existingProjectByKey = new Map(existing.projects.map((p) => [`${p.clientId}:${labelKey(p.name)}`, p]));
+  const iso = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
 
   // Pass 1: validate action and type on every row; settle rigs, holds, skips, review.
   const adds: SheetRow[] = [];
@@ -72,7 +80,9 @@ export function buildPlan(sheet: ParsedSheet, existing: Existing, now = new Date
     const key = labelKey(name);
     const found = existingClientByKey.get(key);
     if (found) {
-      plan.exists.push({ row: r.row, type: "client", name: found.name });
+      const changes = r.finalName ? fieldDiff({ name: found.name }, { name: r.finalName }, ["name"]) : [];
+      if (changes.length) plan.corrections.push({ row: r.row, table: "Client", id: found.id, changes });
+      else plan.exists.push({ row: r.row, type: "client", name: found.name });
       clientRowRef.set(r.row, { kind: "existing", id: found.id, name: found.name });
       continue;
     }
@@ -131,8 +141,29 @@ export function buildPlan(sheet: ParsedSheet, existing: Existing, now = new Date
     if (!client) continue;
     const key = labelKey(name);
     const scope = client.kind === "existing" ? client.id : `new:${client.row}`;
-    if (client.kind === "existing" && existingProjectKeys.has(`${client.id}:${key}`)) {
-      plan.exists.push({ row: r.row, type: "project", name });
+    const stored = client.kind === "existing" ? existingProjectByKey.get(`${client.id}:${key}`) : undefined;
+    if (stored) {
+      // Match -> replace candidate. Only non-blank sheet values are mapped; each one is validated like an add.
+      let ok = true;
+      const next: Record<string, string | null> = { name: r.finalName ? name : stored.name, location: stored.location ?? null, start_date: iso(stored.startDate), end_date: iso(stored.endDate) };
+      if (r.location) { const lb = validateName(r.location, LOCATION_MAX_LENGTH); if (lb) { err(r.row, `location ${lb}`); ok = false; } else next.location = r.location; }
+      if (r.startDate) {
+        const d = parseIsoDate(r.startDate);
+        if (!d) { err(r.row, "start_date must be a real date as YYYY-MM-DD"); ok = false; }
+        else if (d < new Date(Date.UTC(1990, 0, 1)) || d > latest) { err(r.row, "start_date is outside 1990-01-01 and 3 years from today"); ok = false; }
+        else next.start_date = iso(d);
+      }
+      if (r.endDate) {
+        const d = parseIsoDate(r.endDate);
+        if (!d) { err(r.row, "end_date must be a real date as YYYY-MM-DD or blank"); ok = false; }
+        else if (d > latest) { err(r.row, "end_date is more than 3 years from today"); ok = false; }
+        else next.end_date = iso(d);
+      }
+      if (ok && next.start_date && next.end_date && next.end_date < next.start_date) { err(r.row, "end_date is before start_date"); ok = false; }
+      if (!ok) continue;
+      const changes = fieldDiff({ name: stored.name, location: stored.location ?? null, start_date: iso(stored.startDate), end_date: iso(stored.endDate) }, next, ["name", "location", "start_date", "end_date"]);
+      if (changes.length) plan.corrections.push({ row: r.row, table: "Project", id: stored.id, changes });
+      else plan.exists.push({ row: r.row, type: "project", name });
       continue;
     }
     const dup = projectKeys.get(`${scope}:${key}`);
@@ -155,6 +186,11 @@ export function buildPlan(sheet: ParsedSheet, existing: Existing, now = new Date
     projectKeys.set(`${scope}:${key}`, r.row);
     plan.projectsToAdd.push({ row: r.row, name, key, client, location, startDate: start, endDate: end });
   }
+  // Not in file: stored names that no sheet row names (any action). Counted only; never deleted.
+  const sheetKeys = (t: string) => new Set([...byId.values()].filter((r) => r.type === t).flatMap((r) => [labelKey(r.suggestedName), labelKey(r.finalName)]));
+  const ck = sheetKeys("client");
+  const pk = sheetKeys("project");
+  plan.notInFile = { clients: existing.clients.filter((c) => !ck.has(labelKey(c.name))).length, projects: existing.projects.filter((p) => !pk.has(labelKey(p.name))).length };
   plan.errors.sort((a, b) => a.row.localeCompare(b.row));
   return plan;
 }
@@ -163,7 +199,9 @@ export function planSummary(plan: Plan) {
   return {
     clientsToAdd: plan.clientsToAdd.length,
     projectsToAdd: plan.projectsToAdd.length,
+    corrections: plan.corrections.length,
     exists: plan.exists.length,
+    notInFile: plan.notInFile.clients + plan.notInFile.projects,
     skipped: plan.skipped.length,
     held: plan.held.length,
     merged: plan.merged.length,

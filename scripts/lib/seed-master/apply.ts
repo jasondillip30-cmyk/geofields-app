@@ -1,4 +1,5 @@
-// Wave 2 master-data seed: the only code that writes. Insert-only (Client and Project creates plus AuditLog creates; no update, no delete).
+// Wave 2 master-data seed: the only code that writes. Client and Project creates, audited replaces of corrected fields (dec4 spec §3), and AuditLog
+// creates; never a delete. A replace writes its audit row (old -> new per field) first, then updates the same row, in the same transaction.
 // The caller runs this inside runAsCompany(companyId) with the company-scoped client. companyId is ALSO passed explicitly on every create
 // (100500 dropped the column default; the scoped client refuses a foreign id) and the id that comes back is checked.
 // Everything happens in ONE transaction: the plan is rebuilt from the rows that exist inside the transaction (so a re-run, or a client
@@ -7,6 +8,7 @@
 import type { ScopedDb, ScopedPrismaClient } from "../../../src/lib/db/scoped-prisma";
 import { recordAuditLog } from "../../../src/lib/audit";
 import { resolveScheduledProjectStatus, scheduledProjectCloseout } from "../../../src/lib/project-status-policy";
+import { assertSignOff, recordReplace } from "../replace/audited-replace";
 import { buildPlan, planSummary, type Plan } from "./plan";
 import type { Existing, ParsedSheet } from "./types";
 
@@ -28,7 +30,7 @@ export type Actor = { id: string; name: string; role: "ADMIN" };
 export async function loadExisting(db: ScopedDb): Promise<Existing> {
   const [clients, projects] = await Promise.all([
     db.client.findMany({ select: { id: true, name: true } }),
-    db.project.findMany({ select: { id: true, name: true, clientId: true } })
+    db.project.findMany({ select: { id: true, name: true, clientId: true, location: true, startDate: true, endDate: true } })
   ]);
   return { clients, projects };
 }
@@ -54,10 +56,12 @@ export async function resolveAdminActor(db: ScopedPrismaClient, email: string): 
 export type ApplyResult = {
   summary: ReturnType<typeof planSummary>;
   created: { clients: Array<{ row: string; id: string }>; projects: Array<{ row: string; id: string }> };
+  replaced: Array<{ row: string; table: string; id: string; fields: string[] }>;
   plan: Plan;
 };
 
-export type ApplyContext = { companyId: string; actor: Actor; sheetSha256: string; now?: Date };
+/** signOff: the code from the dry run. Required whenever the plan has corrections; it must match the plan rebuilt inside the transaction. */
+export type ApplyContext = { companyId: string; actor: Actor; sheetSha256: string; signOff?: string | null; now?: Date };
 
 export async function applySheet(db: ScopedPrismaClient, sheet: ParsedSheet, ctx: ApplyContext): Promise<ApplyResult> {
   const now = ctx.now ?? new Date();
@@ -71,10 +75,37 @@ export async function applySheet(db: ScopedPrismaClient, sheet: ParsedSheet, ctx
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"geofields:seed-master:" + ctx.companyId}, 0)), ${ctx.companyId}::text AS "companyId"`;
       const plan = buildPlan(sheet, await loadExisting(tx), now);
       if (plan.errors.length > 0) throw new PlanBlockedError(plan);
-      // Idempotent re-run: nothing left to create means nothing is written, not even an audit entry.
-      if (plan.clientsToAdd.length === 0 && plan.projectsToAdd.length === 0) return { summary: planSummary(plan), created: { clients: [], projects: [] }, plan };
+      // The Admin signed off THIS diff: the code must match the plan as it stands inside the transaction (after the lock).
+      const signOff = assertSignOff("Seed", ctx.sheetSha256, plan.corrections, ctx.signOff);
+      // Idempotent re-run: nothing to create or correct means nothing is written, not even an audit entry.
+      if (plan.clientsToAdd.length === 0 && plan.projectsToAdd.length === 0 && plan.corrections.length === 0) return { summary: planSummary(plan), created: { clients: [], projects: [] }, replaced: [], plan };
       const clientIds = new Map<string, string>();
       const created: ApplyResult["created"] = { clients: [], projects: [] };
+      const replaced: ApplyResult["replaced"] = [];
+
+      // Audited replace (same id): audit row with every old value first, then the update, both in this transaction.
+      for (const c of plan.corrections) {
+        await recordReplace(tx, { module: "seed-master-replace", batch: batchNote, signOff, actor: ctx.actor }, c);
+        const v = Object.fromEntries(c.changes.map((x) => [x.field, x.new]));
+        if (c.table === "Client") {
+          const row = await tx.client.update({ where: { id: c.id }, data: { name: v.name! } });
+          if (row.companyId !== ctx.companyId) throw new Error("Safety stop: a replaced client is not in the target company.");
+        } else {
+          const cur = await tx.project.findUniqueOrThrow({ where: { id: c.id }, select: { closedAt: true } });
+          const data: Record<string, unknown> = {};
+          if ("name" in v) data.name = v.name;
+          if ("location" in v) data.location = v.location;
+          if ("start_date" in v) data.startDate = new Date(`${v.start_date}T00:00:00Z`);
+          if ("end_date" in v) {
+            const end = v.end_date ? new Date(`${v.end_date}T00:00:00Z`) : null;
+            data.endDate = end;
+            data.closedAt = cur.closedAt ?? scheduledProjectCloseout(end, now);
+          }
+          const row = await tx.project.update({ where: { id: c.id }, data: data as never });
+          if (row.companyId !== ctx.companyId) throw new Error("Safety stop: a replaced project is not in the target company.");
+        }
+        replaced.push({ row: c.row, table: c.table, id: c.id, fields: c.changes.map((x) => x.field) });
+      }
 
       for (const c of plan.clientsToAdd) {
         // companyId is passed explicitly (cast: the scoped input type omits it); the scoped client throws if it names another company.
@@ -110,10 +141,10 @@ export async function applySheet(db: ScopedPrismaClient, sheet: ParsedSheet, ctx
       const summary = planSummary(plan);
       await recordAuditLog({
         db: tx, module: "seed-master", entityType: "company", entityId: ctx.companyId, action: "import",
-        description: `${ctx.actor.name} ran a master-data import (${batchNote}): ${summary.clientsToAdd} client(s), ${summary.projectsToAdd} project(s) created; ${summary.rigsHeld} rig row(s) held.`,
-        after: { sheetSha256: ctx.sheetSha256, ...summary }, actor: ctx.actor
+        description: `${ctx.actor.name} ran a master-data import (${batchNote}): ${summary.clientsToAdd} client(s), ${summary.projectsToAdd} project(s) created; ${summary.corrections} correction(s) replaced; ${summary.rigsHeld} rig row(s) held.`,
+        after: { sheetSha256: ctx.sheetSha256, signOff, ...summary }, actor: ctx.actor
       });
-      return { summary, created, plan };
+      return { summary, created, replaced, plan };
     },
     { timeout: 120_000, maxWait: 10_000 }
   );

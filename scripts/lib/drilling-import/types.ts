@@ -26,4 +26,10 @@ export type Existing = {
   rigs: Array<{ id: string; rigCode: string }>;
   /** `${projectId}\u0000${naturalKey}` of every summary already stored. */
   keys: Set<string>;
+  /** Every stored summary, for the dec4 §3 replace match (company + project + date + hole). Numbers as fixed 2-decimal strings. */
+  stored: StoredSummary[];
+};
+export type StoredSummary = {
+  id: string; projectId: string; isoDate: string; holeNumber: string | null; plodRef: string | null; areaLocation: string | null; rigId: string | null;
+  fromMeter: string | null; toMeter: string | null; metres: string | null; workHours: string | null; packMoveSet: string | null; naturalKey: string;
 };

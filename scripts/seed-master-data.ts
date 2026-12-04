@@ -9,6 +9,7 @@ import { PrismaClient } from "@prisma/client";
 import { runAsCompany } from "../src/lib/db/company-context";
 import { createScopedPrisma } from "../src/lib/db/scoped-prisma";
 import { scrubHosts } from "../src/lib/prod-db-guard";
+import { correctionLine, renderDiffCsv, replaceSignOff } from "./lib/replace/audited-replace";
 import { ActorRefusedError, applySheet, dryRunSheet, loadExisting, PlanBlockedError, resolveAdminActor } from "./lib/seed-master/apply";
 import { assertOffRepo, assertSeedTarget, fileId, parseSeedArgs, readSheetFile, writeNewPrivateFile } from "./lib/seed-master/cli";
 import { extractWorkbook, groupCandidates } from "./lib/seed-master/extract";
@@ -18,7 +19,11 @@ import { readXlsxBuffer, XLSX_LIMITS, XlsxError } from "./lib/seed-master/xlsx-r
 
 let base: PrismaClient | null = null;
 
+const notInFileCount = (plan: Plan) => plan.notInFile.clients + plan.notInFile.projects;
+
 function printPlan(plan: Plan) {
+  // Corrections: row id, table and field names only (values can be customer text; they go to the private diff file).
+  for (const c of plan.corrections) console.info(correctionLine(c));
   console.info(JSON.stringify({ summary: planSummary(plan) }, null, 2));
   for (const e of plan.errors) console.info(`ERROR ${e.row}: ${e.message}`);
   for (const h of plan.held) console.info(`HELD  ${h.row} (${h.type}): ${h.reason}`);
@@ -69,7 +74,6 @@ async function main() {
   const { text, sha256 } = readSheetFile(args.sheet);
   const sheet = parseReviewCsv(text);
   if (sheet.company !== company.code) throw new Error("Seed refused: the sheet is for a different company than --company.");
-  const signOff = sha256.slice(0, 12);
 
   if (!args.execute) {
     const plan = await runAsCompany(company.id, () => dryRunSheet(db, sheet));
@@ -79,22 +83,28 @@ async function main() {
       console.info("DRY RUN: nothing was written. No sign-off code: fix the ERROR rows above and dry-run again.");
       process.exitCode = 2;
     } else {
-      console.info(`DRY RUN: nothing was written. Sheet sign-off code: ${signOff}`);
+      // Dec 4 §3: with corrections, the code signs the diff (sheet + every old -> new value), and the diff itself goes to a private file next to the sheet.
+      const signOff = replaceSignOff(sha256, plan.corrections);
+      if (plan.corrections.length > 0) {
+        const diffPath = assertOffRepo(`${path.resolve(args.sheet)}.replace-diff-${signOff}.csv`, "The diff file");
+        if (!fs.existsSync(diffPath)) writeNewPrivateFile(diffPath, renderDiffCsv(plan.corrections, plan.exists.length, notInFileCount(plan)));
+        console.info(`Correction diff (old -> new per field): ${diffPath}`);
+      }
+      console.info(`DRY RUN: nothing was written. ${plan.corrections.length > 0 ? "Diff" : "Sheet"} sign-off code: ${signOff}`);
     }
     return;
   }
 
-  if (args.signOff !== signOff) throw new Error("Seed refused: --sign-off does not match this sheet (it changed since the dry run, or the code is wrong). Dry-run again.");
   const manifestPath = assertOffRepo(`${path.resolve(args.sheet)}.seed-manifest.json`, "The manifest");
   if (fs.existsSync(manifestPath)) throw new Error("Seed refused: this sheet already has a manifest (it was imported). Re-running is safe but needs a fresh sheet copy, or remove the manifest yourself.");
   const result = await runAsCompany(company.id, async () => {
     const actor = await resolveAdminActor(db, args.actor!);
-    return applySheet(db, sheet, { companyId: company.id, actor, sheetSha256: sha256 });
+    return applySheet(db, sheet, { companyId: company.id, actor, sheetSha256: sha256, signOff: args.signOff });
   });
-  const manifest = { version: 1, createdAt: new Date().toISOString(), companyId: company.id, sheetSha256: sha256, created: result.created, summary: result.summary };
+  const manifest = { version: 1, createdAt: new Date().toISOString(), companyId: company.id, sheetSha256: sha256, created: result.created, replaced: result.replaced, summary: result.summary };
   writeNewPrivateFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
   printPlan(result.plan);
-  console.info(JSON.stringify({ ok: true, created: { clients: result.created.clients.length, projects: result.created.projects.length }, manifest: manifestPath }, null, 2));
+  console.info(JSON.stringify({ ok: true, created: { clients: result.created.clients.length, projects: result.created.projects.length }, replaced: result.replaced.length, manifest: manifestPath }, null, 2));
 }
 
 main()

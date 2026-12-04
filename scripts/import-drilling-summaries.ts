@@ -9,6 +9,7 @@ import { PrismaClient } from "@prisma/client";
 import { runAsCompany } from "../src/lib/db/company-context";
 import { createScopedPrisma } from "../src/lib/db/scoped-prisma";
 import { scrubHosts } from "../src/lib/prod-db-guard";
+import { correctionLine, renderDiffCsv, replaceSignOff } from "./lib/replace/audited-replace";
 import { assertOffRepo, assertSeedTarget, fileId, writeNewPrivateFile } from "./lib/seed-master/cli";
 import { readXlsxBuffer, XLSX_LIMITS, XlsxError } from "./lib/seed-master/xlsx-reader";
 import { ActorRefusedError, applyDrillSheet, DrillPlanBlockedError, dryRunDrillSheet, loadDrillExisting, resolveAdminActor } from "./lib/drilling-import/apply";
@@ -20,7 +21,11 @@ import { parseDrillArgs } from "./lib/drilling-import/cli";
 
 let base: PrismaClient | null = null;
 
+const notInFileCount = (plan: DrillPlan) => plan.notInFile;
+
 function printPlan(plan: DrillPlan) {
+  // Corrections: row id, table and field names only (values can be customer text; they go to the private diff file).
+  for (const c of plan.corrections) console.info(correctionLine(c));
   console.info(JSON.stringify({ summary: drillPlanSummary(plan) }, null, 2));
   for (const e of plan.errors.slice(0, 200)) console.info(`ERROR ${e.row}: ${e.message}`);
   if (plan.errors.length > 200) console.info(`... and ${plan.errors.length - 200} more error(s)`);
@@ -80,39 +85,44 @@ async function main() {
   const { text, sha256 } = readDrillSheetFile(args.sheet);
   const sheet = parseDrillCsv(text);
   if (sheet.company !== company.code) throw new Error("Import refused: the sheet is for a different company than --company.");
-  const signOff = sha256.slice(0, 12);
 
   if (!args.execute) {
     const plan = await runAsCompany(company.id, () => dryRunDrillSheet(db, sheet));
     printPlan(plan);
-    // A sheet with problems gets no sign-off code (Scout F7): fix the ERROR rows and dry-run again.
+    // Scout F7: a sheet with problems gets no sign-off code, so there is nothing to carry into --execute until the sheet is fixed.
     if (plan.errors.length > 0) {
       console.info("DRY RUN: nothing was written. No sign-off code: fix the ERROR rows above and dry-run again.");
       process.exitCode = 2;
     } else {
-      console.info(`DRY RUN: nothing was written. Sheet sign-off code: ${signOff}`);
+      // Dec 4 §3: with corrections, the code signs the diff (sheet + every old -> new value), and the diff itself goes to a private file next to the sheet.
+      const signOff = replaceSignOff(sha256, plan.corrections);
+      if (plan.corrections.length > 0) {
+        const diffPath = assertOffRepo(`${path.resolve(args.sheet)}.replace-diff-${signOff}.csv`, "The diff file");
+        if (!fs.existsSync(diffPath)) writeNewPrivateFile(diffPath, renderDiffCsv(plan.corrections, plan.exists.length, notInFileCount(plan)));
+        console.info(`Correction diff (old -> new per field): ${diffPath}`);
+      }
+      console.info(`DRY RUN: nothing was written. ${plan.corrections.length > 0 ? "Diff" : "Sheet"} sign-off code: ${signOff}`);
     }
     return;
   }
 
-  if (args.signOff !== signOff) throw new Error("Import refused: --sign-off does not match this sheet (it changed since the dry run, or the code is wrong). Dry-run again.");
   const manifestPath = assertOffRepo(`${path.resolve(args.sheet)}.drilling-manifest.json`, "The manifest");
   if (fs.existsSync(manifestPath)) throw new Error("Import refused: this sheet already has a manifest (it was imported). Re-running is safe but needs a fresh sheet copy, or remove the manifest yourself.");
   const result = await runAsCompany(company.id, async () => {
     const actor = await resolveAdminActor(db, args.actor!);
-    return applyDrillSheet(db, sheet, { companyId: company.id, actor, sheetSha256: sha256 });
+    return applyDrillSheet(db, sheet, { companyId: company.id, actor, sheetSha256: sha256, signOff: args.signOff });
   });
   // Skip the manifest when this run created nothing (an idempotent re-run). A no-op must not leave a file that would
   // block a later genuine import of a fresh copy of the same sheet.
-  if (result.created.length === 0) {
+  if (result.created.length === 0 && result.replaced.length === 0) {
     printPlan(result.plan);
     console.info(JSON.stringify({ ok: true, created: 0, batchId: result.batchId, manifest: null }, null, 2));
     return;
   }
-  const manifest = { version: 1, createdAt: new Date().toISOString(), companyId: company.id, sheetSha256: sha256, batchId: result.batchId, created: result.created, summary: result.summary };
+  const manifest = { version: 1, createdAt: new Date().toISOString(), companyId: company.id, sheetSha256: sha256, batchId: result.batchId, created: result.created, replaced: result.replaced, summary: result.summary };
   writeNewPrivateFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
   printPlan(result.plan);
-  console.info(JSON.stringify({ ok: true, created: result.created.length, batchId: result.batchId, manifest: manifestPath }, null, 2));
+  console.info(JSON.stringify({ ok: true, created: result.created.length, replaced: result.replaced.length, batchId: result.batchId, manifest: manifestPath }, null, 2));
 }
 
 main()

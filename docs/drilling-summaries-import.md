@@ -36,3 +36,7 @@ Rows are locked: a database trigger refuses `UPDATE` (delete stays possible for 
 `DrillReport`, revenue, invoices and billing are never touched; the live plod flow does not read this table.
 
 Rollback of the migration: `prisma/rollback/20261204120000_wave2_drilling_summary_expand.down.sql` (roll the importer back first; the sheet and manifest can re-import).
+
+## Corrections (dec4 §3)
+
+A row that matches a stored summary on project + date + hole (plus `from_m` when a hole has several intervals that day) but differs in a mapped field is **replaced in place** through the audited path; the UPDATE lock admits only that path. See `docs/audited-replace.md`.
