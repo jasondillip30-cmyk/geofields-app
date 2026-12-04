@@ -36,6 +36,9 @@ async function main() {
 
     // Generic matrix: point an A row at B's parent through each relation -> 23503; at A's own parent -> OK.
     let refused = 0;
+    // DrillingSummary rows are locked by a BEFORE UPDATE trigger (no UPDATE at all). This matrix moves FKs with UPDATE, so that one table's user
+    // trigger is off while it runs (the FK constraints stay on); the trigger is re-enabled and checked right after the loop.
+    await db.$executeRawUnsafe(`ALTER TABLE "DrillingSummary" DISABLE TRIGGER USER`);
     for (const fk of single) {
       const childId = a.ids.get(fk.table)?.[0];
       const bParent = b.ids.get(fk.refTable)?.[1]; // row 2 avoids tripping composite uniques (e.g. planId+costDate) before the FK
@@ -66,6 +69,8 @@ async function main() {
       refused++;
       assert.equal(await db.$executeRawUnsafe(sql, aParent, childId), 1, `${fk.table}.${fk.columns[0]} accepts its own company's ${fk.refTable}`);
     }
+    await db.$executeRawUnsafe(`ALTER TABLE "DrillingSummary" ENABLE TRIGGER USER`);
+    await assert.rejects(db.$executeRawUnsafe(`UPDATE "DrillingSummary" SET "metres" = 1`), /locked historical records/, "the lock is back on");
     // Insert path too: an A row created with a B parent.
     await assert.rejects(
       db.$executeRawUnsafe(`INSERT INTO "Project" (id, "companyId", name, "clientId", location, "startDate", "updatedAt") VALUES ('mc_x', $1, 'x', $2, 'x', now(), now())`, A, b.ids.get("Client")![0]),
