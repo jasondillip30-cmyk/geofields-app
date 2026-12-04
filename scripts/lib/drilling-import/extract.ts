@@ -3,7 +3,7 @@
 // HRS, depth-band columns. The columns read are only: date, hole, plod, from, to, hours, pack-move-set and the depth bands (metres = band sum, else
 // To minus From). Pay, rate, crew, salary, wage, cost, invoice and revenue columns are NEVER read, and no billing amount is taken (billableAmount is
 // stored as 0). The sheet's title block (Company/Client, Job No, Area/Location) only SUGGESTS a project and a client; an Admin confirms them.
-// Dates: ISO text, "12 Mar 2021"-style text and Excel serial numbers. Slash dates (01/02/2021) are ambiguous and are left empty with a note.
+// Dates: ISO text, "12 Mar 2021"-style text, Excel serial numbers, and day-first slash dates (01/02/2021 = 1 Feb 2021; Jason, Dec 4). A d/m/y that does not exist is refused.
 import { labelOf, titleBlock } from "../seed-master/extract";
 import { labelKey, normalizeLabel } from "../seed-master/text";
 import type { SheetData, WorkbookData } from "../seed-master/xlsx-reader";
@@ -52,10 +52,16 @@ export function parseSheetDate(text: string | undefined): string | null {
     const dt = new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(t)) * 86_400_000);
     [y, m, d] = [dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate()];
   } else {
+    const slash = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(t);
     const named = /^(\d{1,2})[ -]([A-Za-z]{3})[a-z]*[ ,-]*(\d{4})$/.exec(t);
     const mi = named ? MONTHS.indexOf(named[2].toLowerCase()) : -1;
-    if (!named || mi < 0) return null;
-    [y, m, d] = [Number(named[3]), mi + 1, Number(named[1])];
+    if (slash) {
+      // Day-first (Jason, Dec 4): 01/02/2021 is 1 February. Two-digit years are 20xx, same as D-Mon-YY.
+      const year = slash[3].length === 2 ? 2000 + Number(slash[3]) : Number(slash[3]);
+      [y, m, d] = [year, Number(slash[2]), Number(slash[1])];
+    } else if (named && mi >= 0) {
+      [y, m, d] = [Number(named[3]), mi + 1, Number(named[1])];
+    } else return null;
   }
   const dt = new Date(Date.UTC(y, m - 1, d));
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
@@ -90,7 +96,7 @@ export function extractDrillingWorkbook(fileId: string, wb: WorkbookData): { can
       const notes: string[] = [];
       if (!date) {
         if (!dateText || !SLASH_DATE.test(dateText)) continue; // not a data row (blank, label, total)
-        notes.push("date uses slashes and is ambiguous (day/month or month/day): type it as YYYY-MM-DD");
+        notes.push("date is not a real day/month/year date: type it as YYYY-MM-DD");
       }
       const from = num(cell(cols.from));
       const to = num(cell(cols.to));

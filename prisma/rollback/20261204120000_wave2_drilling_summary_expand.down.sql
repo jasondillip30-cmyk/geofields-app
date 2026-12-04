@@ -7,6 +7,7 @@ SET LOCAL statement_timeout = '120s';
 
 DROP TABLE IF EXISTS "DrillingSummary";
 DROP FUNCTION IF EXISTS "DrillingSummary_refuse_update"();
+DROP FUNCTION IF EXISTS "DrillingSummary_refuse_truncate"();
 
 DELETE FROM "_prisma_migrations" WHERE "migration_name" = '20261204120000_wave2_drilling_summary_expand';
 COMMIT;

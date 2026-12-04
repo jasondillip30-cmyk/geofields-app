@@ -2,6 +2,15 @@
 // Runs in the normal suite, and the same check runs in arch:guard (quality:static).
 import assert from "node:assert/strict";
 import { CFK_MIGRATION, checkCfk, checkRepoCfk, parseCfkMigration } from "./lib/cfk-guard";
+import { CONTRACT_CFK_WHERE, EXPECTED_CFK_COUNT, POST_CONTRACT_CFK_TABLES } from "./lib/contract-migrations";
+
+// Sentinel SF1: G1 excludes post-contract tables by owning table + schema, not by a constraint-name LIKE.
+assert.equal(EXPECTED_CFK_COUNT, 106);
+assert.deepEqual([...POST_CONTRACT_CFK_TABLES], ["DrillingSummary"]);
+assert.match(CONTRACT_CFK_WHERE, /conrelid|pg_class/, "the filter names the owning table");
+assert.match(CONTRACT_CFK_WHERE, /current_schema/, "the filter is schema-qualified");
+assert.doesNotMatch(CONTRACT_CFK_WHERE, /conname NOT LIKE/, "do not exclude by constraint name");
+
 
 const repo = checkRepoCfk();
 assert.deepEqual(repo.failures, [], repo.failures.join("\n"));

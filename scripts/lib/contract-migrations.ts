@@ -30,7 +30,18 @@ export const EXPECTED_CFK_COUNT = 106;
 /** Tables created AFTER the contract step's 42 (Wave 2 expand migrations). Their cfk_ rows are not part of EXPECTED_CFK_COUNT: the gate
  * must give the same answer whether such a migration was applied before the contract step (fresh test databases) or after it (production). */
 export const POST_CONTRACT_CFK_TABLES = ["DrillingSummary"] as const;
-export const CONTRACT_CFK_WHERE = `conname LIKE 'cfk\\_%'${POST_CONTRACT_CFK_TABLES.map((t) => ` AND conname NOT LIKE 'cfk\\_${t}\\_%'`).join("")}`;
+/** Sentinel SF1: exclude post-contract tables by the owning table in the current schema, not by a constraint-name LIKE.
+ * A spoof `cfk_DrillingSummary_*` on a contract-step table is still counted; a cfk on DrillingSummary is not, whatever it is called.
+ * The G1 total stays 106 whether this expand migration ran before or after the contract step. */
+export const CONTRACT_CFK_WHERE = [
+  `conname LIKE 'cfk\\_%'`,
+  `AND connamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())`,
+  `AND NOT EXISTS (`,
+  `  SELECT 1 FROM pg_class t JOIN pg_namespace n ON n.oid = t.relnamespace`,
+  `  WHERE t.oid = conrelid AND n.nspname = current_schema()`,
+  `  AND t.relname = ANY (ARRAY[${POST_CONTRACT_CFK_TABLES.map((t) => "'" + t.replace(/'/g, "''") + "'").join(", ")}])`,
+  `)`
+].join(" ");
 export const CONFIRM_FLAG = "--confirm-new-app-live-and-smoked";
 
 export type ContractMode = "check" | "apply" | "assert-excluded";

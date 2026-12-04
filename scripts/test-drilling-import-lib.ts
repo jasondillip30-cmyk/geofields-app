@@ -10,6 +10,8 @@ import { buildDrillRows, DrillReviewError, parseDrillCsv, renderDrillCsv, render
 import type { DrillRow, DrillSheet, Existing } from "./lib/drilling-import/types";
 import { readXlsxBuffer, XlsxError } from "./lib/seed-master/xlsx-reader";
 import { buildXlsx } from "./lib/seed-master/xlsx-fixture";
+import { Prisma } from "@prisma/client";
+import { deleteRestrictedResponse } from "../src/lib/db/delete-restricted";
 
 // ---- dates ----
 assert.equal(parseSheetDate("2021-03-04"), "2021-03-04");
@@ -17,7 +19,17 @@ assert.equal(parseSheetDate("44197"), "2021-01-01", "Excel serial");
 assert.equal(parseSheetDate("44197.5"), "2021-01-01");
 assert.equal(parseSheetDate("4 Mar 2021"), "2021-03-04");
 assert.equal(parseSheetDate("04-March-2021"), "2021-03-04");
-for (const bad of ["2021-02-30", "01/02/2021", "", "Total", "12", "99999", "2021-13-01"]) assert.equal(parseSheetDate(bad), null, bad);
+// day-first slash dates (Jason, Dec 4): 01/02/2021 is 1 February, not 2 January. A d/m/y that does not exist is refused.
+assert.equal(parseSheetDate("01/02/2021"), "2021-02-01", "day-first: 1 Feb, not 2 Jan");
+assert.equal(parseSheetDate("13/02/2021"), "2021-02-13");
+assert.equal(parseSheetDate("1/2/21"), "2021-02-01");
+assert.equal(parseSheetDate("29/02/2020"), "2020-02-29");
+assert.equal(parseSheetDate("29/02/2021"), null, "29 Feb 2021 does not exist");
+assert.equal(parseSheetDate("31/04/2021"), null, "31 April does not exist");
+assert.equal(parseSheetDate("02/13/2021"), null, "month 13 is not a real d/m/y date");
+assert.equal(parseSheetDate("00/01/2021"), null);
+assert.equal(parseSheetDate("32/01/2021"), null);
+for (const bad of ["2021-02-30", "", "Total", "12", "99999", "2021-13-01"]) assert.equal(parseSheetDate(bad), null, bad)
 
 // ---- a synthetic DD_Charges-style workbook ----
 const header = ["Quote Items", "Hole No", "Plod No", "From", "To", "0-50m", "50-100m", "100+ m", "HRS", "Pack Move Set", "Rate", "Crew Pay"];
@@ -31,6 +43,7 @@ const wb = buildXlsx([
       ["2021-01-03", "DH-02", undefined, undefined, undefined, undefined, undefined, undefined, 8, undefined],
       ["2021-01-04", undefined, undefined, undefined, undefined, undefined, undefined, undefined, 6],
       ["01/02/2021", "DH-03", undefined, 0, 12],
+      ["31/02/2021", "DH-05", undefined, 0, 8],
       ["Total", undefined, undefined, undefined, undefined, 50],
       ["2021-01-05", "DH-04", undefined, "n/a", 30, undefined, undefined, undefined, "x"],
       ["2021-01-06", undefined, undefined, undefined, undefined]
@@ -44,14 +57,16 @@ const ex = extractDrillingWorkbook("abcd1234", data);
 assert.equal(ex.sheetsRead, 1);
 assert.equal(ex.sheetsSkipped, 2);
 const byHole = (h: string) => ex.candidates.filter((c) => c.hole === h);
-assert.equal(ex.candidates.length, 6, "6 data rows: the Total row and the empty-data row are not rows");
+assert.equal(ex.candidates.length, 7, "7 data rows: the Total row and the empty-data row are not rows");
 const first = ex.candidates[0];
 assert.deepEqual([first.date, first.hole, first.plod, first.fromM, first.toM, first.metres, first.hours, first.packMove, first.area], ["2021-01-01", "DH-01", "P-1", "0.00", "40.00", "40.00", "10.00", "1.00", "North Block"]);
 assert.equal(ex.candidates[1].metres, "50.00", "band sum (10 + 40), agrees with To minus From");
 assert.equal(byHole("DH-02")[0].sparse, false, "a hole with hours is kept");
 assert.equal(ex.candidates[3].sparse, true, "no hole and no metres is sparse (skipped by default)");
-assert.match(ex.candidates[4].notes, /ambiguous/);
-assert.equal(ex.candidates[4].date, "");
+assert.equal(ex.candidates[4].date, "2021-02-01", "01/02/2021 is 1 Feb (day-first), not left blank");
+assert.ok(!/ambiguous/.test(ex.candidates[4].notes));
+assert.equal(ex.candidates[5].date, "", "31/02/2021 is not a real d/m/y date");
+assert.match(ex.candidates[5].notes, /not a real day\/month\/year|YYYY-MM-DD/);
 assert.match(byHole("DH-04")[0].notes, /From is not a number/);
 assert.match(byHole("DH-04")[0].notes, /HRS is not a number/);
 assert.equal(byHole("DH-04")[0].metres, "", "no from: metres stays empty, never guessed");
@@ -75,7 +90,7 @@ assert.equal(suggestProject([{ kind: "job", value: "Nope" }], existing), null);
 
 // ---- review sheet ----
 const rows = buildDrillRows(ex.candidates, ex.titles, existing);
-assert.deepEqual(rows.map((r) => r.action), ["add", "add", "add", "skip", "review", "add"], "complete: add; sparse: skip; no date: review");
+assert.deepEqual(rows.map((r) => r.action), ["add", "add", "add", "skip", "add", "review", "add"], "complete: add; sparse: skip; invalid date: review");
 assert.equal(rows[0].project, "Testfield Pit");
 const noProject = buildDrillRows(ex.candidates, new Map(), existing);
 assert.ok(noProject.every((r) => r.action !== "add"), "no project known: nothing starts as add");
@@ -132,6 +147,16 @@ const again = buildDrillPlan(S([R({})]), { ...existing, keys: new Set([`p1\u0000
 assert.deepEqual([again.toAdd.length, again.exists], [0, ["d0001"]]);
 assert.equal(buildDrillPlan(S([R({ toM: "11", metres: "11" })]), { ...existing, keys: new Set([`p1\u0000${key}`]) }, now).toAdd.length, 1, "a different interval of the same hole and date is a different summary");
 assert.equal(buildDrillPlan(S([R({}), R({ row: "d0002", project: "Twin Pit", client: "Acme Test Co" })]), existing, now).toAdd.length, 2, "same row on a different project is kept");
+
+// ---- delete of a project or rig that still has summaries: P2003 -> 409 ----
+{
+  const p2003 = (constraint: string) => new Prisma.PrismaClientKnownRequestError("Foreign key constraint violated", { code: "P2003", clientVersion: "0", meta: { constraint } });
+  const hit = deleteRestrictedResponse("project", p2003("DrillingSummary_projectId_fkey"));
+  assert.equal(hit?.status, 409);
+  const generic = deleteRestrictedResponse("rig", p2003("RigUsage_rigId_fkey"));
+  assert.equal(generic?.status, 409);
+  assert.equal(deleteRestrictedResponse("project", new Error("nope")), null);
+}
 
 // ---- command line ----
 assert.deepEqual(parseDrillArgs(["extract", "--company=GeoFields", "--input=/x/a.xlsx", "--out=/x/o"]), { command: "extract", company: parseDrillArgs(["extract", "--company=geofields", "--input=/x/a.xlsx", "--out=/x/o"]).company, inputs: ["/x/a.xlsx"], out: "/x/o" });

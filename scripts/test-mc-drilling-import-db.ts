@@ -15,7 +15,8 @@ import { ActorRefusedError, applyDrillSheet, DrillPlanBlockedError, dryRunDrillS
 import { parseDrillCsv, renderDrillCsv } from "./lib/drilling-import/review-sheet";
 import type { DrillRow, DrillSheet } from "./lib/drilling-import/types";
 import { buildXlsx } from "./lib/seed-master/xlsx-fixture";
-import { applyContractTree } from "./lib/contract-migrations";
+import { applyContractTree, CONTRACT_CFK_WHERE, EXPECTED_CFK_COUNT } from "./lib/contract-migrations";
+import { deleteRestrictedResponse } from "../src/lib/db/delete-restricted";
 import { assertMcTestDatabaseUrl, createScratchDb, executeSqlFile, migrateDeploy } from "./lib/mc-test-db";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
 
@@ -54,6 +55,15 @@ async function main() {
     assert.equal(await n(`SELECT count(*) AS n FROM pg_constraint WHERE conname LIKE 'cfk\\_%'`), 108, "106 + cfk_DrillingSummary_projectId and _rigId");
     assert.equal(await n(`SELECT count(*) AS n FROM pg_constraint WHERE conname LIKE 'cfk\\_DrillingSummary\\_%' AND convalidated`), 2);
     assert.equal(await n(`SELECT count(*) AS n FROM information_schema.columns WHERE table_name = 'DrillingSummary' AND column_name = 'companyId' AND column_default IS NULL AND is_nullable = 'NO'`), 1, "companyId is NOT NULL with no default");
+    assert.equal(await n(`SELECT count(*) AS n FROM pg_constraint WHERE ${CONTRACT_CFK_WHERE}`), EXPECTED_CFK_COUNT, "G1 still counts 106 after the expand migration");
+    // Sentinel SF1: exclude by owning table, not by constraint name. A spoof name on Project must still be counted; a cfk_* on DrillingSummary must not, whatever it is called.
+    await base.$executeRawUnsafe(`ALTER TABLE "Project" ADD CONSTRAINT "cfk_DrillingSummary_spoof" CHECK (true)`);
+    assert.equal(await n(`SELECT count(*) AS n FROM pg_constraint WHERE ${CONTRACT_CFK_WHERE}`), EXPECTED_CFK_COUNT + 1, "a spoof cfk_DrillingSummary_* name on a contract-step table is still counted");
+    await base.$executeRawUnsafe(`ALTER TABLE "DrillingSummary" ADD CONSTRAINT "cfk_orphan_extra" CHECK (true)`);
+    assert.equal(await n(`SELECT count(*) AS n FROM pg_constraint WHERE ${CONTRACT_CFK_WHERE}`), EXPECTED_CFK_COUNT + 1, "a cfk_* on DrillingSummary is excluded whatever it is called");
+    await base.$executeRawUnsafe(`ALTER TABLE "Project" DROP CONSTRAINT "cfk_DrillingSummary_spoof"`);
+    await base.$executeRawUnsafe(`ALTER TABLE "DrillingSummary" DROP CONSTRAINT "cfk_orphan_extra"`);
+    assert.equal(await n(`SELECT count(*) AS n FROM pg_constraint WHERE ${CONTRACT_CFK_WHERE}`), EXPECTED_CFK_COUNT);
 
     const db = createScopedPrisma(base);
     const fx = memberFixtures(base);
@@ -92,7 +102,7 @@ async function main() {
 
     // ---- table rules (as the base client, bypassing the importer) ----
     const raw = (o: Record<string, unknown> = {}) => ({ companyId: COMPANY_A, projectId: p1.id, workDate: new Date("2021-05-01"), importBatchId: "t", sourceRef: "t", naturalKey: "k" + Math.random().toString(36).slice(2), ...o });
-    const t = await base.drillingSummary.create({ data: raw({ metres: "5" }) as never });
+    const t = await base.drillingSummary.create({ data: raw({ metres: "5", rigId: rigA.id }) as never });
     assert.deepEqual([t.entrySource, t.billableAmount.toString()], ["IMPORT", "0"], "defaults: imported, billable 0");
     await assert.rejects(base.drillingSummary.create({ data: raw({ entrySource: "MANUAL" }) as never }), /entry_check/);
     await assert.rejects(base.drillingSummary.create({ data: raw({ billableAmount: "1" }) as never }), /entry_check/);
@@ -101,6 +111,18 @@ async function main() {
     await assert.rejects(base.drillingSummary.create({ data: raw({ projectId: pB.id }) as never }), /cfk_DrillingSummary_projectId/, "another company's project is refused by the composite FK");
     await assert.rejects(base.drillingSummary.create({ data: raw({ rigId: rigB.id }) as never }), /cfk_DrillingSummary_rigId/, "another company's rig is refused");
     await assert.rejects(base.drillingSummary.update({ where: { id: t.id }, data: { metres: "6" } }), /locked historical records/, "locked: no UPDATE");
+    await assert.rejects(base.$executeRawUnsafe(`TRUNCATE "DrillingSummary"`), /cannot be truncated/, "BEFORE TRUNCATE guard");
+    const delProj = await base.project.delete({ where: { id: p1.id } }).then(() => null, (e) => e);
+    assert.ok(delProj && delProj.code === "P2003", "deleting a project that has summaries is a foreign-key refuse");
+    const proj409 = deleteRestrictedResponse("project", delProj);
+    assert.equal(proj409?.status, 409);
+    assert.match(await proj409!.json().then((b: { message: string }) => b.message), /drilling summaries/);
+    assert.ok(await base.project.findUnique({ where: { id: p1.id } }), "the project is still there");
+    const delRig = await base.rig.delete({ where: { id: rigA.id } }).then(() => null, (e) => e);
+    assert.ok(delRig && delRig.code === "P2003");
+    const rig409 = deleteRestrictedResponse("rig", delRig);
+    assert.equal(rig409?.status, 409);
+    assert.match(await rig409!.json().then((b: { message: string }) => b.message), /drilling summaries/);
     await assert.rejects(base.drillingSummary.create({ data: { ...raw(), companyId: undefined } as never }));
     await assert.rejects(base.drillingSummary.create({ data: raw({ naturalKey: t.naturalKey }) as never }), /Unique constraint/, "one natural key per project");
     await base.drillingSummary.delete({ where: { id: t.id } });
@@ -245,8 +267,11 @@ async function main() {
     assert.ok(!JSON.stringify(manifest).includes("HOLE-CLI") && !JSON.stringify(manifest).includes("Cli "), "the manifest holds ids, not names");
     assert.match(exec([`--actor=drill-admin-a@example.invalid`, `--sign-off=${code}`]).stderr, /already has a manifest/);
     fs.rmSync(manifestPath);
-    assert.equal(exec([`--actor=drill-admin-a@example.invalid`, `--sign-off=${code}`]).status, 0);
+    const noop = exec([`--actor=drill-admin-a@example.invalid`, `--sign-off=${code}`]);
+    assert.equal(noop.status, 0, noop.stdout + noop.stderr);
     assert.equal(await total(), totalBefore + 2, "even without the manifest, a re-run adds nothing");
+    assert.ok(!fs.existsSync(manifestPath), "no manifest is written when nothing was created");
+    assert.match(noop.stdout, /"manifest": null/, "the output names no manifest path");
     console.log("drilling-import db passed: migration on top of the contract step (rollback, re-apply, idempotent, 108 cfk); locked, billable 0, tenant FKs; Admin-only; insert-only; scoped; same-transaction audit; idempotent; all-or-nothing; advisory lock; CLI guards, sign-off, manifest, no customer text");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

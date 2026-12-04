@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
+import { deleteRestrictedResponse } from "@/lib/db/delete-restricted";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
 function parseRigStatus(value: unknown): RigStatus {
@@ -117,6 +118,7 @@ async function handleDELETE(
     return NextResponse.json({ message: "Rig not found." }, { status: 404 });
   }
 
+  try {
   await prisma.$transaction(async (tx) => {
     await tx.rig.delete({ where: { id: rigId } });
     await recordAuditLog({
@@ -129,7 +131,12 @@ async function handleDELETE(
       before: rigAuditSnapshot(existing),
       actor: auditActorFromSession(auth.session)
     });
-  });
+    });
+  } catch (error) {
+    const refused = deleteRestrictedResponse("rig", error);
+    if (refused) return refused;
+    throw error;
+  }
   return NextResponse.json({ ok: true });
 }
 

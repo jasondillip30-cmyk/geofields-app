@@ -102,6 +102,13 @@ async function main() {
     const actor = await resolveAdminActor(db, args.actor!);
     return applyDrillSheet(db, sheet, { companyId: company.id, actor, sheetSha256: sha256 });
   });
+  // Skip the manifest when this run created nothing (an idempotent re-run). A no-op must not leave a file that would
+  // block a later genuine import of a fresh copy of the same sheet.
+  if (result.created.length === 0) {
+    printPlan(result.plan);
+    console.info(JSON.stringify({ ok: true, created: 0, batchId: result.batchId, manifest: null }, null, 2));
+    return;
+  }
   const manifest = { version: 1, createdAt: new Date().toISOString(), companyId: company.id, sheetSha256: sha256, batchId: result.batchId, created: result.created, summary: result.summary };
   writeNewPrivateFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
   printPlan(result.plan);

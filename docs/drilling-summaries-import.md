@@ -17,7 +17,7 @@ npm run db:import:drilling -- import  --company=<code> --sheet=<...csv> --execut
 A sheet qualifies when its header row (first 12 rows) has a date column (`Quote Items` / `Date`) and at least two of `Hole No`, `Plod No`, `From`, `To`,
 `HRS`, depth-band columns (`0-50m`, `50+`). Read: date, hole, plod, from, to, hours, pack-move-set, depth bands (metres = band sum, else To minus From).
 **Never read:** rate, pay, crew, salary, cost, invoice or revenue columns. Billable amount is stored as 0.
-Dates: ISO, `4 Mar 2021`, or an Excel serial. A slash date (`01/02/2021`) is ambiguous: it is left empty, flagged, and the row starts as `review`.
+Dates: ISO, `4 Mar 2021`, an Excel serial, or a day-first slash date (`01/02/2021` = 1 Feb 2021). A d/m/y that does not exist (`31/02/2021`, `02/13/2021`) is left empty, flagged, and the row starts as `review`.
 
 ## Links
 - **Project:** an existing project of this company, matched by exact name (case and spacing ignored) from the sheet's Job No, sheet name, then Area/Location;
@@ -31,7 +31,7 @@ no metres) `skip`; unknown project or date `review`. The dry run prints row ids 
 
 ## Behaviour
 Insert-only, idempotent (re-running a sheet adds nothing; so does the same row on another sheet): each summary has a natural key (date, hole, plod, from, to, metres, hours,
-pack-move, area), unique per project. One transaction under a per-company advisory lock; the audit entry is written in that transaction; a 0600 manifest (ids and counts) is written next to the sheet.
+pack-move, area), unique per project. One transaction under a per-company advisory lock; the audit entry is written in that transaction; a 0600 manifest (ids and counts) is written next to the sheet, but only when this run created at least one row (an idempotent re-run writes no manifest).
 Rows are locked: a database trigger refuses `UPDATE` (delete stays possible for a later undo-from-manifest). Local and listed QA databases only (production refused).
 `DrillReport`, revenue, invoices and billing are never touched; the live plod flow does not read this table.
 

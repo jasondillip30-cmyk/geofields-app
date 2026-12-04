@@ -89,3 +89,15 @@ DO $$ BEGIN
     CREATE TRIGGER "DrillingSummary_locked" BEFORE UPDATE ON "DrillingSummary" FOR EACH ROW EXECUTE FUNCTION "DrillingSummary_refuse_update"();
   END IF;
 END $$;
+
+-- TRUNCATE bypasses the row-level UPDATE lock; refuse it at statement level too (delete of individual rows stays possible).
+CREATE OR REPLACE FUNCTION "DrillingSummary_refuse_truncate"() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'DrillingSummary rows are locked historical records and cannot be truncated' USING ERRCODE = '23514';
+END;
+$$ LANGUAGE plpgsql;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'DrillingSummary_no_truncate' AND tgrelid = '"DrillingSummary"'::regclass) THEN
+    CREATE TRIGGER "DrillingSummary_no_truncate" BEFORE TRUNCATE ON "DrillingSummary" FOR EACH STATEMENT EXECUTE FUNCTION "DrillingSummary_refuse_truncate"();
+  END IF;
+END $$;

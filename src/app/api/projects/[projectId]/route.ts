@@ -8,6 +8,7 @@ import {
   replaceProjectBillingRateItems
 } from "@/lib/project-billing-rate-card";
 import { prisma } from "@/lib/prisma";
+import { deleteRestrictedResponse } from "@/lib/db/delete-restricted";
 import { resolveProjectOperationalStatus, scheduledProjectCloseout } from "@/lib/project-status-policy";
 import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
 import { withCompanyRequest } from "@/lib/db/company-context";
@@ -170,6 +171,7 @@ async function handleDELETE(
     return NextResponse.json({ message: "Project not found." }, { status: 404 });
   }
 
+  try {
   await prisma.$transaction(async (tx) => {
     await tx.project.delete({ where: { id: projectId } });
     await recordAuditLog({
@@ -182,7 +184,12 @@ async function handleDELETE(
       before: projectAuditSnapshot(existing),
       actor: auditActorFromSession(auth.session)
     });
-  });
+    });
+  } catch (error) {
+    const refused = deleteRestrictedResponse("project", error);
+    if (refused) return refused;
+    throw error;
+  }
   return NextResponse.json({ ok: true });
 }
 
