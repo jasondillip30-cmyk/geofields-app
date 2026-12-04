@@ -52,7 +52,7 @@ export function parseSheetDate(text: string | undefined): string | null {
     const dt = new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(t)) * 86_400_000);
     [y, m, d] = [dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate()];
   } else {
-    const named = /^(\d{1,2})[ -]([A-Za-z]{3})[a-z]*[ -,]*(\d{4})$/.exec(t);
+    const named = /^(\d{1,2})[ -]([A-Za-z]{3})[a-z]*[ ,-]*(\d{4})$/.exec(t);
     const mi = named ? MONTHS.indexOf(named[2].toLowerCase()) : -1;
     if (!named || mi < 0) return null;
     [y, m, d] = [Number(named[3]), mi + 1, Number(named[1])];

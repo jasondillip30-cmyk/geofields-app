@@ -107,4 +107,4 @@ Until the two contract directories are moved into `prisma/migrations`, `schema.p
 
 **S5, after the Dec 13 window passes and Jason agrees:** `git mv` the two directories into `prisma/migrations` in one change (same bytes, same checksum), and remove the runner's sha256 pins and the `--assert-excluded` check in the same change. Until then, leave the dirs where they are. Put this in the Wave 2 brief.
 
-**S6:** `EXPECTED_CFK_COUNT = 106` in `scripts/lib/contract-migrations.ts` is a pinned total (102 from 100200 + 4 from the accounts expand). If a later migration adds a `cfk_*`, update that constant with intent, or the contract gates fail.
+**S6:** `EXPECTED_CFK_COUNT = 106` in `scripts/lib/contract-migrations.ts` is a pinned total (102 from 100200 + 4 from the accounts expand). If a migration adds a `cfk_*` to a table that exists before the contract step, update that constant with intent, or the contract gates fail. A table created after the contract step (Wave 2: `DrillingSummary`, 2 cfk rows) is listed in `POST_CONTRACT_CFK_TABLES` instead, so the gate counts the same 106 whether that migration ran before or after the contract step.

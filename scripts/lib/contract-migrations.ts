@@ -27,6 +27,10 @@ export const COMPANY_ONE = "cmp_geofields";
 export const TENANT_TABLE_COUNT = 42;
 /** 102 from the composite FK migration + 4 from the accounts expand migration. Update with intent when a migration adds one. */
 export const EXPECTED_CFK_COUNT = 106;
+/** Tables created AFTER the contract step's 42 (Wave 2 expand migrations). Their cfk_ rows are not part of EXPECTED_CFK_COUNT: the gate
+ * must give the same answer whether such a migration was applied before the contract step (fresh test databases) or after it (production). */
+export const POST_CONTRACT_CFK_TABLES = ["DrillingSummary"] as const;
+export const CONTRACT_CFK_WHERE = `conname LIKE 'cfk\\_%'${POST_CONTRACT_CFK_TABLES.map((t) => ` AND conname NOT LIKE 'cfk\\_${t}\\_%'`).join("")}`;
 export const CONFIRM_FLAG = "--confirm-new-app-live-and-smoked";
 
 export type ContractMode = "check" | "apply" | "assert-excluded";
@@ -143,7 +147,7 @@ export async function evaluateGates(db: PrismaClient, root = process.cwd()): Pro
     const accountless = await count(c, `SELECT count(*) AS n FROM "User" WHERE "accountId" IS NULL`);
     add("G3 accounts backfill done (User.accountId set everywhere)", accountless === 0, `${accountless} user(s) without an account`);
 
-    const cfk = await c.$queryRawUnsafe<Row<{ unvalidated: bigint; total: bigint }>>(`SELECT count(*) FILTER (WHERE NOT convalidated) AS unvalidated, count(*) AS total FROM pg_constraint WHERE conname LIKE 'cfk\\_%'`);
+    const cfk = await c.$queryRawUnsafe<Row<{ unvalidated: bigint; total: bigint }>>(`SELECT count(*) FILTER (WHERE NOT convalidated) AS unvalidated, count(*) AS total FROM pg_constraint WHERE ${CONTRACT_CFK_WHERE}`);
     const total = Number(cfk[0].total);
     add("G1 composite FK count", total === EXPECTED_CFK_COUNT, `${total} (expected ${EXPECTED_CFK_COUNT})`);
     if (needFks) {

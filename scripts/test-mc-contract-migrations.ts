@@ -11,7 +11,7 @@ import { PrismaClient } from "@prisma/client";
 
 import { backfillAccounts } from "./lib/account-backfill";
 import {
-  CONFIRM_FLAG, CONTRACT_DIR, CONTRACT_MIGRATIONS, DROP_DEFAULT, EXPECTED_CFK_COUNT, TENANT_TABLE_COUNT, VALIDATE_FKS,
+  CONFIRM_FLAG, CONTRACT_CFK_WHERE, CONTRACT_DIR, CONTRACT_MIGRATIONS, DROP_DEFAULT, EXPECTED_CFK_COUNT, TENANT_TABLE_COUNT, VALIDATE_FKS,
   assertContractExcluded, assertContractTarget, contractTenantTables, loadContractTree, parseContractArgs, runContract
 } from "./lib/contract-migrations";
 import { assertMcTestDatabaseUrl, createScratchDb, executeSqlFile, migrateDeploy, migrateResolveRolledBack, schemaDrift, seedSyntheticRows } from "./lib/mc-test-db";
@@ -155,7 +155,7 @@ async function main() {
     assert.deepEqual(order.map((o) => o.migration_name), names, "100300 applied before 100500");
     assert.equal(await defaults(db), 0, "no companyId default is left");
     assert.equal(await unvalidated(db), 0, "every composite FK is validated");
-    assert.equal(Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM pg_constraint WHERE conname LIKE 'cfk\\_%'`))[0].n), EXPECTED_CFK_COUNT);
+    assert.equal(Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM pg_constraint WHERE ${CONTRACT_CFK_WHERE}`))[0].n), EXPECTED_CFK_COUNT, "the 106 contract-step rows (later expand tables are not counted)");
     assert.equal(await tenantNotNull(db), TENANT_TABLE_COUNT, "NOT NULL is kept on all 42");
     await assert.rejects(db.$executeRawUnsafe(`INSERT INTO "Client" (id, name, "updatedAt") VALUES ('old_app_after', 'Old App After', now())`), /23502/, "old code (no companyId) now fails: that is why this step waits for the new app");
     await db.$executeRawUnsafe(`INSERT INTO "Client" (id, name, "companyId", "updatedAt") VALUES ('new_app_after', 'New App After', 'cmp_geofields', now())`);
