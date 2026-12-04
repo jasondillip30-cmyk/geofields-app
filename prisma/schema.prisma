@@ -411,9 +411,9 @@ model Project {
 }
 
 model ProjectBillingRateItem {
-  id                 String   @id @default(cuid())
+  id                 String    @id @default(cuid())
   companyId          String
-  company            Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  company            Company   @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   projectId          String
   itemCode           String
   label              String
@@ -422,13 +422,23 @@ model ProjectBillingRateItem {
   drillingStageLabel String?
   depthBandStartM    Float?
   depthBandEndM      Float?
-  sortOrder          Int      @default(0)
-  isActive           Boolean  @default(true)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
-  project            Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// Wave 2 billing feed: NULL effectiveFrom = from the project start date; NULL effectiveTo = open-ended.
+  effectiveFrom      DateTime? @db.Date
+  effectiveTo        DateTime? @db.Date
+  /// FX provenance when the line was converted to USD (original amount and currency, booked rate, rate date, source).
+  originalAmount     Decimal?  @db.Decimal(20, 8)
+  originalCurrency   String?
+  fxRate             Decimal?  @db.Decimal(20, 8)
+  fxRateDate         DateTime? @db.Date
+  fxSource           String?
+  sortOrder          Int       @default(0)
+  isActive           Boolean   @default(true)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  project            Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, itemCode])
+  @@unique([projectId, itemCode, effectiveFrom])
   @@unique([companyId, id])
   @@index([projectId, sortOrder, createdAt])
   @@index([companyId, projectId])
@@ -1680,6 +1690,8 @@ model DrillingSummary {
   workHours      Decimal? @db.Decimal(8, 2)
   packMoveSet    Decimal? @db.Decimal(8, 2)
   billableAmount Decimal  @default(0) @db.Decimal(14, 2)
+  /// How billableAmount was computed at import or approved replace: LINES, PER_METER, DAY_RATE, LUMP_SUM, NONE. NULL = never priced.
+  billableBasis  String?
   entrySource    String   @default("IMPORT")
   importBatchId  String
   sourceRef      String

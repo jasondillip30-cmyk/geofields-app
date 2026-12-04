@@ -25,6 +25,7 @@ import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
 const B = "cmp_drill_b";
 const MIG = "20261204120000_wave2_drilling_summary_expand";
 const MIG2 = "20261204140000_wave2_audited_replace";
+const MIG3 = "20261204150000_wave2_billing_feed";
 const R = (o: Partial<DrillRow>): DrillRow => ({ row: "d0001", source: "f:s#r6", date: "2021-01-01", project: "Pit One", client: "", rig: "", hole: "DH-1", plod: "", fromM: "0", toM: "10", metres: "10", hours: "5", packMove: "", area: "", action: "add", status: "ready", notes: "", ...o });
 const sheet = (rows: DrillRow[], company = "geofields"): DrillSheet => ({ company, rows });
 
@@ -91,6 +92,30 @@ async function main() {
     assert.equal(await snapshot(), snap2);
     assert.equal(await n(`SELECT count(*) AS n FROM pg_constraint WHERE ${CONTRACT_CFK_WHERE}`), EXPECTED_CFK_COUNT, "G1 still 106");
 
+    // ---- dec4 §2 billing-feed migration: additive, rollback restores the 140000 state, idempotent ----
+    const rateCols = () => n(`SELECT count(*) AS n FROM information_schema.columns WHERE table_name = 'ProjectBillingRateItem' AND column_name IN ('effectiveFrom','effectiveTo','originalAmount','originalCurrency','fxRate','fxRateDate','fxSource')`);
+    executeSqlFile(scratch.url, `prisma/migrations/${MIG3}/migration.sql`);
+    const snap3 = await snapshot();
+    const [c2, ix2, tg2] = JSON.parse(snap2) as Array<Array<Record<string, unknown>>>;
+    const [c3, ix3, tg3] = JSON.parse(snap3) as Array<Array<Record<string, unknown>>>;
+    const conNames = (c: Array<Record<string, unknown>>) => c.map((x) => String(x.conname));
+    assert.deepEqual(conNames(c3).sort(), [...conNames(c2).filter((x) => x !== "DrillingSummary_entry_check"), "DrillingSummary_billing_check"].sort(), "billing_check replaces entry_check");
+    assert.ok(c3.every((x) => x.convalidated === true));
+    assert.deepEqual([ix3, tg3], [ix2, tg2], "no index or trigger changed");
+    assert.equal(await rateCols(), 7);
+    assert.match(await fnBody(), /locked once computed/);
+    assert.deepEqual((await q<{ conf: string; secdef: boolean }>(`SELECT array_to_string(proconfig, ',') AS conf, prosecdef AS secdef FROM pg_proc WHERE proname = 'DrillingSummary_refuse_update'`)).map((f) => [f.conf, f.secdef]), [["search_path=public, pg_temp", false]]);
+    executeSqlFile(scratch.url, `prisma/rollback/${MIG3}.down.sql`);
+    assert.equal(await snapshot(), snap2, "rollback: entry_check back, billing_check gone");
+    assert.equal(await rateCols(), 0);
+    assert.doesNotMatch(await fnBody(), /locked once computed/);
+    assert.match(await fnBody(), /audited_replace/, "rollback keeps the 140000 audited path");
+    executeSqlFile(scratch.url, `prisma/rollback/${MIG3}.down.sql`); // safe to re-run
+    executeSqlFile(scratch.url, `prisma/migrations/${MIG3}/migration.sql`);
+    executeSqlFile(scratch.url, `prisma/migrations/${MIG3}/migration.sql`);
+    assert.equal(await snapshot(), snap3);
+    assert.equal(await rateCols(), 7);
+
     const db = createScopedPrisma(base);
     const fx = memberFixtures(base);
     const companyA = (await base.company.findUniqueOrThrow({ where: { id: COMPANY_A } })).code;
@@ -130,8 +155,10 @@ async function main() {
     const raw = (o: Record<string, unknown> = {}) => ({ companyId: COMPANY_A, projectId: p1.id, workDate: new Date("2021-05-01"), importBatchId: "t", sourceRef: "t", naturalKey: "k" + Math.random().toString(36).slice(2), ...o });
     const t = await base.drillingSummary.create({ data: raw({ metres: "5", rigId: rigA.id }) as never });
     assert.deepEqual([t.entrySource, t.billableAmount.toString()], ["IMPORT", "0"], "defaults: imported, billable 0");
-    await assert.rejects(base.drillingSummary.create({ data: raw({ entrySource: "MANUAL" }) as never }), /entry_check/);
-    await assert.rejects(base.drillingSummary.create({ data: raw({ billableAmount: "1" }) as never }), /entry_check/);
+    await assert.rejects(base.drillingSummary.create({ data: raw({ entrySource: "MANUAL" }) as never }), /billing_check/);
+    await assert.rejects(base.drillingSummary.create({ data: raw({ billableAmount: "1" }) as never }), /billing_check/, "an amount needs a basis");
+    await assert.rejects(base.drillingSummary.create({ data: raw({ billableAmount: "-1", billableBasis: "LINES" }) as never }), /billing_check/, "never negative");
+    await assert.rejects(base.drillingSummary.create({ data: raw({ billableBasis: "INVOICE" }) as never }), /billing_check/, "known bases only");
     await assert.rejects(base.drillingSummary.create({ data: raw({ metres: "-1" }) as never }), /numbers_check/);
     await assert.rejects(base.drillingSummary.create({ data: raw({ fromMeter: "10", toMeter: "5" }) as never }), /numbers_check/);
     await assert.rejects(base.drillingSummary.create({ data: raw({ projectId: pB.id }) as never }), /cfk_DrillingSummary_projectId/, "another company's project is refused by the composite FK");
@@ -151,11 +178,20 @@ async function main() {
     await auditFor(base, t.id);
     await assert.rejects(base.$transaction(async (tx) => { await openPath(tx); await tx.drillingSummary.update({ where: { id: t.id }, data: { metres: "6" } }); }), /no replace audit entry/, "an audit entry from an earlier transaction");
     for (const data of [{ workDate: new Date("2021-05-02") }, { projectId: cli.id }, { holeNumber: "X" }, { importBatchId: "other" }, { sourceRef: "other" }, { entrySource: "MANUAL" }]) {
-      await assert.rejects(base.$transaction(async (tx) => { await openPath(tx); await auditFor(tx, t.id); await tx.drillingSummary.update({ where: { id: t.id }, data: data as never }); }), /only the mapped fields|entry_check/, `key/lock field ${Object.keys(data)[0]}`);
+      await assert.rejects(base.$transaction(async (tx) => { await openPath(tx); await auditFor(tx, t.id); await tx.drillingSummary.update({ where: { id: t.id }, data: data as never }); }), /only the mapped fields|billing_check/, `key/lock field ${Object.keys(data)[0]}`);
     }
     await base.$transaction(async (tx) => { await openPath(tx); await auditFor(tx, t.id); await tx.drillingSummary.update({ where: { id: t.id }, data: { metres: "6" } }); });
     assert.equal((await base.drillingSummary.findUniqueOrThrow({ where: { id: t.id } })).metres!.toString(), "6", "GUC + same-transaction audit entry + mapped field: allowed");
     await assert.rejects(base.drillingSummary.update({ where: { id: t.id }, data: { metres: "7" } }), /locked historical records/, "the GUC did not outlive its transaction");
+    // dec4 §2 compute once: an unpriced row may be priced; a priced row keeps its amount unless a measured field changes in the same update.
+    const audited = (data: Record<string, unknown>) => base!.$transaction(async (tx) => { await openPath(tx); await auditFor(tx, t.id); await tx.drillingSummary.update({ where: { id: t.id }, data: data as never }); });
+    await audited({ billableAmount: "50", billableBasis: "PER_METER" });
+    await assert.rejects(audited({ billableAmount: "60" }), /locked once computed/, "a priced amount alone never changes");
+    await assert.rejects(audited({ billableBasis: "LINES" }), /locked once computed/);
+    await assert.rejects(audited({ billableAmount: "60", areaLocation: "Z" }), /locked once computed/, "a text-only correction does not re-price");
+    await audited({ billableAmount: "60", metres: "7" });
+    assert.deepEqual([(await base.drillingSummary.findUniqueOrThrow({ where: { id: t.id } })).billableAmount.toString()], ["60"], "a corrected measurement re-prices");
+    await assert.rejects(base.drillingSummary.update({ where: { id: t.id }, data: { billableAmount: "1" } }), /locked historical records/, "outside the path: locked");
     await assert.rejects(base.$executeRawUnsafe(`TRUNCATE "DrillingSummary"`), /cannot be truncated/, "TRUNCATE still refused");
     const delProj = await base.project.delete({ where: { id: p1.id } }).then(() => null, (e) => e);
     assert.ok(delProj && delProj.code === "P2003", "deleting a project that has summaries is a foreign-key refuse");
@@ -221,7 +257,7 @@ async function main() {
     const audits = await base.auditLog.findMany({ where: { module: "drilling-import" } });
     assert.equal(audits.length, 1);
     assert.deepEqual([audits[0].actorId, audits[0].actorRole, audits[0].action, audits[0].entityId], [adminA.id, "ADMIN", "import", COMPANY_A]);
-    assert.match(audits[0].description ?? "", /Billable amount 0/);
+    assert.match(audits[0].description ?? "", /priced once from the rate card in force/);
     assert.equal(await base.drillingSummary.count({ where: { companyId: B } }), 0, "company B has nothing");
 
     // ---- idempotent re-run (same sheet, and the same rows on a different sheet) ----
@@ -308,6 +344,43 @@ async function main() {
     const bTry = await runAsCompany(B, () => dryRunDrillSheet(db, sheet(corrRows)));
     assert.equal(bTry.corrections.length, 0);
     await assert.rejects(base.drillingSummary.update({ where: { id: target.id }, data: { metres: "1" } }), /locked historical records/, "outside the path, still locked");
+
+    // ---- dec4 §2 billing feed through the importer: priced once from the rate card in force, unpriced rows priced by a signed correction ----
+    const bp = await asA(() => db.project.create({ data: { clientId: cx.id, name: "Rate Pit", location: "L", startDate: new Date("2020-01-01") } }));
+    const rateRows = [R({ row: "d0001", project: "Rate Pit", date: "2021-02-01", hole: "RP-1" }), R({ row: "d0002", project: "Rate Pit", date: "2021-02-01", hole: "RP-2", metres: "20", toM: "20" })];
+    const bsha1 = "a1".repeat(32);
+    const b1 = await asA(() => applyDrillSheet(db, sheet(rateRows), { companyId: COMPANY_A, actor, sheetSha256: bsha1, now: NOW }));
+    assert.deepEqual([b1.created.length, b1.summary.pricedByBasis], [2, { NONE: 2 }], "no contract rate yet: nothing billable");
+    const rp = () => base!.drillingSummary.findMany({ where: { projectId: bp.id }, orderBy: { holeNumber: "asc" } });
+    assert.deepEqual((await rp()).map((x) => [x.billableAmount.toString(), x.billableBasis]), [["0", "NONE"], ["0", "NONE"]]);
+    await asA(() => db.project.update({ where: { id: bp.id }, data: { contractRatePerM: 85 } }));
+    await asA(() => db.projectBillingRateItem.create({ data: { projectId: bp.id, itemCode: "METER_DRILLED", label: "Metres", unit: "metre", unitRate: 100, effectiveFrom: new Date("2021-02-01") } }));
+    const bdry = await asA(() => dryRunDrillSheet(db, sheet(rateRows)));
+    assert.deepEqual(bdry.corrections.map((c) => c.changes.map((x) => x.field)), [["billable_amount", "billable_basis"], ["billable_amount", "billable_basis"]], "unpriced rows become pricing corrections");
+    await assert.rejects(asA(() => applyDrillSheet(db, sheet(rateRows), { companyId: COMPANY_A, actor, sheetSha256: bsha1, now: NOW })), SignOffMismatchError, "pricing needs the diff sign-off");
+    const b2 = await asA(() => applyDrillSheet(db, sheet(rateRows), { companyId: COMPANY_A, actor, sheetSha256: bsha1, signOff: replaceSignOff(bsha1, bdry.corrections), now: NOW }));
+    assert.deepEqual([b2.replaced.length, b2.created.length], [2, 0]);
+    assert.deepEqual((await rp()).map((x) => [x.billableAmount.toString(), x.billableBasis]), [["1000", "LINES"], ["2000", "LINES"]], "metres x the METER_DRILLED rate in force");
+    const pa = await base.auditLog.findFirstOrThrow({ where: { module: "drilling-replace", entityId: (await rp())[0].id } });
+    assert.deepEqual(JSON.parse(pa.beforeValueJson!), { billable_amount: "0.00", billable_basis: "NONE" }, "the old amount is in the audit log");
+    // a rate-card edit never re-prices history; a new row on a later date uses the card in force then
+    await base.projectBillingRateItem.updateMany({ where: { projectId: bp.id }, data: { effectiveTo: new Date("2021-02-28") } });
+    await asA(() => db.projectBillingRateItem.create({ data: { projectId: bp.id, itemCode: "WORK_TIME", label: "Hours", unit: "hours", unitRate: 40 } }));
+    const later = [...rateRows, R({ row: "d0003", project: "Rate Pit", date: "2021-03-05", hole: "RP-3" })];
+    const b3 = await asA(() => applyDrillSheet(db, sheet(later), { companyId: COMPANY_A, actor, sheetSha256: "a2".repeat(32), now: NOW }));
+    assert.deepEqual([b3.created.length, b3.replaced.length, b3.summary.pricedByBasis], [1, 0, { LINES: 1 }]);
+    assert.deepEqual((await rp()).map((x) => x.billableAmount.toString()), ["1000", "2000", "200"], "priced rows untouched; RP-3: METER_DRILLED expired, 5 h x 40");
+    const b3audit = await base.auditLog.findFirstOrThrow({ where: { module: "drilling-import", entityId: COMPANY_A }, orderBy: { createdAt: "desc" } });
+    assert.ok(!/1000|2000|"200"/.test(b3audit.description ?? ""), "the batch description carries no amounts");
+    // a corrected measurement re-prices with the card in force on the summary date
+    const fixRp = [R({ row: "d0001", project: "Rate Pit", date: "2021-02-01", hole: "RP-1", toM: "12", metres: "12" })];
+    const fdry = await asA(() => dryRunDrillSheet(db, sheet(fixRp)));
+    assert.deepEqual(fdry.corrections[0].changes.slice(-1), [{ field: "billable_amount", old: "1000.00", new: "1400.00" }]);
+    await asA(() => applyDrillSheet(db, sheet(fixRp), { companyId: COMPANY_A, actor, sheetSha256: "a3".repeat(32), signOff: replaceSignOff("a3".repeat(32), fdry.corrections), now: NOW }));
+    assert.equal((await rp())[0].billableAmount.toString(), "1400", "12 m x 100 + 5 h x 40 (WORK_TIME in force from the project start)");
+    // the API never returns the amount
+    const apiSrc = fs.readFileSync("src/app/api/drilling-summaries/route.ts", "utf8");
+    assert.doesNotMatch(apiSrc.replace(/\/\/.*$/gm, ""), /billable/i, "the summaries API selects no billable field");
 
     // ---- the CLI end to end (child process, scratch DB, files outside the repo) ----
     const env: Record<string, string | undefined> = { ...process.env, DATABASE_URL: scratch.url, GEOFIELDS_MC_TEST: "1" };
@@ -403,7 +476,7 @@ async function main() {
     assert.equal(fixDone.status, 0, fixDone.stdout + fixDone.stderr); noNames(fixDone, "correction execute");
     assert.match(fixDone.stdout, /"replaced": 1/);
     assert.equal(JSON.parse(fs.readFileSync(`${fixPath}.drilling-manifest.json`, "utf8")).replaced.length, 1, "a correction-only run writes a manifest");
-    console.log("drilling-import db passed: migration on top of the contract step (rollback, re-apply, idempotent, 108 cfk); locked (UPDATE, DELETE, TRUNCATE), billable 0, tenant FKs; Admin-only; audited replace (GUC + same-transaction audit entry, key fields fixed, diff sign-off, stale code refused, all-or-nothing); scoped; same-transaction audit; idempotent; all-or-nothing; advisory lock; CLI guards, sign-off, manifest, no customer text");
+    console.log("drilling-import db passed: migration on top of the contract step (rollback, re-apply, idempotent, 108 cfk); locked (UPDATE, DELETE, TRUNCATE), billable 0, tenant FKs; Admin-only; audited replace (GUC + same-transaction audit entry, key fields fixed, diff sign-off, stale code refused, all-or-nothing); scoped; same-transaction audit; idempotent; all-or-nothing; advisory lock; CLI guards, sign-off, manifest, no customer text; billing feed (migration rollback, compute-once lock, priced at import, pricing corrections signed, rate card in force)");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
     await base?.$disconnect();

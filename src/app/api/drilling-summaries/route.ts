@@ -5,7 +5,7 @@
 // - Filters: projectId, from / to (YYYY-MM-DD, inclusive, on workDate). Bad input is a 400.
 // - Always paged (keyset on workDate, createdAt, id; GF-9 list-paging): limit (default 50, max 200) and cursor. No default date window: these are
 //   historical rows, so the newest first, all dates, unless from / to narrow it.
-// - No money: billableAmount (always 0 for imported rows) and rates are not returned, so the cost-visibility rules have nothing to hide here.
+// - No money: billableAmount (priced once at import by the billing feed; internal) and rates are not returned. A later cost-visibility toggle decides who may see them.
 import type { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 

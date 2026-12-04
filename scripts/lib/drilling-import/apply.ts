@@ -9,6 +9,7 @@ import { ActorRefusedError, resolveAdminActor, type Actor } from "../seed-master
 import { assertSignOff, recordReplace } from "../replace/audited-replace";
 import { buildDrillPlan, drillPlanSummary, naturalKeyOf, type DrillPlan } from "./plan";
 import type { DrillSheet, Existing } from "./types";
+import type { ContractTerms, RateLine } from "../../../src/lib/billing/summary-billable";
 
 export { ActorRefusedError, resolveAdminActor };
 export type { Actor };
@@ -21,13 +22,24 @@ export class DrillPlanBlockedError extends Error {
 }
 
 export async function loadDrillExisting(db: ScopedDb): Promise<Existing> {
-  const [projects, rigs, stored] = await Promise.all([
-    db.project.findMany({ select: { id: true, name: true, clientId: true, client: { select: { name: true } } } }),
+  const [projects, rigs, stored, rateItems] = await Promise.all([
+    db.project.findMany({ select: { id: true, name: true, clientId: true, client: { select: { name: true } }, startDate: true, contractType: true, contractRatePerM: true, contractDayRate: true } }),
     db.rig.findMany({ select: { id: true, rigCode: true } }),
     db.drillingSummary.findMany({
-      select: { id: true, projectId: true, naturalKey: true, workDate: true, holeNumber: true, plodRef: true, areaLocation: true, rigId: true, fromMeter: true, toMeter: true, metres: true, workHours: true, packMoveSet: true }
-    })
+      select: { id: true, projectId: true, naturalKey: true, workDate: true, holeNumber: true, plodRef: true, areaLocation: true, rigId: true, fromMeter: true, toMeter: true, metres: true, workHours: true, packMoveSet: true, billableAmount: true, billableBasis: true }
+    }),
+    // Billing feed (dec4 §2): the active rate card. Lines still waiting for an FX rate (non-USD original, no booked rate) never price a summary.
+    db.projectBillingRateItem.findMany({ where: { isActive: true }, select: { projectId: true, itemCode: true, unit: true, unitRate: true, effectiveFrom: true, effectiveTo: true, originalCurrency: true, fxRate: true } })
   ]);
+  const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+  const rates = new Map<string, RateLine[]>();
+  for (const r of rateItems) {
+    if (r.originalCurrency && r.originalCurrency.toUpperCase() !== "USD" && r.fxRate == null) continue;
+    rates.set(r.projectId, [...(rates.get(r.projectId) ?? []), { itemCode: r.itemCode, unit: r.unit, unitRate: r.unitRate, effectiveFrom: day(r.effectiveFrom), effectiveTo: day(r.effectiveTo) }]);
+  }
+  const contracts = new Map<string, ContractTerms>(
+    projects.map((p) => [p.id, { contractType: p.contractType, contractRatePerM: p.contractRatePerM, contractDayRate: p.contractDayRate, projectStart: day(p.startDate)! }])
+  );
   const fixed = (d: { toFixed(n: number): string } | null) => (d == null ? null : d.toFixed(2));
   return {
     projects: projects.map((p) => ({ id: p.id, name: p.name, clientId: p.clientId, clientName: p.client.name })),
@@ -35,8 +47,10 @@ export async function loadDrillExisting(db: ScopedDb): Promise<Existing> {
     keys: new Set(stored.map((s) => `${s.projectId}\u0000${s.naturalKey}`)),
     stored: stored.map((s) => ({
       id: s.id, projectId: s.projectId, naturalKey: s.naturalKey, isoDate: s.workDate.toISOString().slice(0, 10), holeNumber: s.holeNumber, plodRef: s.plodRef, areaLocation: s.areaLocation,
-      rigId: s.rigId, fromMeter: fixed(s.fromMeter), toMeter: fixed(s.toMeter), metres: fixed(s.metres), workHours: fixed(s.workHours), packMoveSet: fixed(s.packMoveSet)
-    }))
+      rigId: s.rigId, fromMeter: fixed(s.fromMeter), toMeter: fixed(s.toMeter), metres: fixed(s.metres), workHours: fixed(s.workHours), packMoveSet: fixed(s.packMoveSet),
+      billableAmount: fixed(s.billableAmount) ?? "0.00", billableBasis: s.billableBasis
+    })),
+    billing: { contracts, rates }
   };
 }
 
@@ -77,6 +91,7 @@ export async function applyDrillSheet(db: ScopedPrismaClient, sheet: DrillSheet,
             where: { id: c.id },
             data: {
               rigId: a.rigId, plodRef: a.plodRef, areaLocation: a.areaLocation, fromMeter: a.fromMeter, toMeter: a.toMeter, metres: a.metres, workHours: a.workHours, packMoveSet: a.packMoveSet,
+              ...(a.billableBasis !== undefined ? { billableAmount: a.billableAmount, billableBasis: a.billableBasis } : {}),
               naturalKey: naturalKeyOf([a.isoDate, a.holeNumber, a.plodRef, a.fromMeter, a.toMeter, a.metres, a.workHours, a.packMoveSet, a.areaLocation])
             } as never
           });
@@ -90,7 +105,7 @@ export async function applyDrillSheet(db: ScopedPrismaClient, sheet: DrillSheet,
           data: chunk.map((a) => ({
             companyId: ctx.companyId, projectId: a.projectId, rigId: a.rigId, workDate: a.workDate, holeNumber: a.holeNumber, plodRef: a.plodRef, areaLocation: a.areaLocation,
             fromMeter: a.fromMeter, toMeter: a.toMeter, metres: a.metres, workHours: a.workHours, packMoveSet: a.packMoveSet,
-            billableAmount: "0", entrySource: "IMPORT", importBatchId: batchId, sourceRef: a.sourceRef, naturalKey: a.naturalKey
+            billableAmount: a.billableAmount ?? "0", billableBasis: a.billableBasis ?? null, entrySource: "IMPORT", importBatchId: batchId, sourceRef: a.sourceRef, naturalKey: a.naturalKey
           })) as never
         });
       }
@@ -104,7 +119,7 @@ export async function applyDrillSheet(db: ScopedPrismaClient, sheet: DrillSheet,
       }
       await recordAuditLog({
         db: tx, module: "drilling-import", entityType: "company", entityId: ctx.companyId, action: "import",
-        description: `${ctx.actor.name} imported ${plan.toAdd.length} historical drilling summar${plan.toAdd.length === 1 ? "y" : "ies"} and replaced ${replaced.length} corrected summar${replaced.length === 1 ? "y" : "ies"} (batch ${batchId}) in ${plan.perProject.size} project(s). Billable amount 0; no invoice or revenue touched.`,
+        description: `${ctx.actor.name} imported ${plan.toAdd.length} historical drilling summar${plan.toAdd.length === 1 ? "y" : "ies"} and replaced ${replaced.length} corrected summar${replaced.length === 1 ? "y" : "ies"} (batch ${batchId}) in ${plan.perProject.size} project(s). Billable amounts priced once from the rate card in force (internal; counts by basis only); no invoice or revenue touched.`,
         after: { sheetSha256: ctx.sheetSha256, batchId, signOff, ...summary, perProject: Object.fromEntries(plan.perProject) }, actor: ctx.actor
       });
       return { summary, batchId, created, replaced, plan };

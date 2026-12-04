@@ -1,0 +1,25 @@
+# Billing feed (Wave 2, dec4 spec §2), milestone 1
+
+Imported daily drilling summaries get a `billableAmount` computed **once** from the project's rate card and contract terms in force on the
+summary date. No invoice, subscription, payment, revenue, stock or consumable row is ever written. The amount is internal: the summaries API
+and screen do not return it (a later cost-visibility toggle decides who may see it).
+
+## Schema (migration `20261204150000_wave2_billing_feed`, additive; rollback in `prisma/rollback/`)
+- `ProjectBillingRateItem`: `effectiveFrom` / `effectiveTo` (DATE, NULL from = project start, NULL to = open-ended), FX provenance
+  (`originalAmount`, `originalCurrency`, `fxRate`, `fxRateDate`, `fxSource`), CHECK to >= from, unique (projectId, itemCode, effectiveFrom).
+  The old unique (projectId, itemCode) stays until a contract step drops it, so for now one line per code.
+- `DrillingSummary.billableBasis` (`LINES` / `PER_METER` / `DAY_RATE` / `LUMP_SUM` / `NONE`; NULL = never priced). `DrillingSummary_billing_check`
+  (imported only, amount >= 0, known basis, NULL basis => amount 0) replaces `DrillingSummary_entry_check` (which forced amount 0).
+- `DrillingSummary_refuse_update`: same audited replace path; additionally a priced amount/basis changes only together with a measured field
+  (metres, work hours, from/to, pack/move, rig). NULL or NONE rows may be priced.
+
+## Calculator (`src/lib/billing/summary-billable.ts`, reuses `drill-report-billable-amount.ts`)
+- Lines: METER_DRILLED x metres (m), WORK_TIME x work hours (hr), each only when a rate with that code is in force on the date; units must match
+  (synonyms m/metre/meter, hr/hour); a mismatch adds 0 and is a `REVIEW` line in the dry run.
+- No line has a rate: PER_METER = metres x contractRatePerM; DAY_RATE = one day rate per project-day; LUMP_SUM = 0 (stays on the project); else NONE.
+- Half-up to cents. Rate lines in a non-USD currency without a booked `fxRate` never price anything.
+
+## Importer (`npm run db:import:drilling`)
+New rows are priced at insert. A correction of a measured field re-prices. A stored row that was never priced (NULL/NONE) and is billable now
+becomes a pricing-only correction (`billable_amount`, `billable_basis`) that needs the diff sign-off code like any correction; old values go to
+the audit log. A priced row is never re-priced by a rate-card edit. stdout shows counts by basis only; amounts appear only in the private 0600 diff CSV.

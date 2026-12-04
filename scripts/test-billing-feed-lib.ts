@@ -1,0 +1,89 @@
+// Wave 2, dec4 spec §2 billing feed, pure parts: the per-summary billable calculator (rate card in force on the date, units, contract fallback,
+// day rate once per project-day) and the drilling plan's price-once rules. SYNTHETIC data only. No database (see test-mc-drilling-import-db).
+import assert from "node:assert/strict";
+
+import { canonicalUnit, ratesInForce, summaryBillable, toCents, type ContractTerms, type RateLine } from "../src/lib/billing/summary-billable";
+import { buildDrillPlan, drillPlanSummary, naturalKeyOf } from "./lib/drilling-import/plan";
+import type { DrillRow, Existing, StoredSummary } from "./lib/drilling-import/types";
+
+const NOW = new Date("2026-12-04T12:00:00Z");
+const perM: ContractTerms = { contractType: "PER_METER", contractRatePerM: 85, contractDayRate: 0, projectStart: "2021-01-01" };
+const dayR: ContractTerms = { contractType: "DAY_RATE", contractRatePerM: 0, contractDayRate: 4200, projectStart: "2021-01-01" };
+const lump: ContractTerms = { contractType: "LUMP_SUM", contractRatePerM: 0, contractDayRate: 0, projectStart: "2021-01-01" };
+const L = (o: Partial<RateLine>): RateLine => ({ itemCode: "METER_DRILLED", unit: "m", unitRate: 100, effectiveFrom: null, effectiveTo: null, ...o });
+const S = (o: Partial<{ isoDate: string; metres: string | null; workHours: string | null }> = {}) => ({ isoDate: "2021-03-01", metres: "10.00", workHours: "5.00", ...o });
+
+// units and cents
+assert.equal(canonicalUnit(" Metres "), "m");
+assert.equal(canonicalUnit("HOURS"), "hr");
+assert.equal(canonicalUnit("move"), "move");
+assert.deepEqual([toCents(1.005), toCents(2.675), toCents(-3), toCents(Number.NaN), toCents(10)], ["1.01", "2.68", "0.00", "0.00", "10.00"], "half-up to cents; never negative");
+
+// rate card in force on the date
+const dated = [L({ unitRate: 90, effectiveTo: "2021-02-28" }), L({ unitRate: 110, effectiveFrom: "2021-03-01" })];
+assert.equal(ratesInForce(dated, "2021-02-28", "2021-01-01")[0].unitRate, 90);
+assert.equal(ratesInForce(dated, "2021-03-01", "2021-01-01")[0].unitRate, 110);
+assert.deepEqual(ratesInForce([L({ effectiveFrom: "2021-06-01" })], "2021-03-01", "2021-01-01"), [], "not yet in force");
+assert.deepEqual(ratesInForce([L({ effectiveTo: "2021-01-31" })], "2021-03-01", "2021-01-01"), [], "expired");
+assert.deepEqual(ratesInForce([L({})], "2020-12-31", "2021-01-01"), [], "NULL effectiveFrom = from the project start");
+
+// LINES: metres x METER_DRILLED + hours x WORK_TIME
+assert.deepEqual(summaryBillable(S(), perM, [L({}), L({ itemCode: "work time", unit: "hours", unitRate: 40 })]), { amount: "1200.00", basis: "LINES", unmatched: [], unitMismatch: [] });
+assert.deepEqual(summaryBillable(S({ isoDate: "2021-02-01" }), perM, dated), { amount: "900.00", basis: "LINES", unmatched: ["WORK_TIME"], unitMismatch: [] }, "the rate in force on the summary date; no WORK_TIME line = not billed by the hour");
+assert.deepEqual(summaryBillable(S(), perM, [L({ unit: "ft" })]), { amount: "0.00", basis: "LINES", unmatched: ["WORK_TIME"], unitMismatch: ["METER_DRILLED"] }, "a unit mismatch adds 0 and is listed, never converted");
+assert.equal(summaryBillable(S({ metres: "12.345" }), perM, [L({ unitRate: 33.33 })]).amount, "411.46");
+
+// contract fallback
+assert.deepEqual(summaryBillable(S(), perM, []), { amount: "850.00", basis: "PER_METER", unmatched: ["METER_DRILLED", "WORK_TIME"], unitMismatch: [] });
+assert.equal(summaryBillable(S(), perM, [L({ effectiveFrom: "2022-01-01" })]).basis, "PER_METER", "no rate in force: contract rate");
+assert.equal(summaryBillable(S({ metres: null }), perM, []).basis, "NONE");
+assert.equal(summaryBillable(S(), { ...perM, contractRatePerM: 0 }, []).basis, "NONE");
+assert.deepEqual(summaryBillable(S(), dayR, []).amount, "4200.00");
+assert.deepEqual([summaryBillable(S(), dayR, [], true).amount, summaryBillable(S(), dayR, [], true).basis], ["0.00", "DAY_RATE"], "second row of the same project-day");
+assert.equal(summaryBillable(S(), { ...dayR, contractDayRate: 0 }, []).basis, "NONE");
+assert.deepEqual([summaryBillable(S(), lump, []).amount, summaryBillable(S(), lump, []).basis], ["0.00", "LUMP_SUM"], "a lump sum stays on the project");
+
+// ---- drilling plan: price once ----
+const R = (o: Partial<DrillRow>): DrillRow => ({ row: "d0001", source: "f:s#r6", date: "2021-03-01", project: "Pit One", client: "", rig: "", hole: "DH-1", plod: "", fromM: "0", toM: "10", metres: "10", hours: "5", packMove: "", area: "", action: "add", status: "ready", notes: "", ...o });
+const st = (o: Partial<StoredSummary>): StoredSummary => {
+  const x = { id: "s1", projectId: "p1", isoDate: "2021-03-01", holeNumber: "DH-1", plodRef: null, areaLocation: null, rigId: null, fromMeter: "0.00", toMeter: "10.00", metres: "10.00", workHours: "5.00", packMoveSet: null, naturalKey: "", billableAmount: "0.00", billableBasis: null, ...o };
+  x.naturalKey = naturalKeyOf([x.isoDate, x.holeNumber, x.plodRef, x.fromMeter, x.toMeter, x.metres, x.workHours, x.packMoveSet, x.areaLocation]);
+  return x;
+};
+const ex = (stored: StoredSummary[], contract: ContractTerms = perM, rates: RateLine[] = []): Existing => ({
+  projects: [{ id: "p1", name: "Pit One", clientId: "c1", clientName: "Acme Test Co" }], rigs: [{ id: "r1", rigCode: "RIG-1" }],
+  keys: new Set(stored.map((x) => `${x.projectId}\u0000${x.naturalKey}`)), stored,
+  billing: { contracts: new Map([["p1", contract]]), rates: new Map([["p1", rates]]) }
+});
+const sheet = (rows: DrillRow[]) => ({ company: "geo", rows });
+
+// new rows are priced
+let dp = buildDrillPlan(sheet([R({}), R({ row: "d0002", hole: "DH-2" })]), ex([]), NOW);
+assert.deepEqual(dp.toAdd.map((a) => [a.billableAmount, a.billableBasis]), [["850.00", "PER_METER"], ["850.00", "PER_METER"]]);
+assert.deepEqual(drillPlanSummary(dp).pricedByBasis, { PER_METER: 2 }, "counts by basis only (no amounts) for stdout");
+// day rate once per project-day, also against a stored row that already took it
+dp = buildDrillPlan(sheet([R({}), R({ row: "d0002", hole: "DH-2" }), R({ row: "d0003", date: "2021-03-02" })]), ex([], dayR), NOW);
+assert.deepEqual(dp.toAdd.map((a) => a.billableAmount), ["4200.00", "0.00", "4200.00"]);
+dp = buildDrillPlan(sheet([R({ hole: "DH-9" })]), ex([st({ id: "s7", holeNumber: "DH-7", billableAmount: "4200.00", billableBasis: "DAY_RATE" })], dayR), NOW);
+assert.deepEqual([dp.toAdd[0].billableAmount, dp.toAdd[0].billableBasis], ["0.00", "DAY_RATE"]);
+// unchanged and already priced: untouched even after a rate-card change
+dp = buildDrillPlan(sheet([R({})]), ex([st({ billableAmount: "850.00", billableBasis: "PER_METER" })], perM, [L({ unitRate: 999 })]), NOW);
+assert.deepEqual([dp.exists, dp.corrections.length], [["d0001"], 0], "a priced row is never re-priced by a rate-card edit");
+// unchanged but never priced: a pricing-only correction (needs sign-off)
+dp = buildDrillPlan(sheet([R({})]), ex([st({})]), NOW);
+assert.deepEqual(dp.corrections, [{ row: "d0001", table: "DrillingSummary", id: "s1", changes: [{ field: "billable_amount", old: "0.00", new: "850.00" }, { field: "billable_basis", old: null, new: "PER_METER" }] }]);
+assert.deepEqual([dp.exists, dp.replacements.get("s1")!.metres, dp.replacements.get("s1")!.billableAmount], [[], "10.00", "850.00"]);
+dp = buildDrillPlan(sheet([R({})]), ex([st({})], lump), NOW);
+assert.deepEqual([dp.corrections[0].changes.map((c) => c.field), dp.replacements.get("s1")!.billableAmount], [["billable_basis"], "0.00"], "lump sum: the basis is recorded, amount 0");
+dp = buildDrillPlan(sheet([R({})]), ex([st({})], { ...perM, contractRatePerM: 0 }), NOW);
+assert.deepEqual([dp.exists, dp.corrections.length], [["d0001"], 0], "nothing billable: stays unpriced, no correction noise");
+// a measured correction re-prices; a text-only correction keeps the stored amount
+dp = buildDrillPlan(sheet([R({ toM: "12", metres: "12" })]), ex([st({ billableAmount: "850.00", billableBasis: "PER_METER" })]), NOW);
+assert.deepEqual(dp.corrections[0].changes.slice(-1), [{ field: "billable_amount", old: "850.00", new: "1020.00" }]);
+dp = buildDrillPlan(sheet([R({ area: "North" })]), ex([st({ billableAmount: "850.00", billableBasis: "PER_METER" })], perM, [L({ unitRate: 999 })]), NOW);
+assert.deepEqual([dp.corrections[0].changes.map((c) => c.field), dp.replacements.get("s1")!.billableAmount], [["area"], "850.00"]);
+// no billing terms loaded (older callers): nothing priced
+dp = buildDrillPlan(sheet([R({})]), { ...ex([]), billing: undefined }, NOW);
+assert.deepEqual([dp.toAdd[0].billableBasis, dp.billing], [undefined, null]);
+
+console.log("billing feed lib: ok");

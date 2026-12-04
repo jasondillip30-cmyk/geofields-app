@@ -1,5 +1,5 @@
 // Wave 2 item 3: import HISTORICAL drilling summaries (DD_Charges-style sheets) into ONE company from an Admin-reviewed sheet.
-// Insert-only into DrillingSummary; billable amount 0; no invoices, revenue, rigs or projects are created or changed; dry run by default.
+// Insert-only into DrillingSummary; billable amount priced once from the rate card in force (dec4 §2; internal, counts by basis only on stdout); no invoices, revenue, rigs or projects are created or changed; dry run by default.
 // Local and Preview-style databases only (assertSeedTarget: production and unidentified remote hosts are refused before any connection).
 // Output never contains customer text: row ids, counts and messages only. Usage: USAGE below and docs/drilling-summaries-import.md.
 import fs from "node:fs";
@@ -27,6 +27,8 @@ function printPlan(plan: DrillPlan) {
   // Corrections: row id, table and field names only (values can be customer text; they go to the private diff file).
   for (const c of plan.corrections) console.info(correctionLine(c));
   console.info(JSON.stringify({ summary: drillPlanSummary(plan) }, null, 2));
+  // Billing feed: a rate line whose unit does not match the measure adds 0; list it for review (row id and item code only, no amounts).
+  for (const u of (plan.billing?.unitMismatch ?? []).slice(0, 200)) console.info(`REVIEW ${u.row}: rate ${u.itemCode} has a different unit; billed 0 for that line`);
   for (const e of plan.errors.slice(0, 200)) console.info(`ERROR ${e.row}: ${e.message}`);
   if (plan.errors.length > 200) console.info(`... and ${plan.errors.length - 200} more error(s)`);
 }

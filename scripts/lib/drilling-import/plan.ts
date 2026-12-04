@@ -10,13 +10,17 @@
 // exported on two sheets, is one summary; date + hole alone would merge different intervals of one hole).
 import crypto from "node:crypto";
 import { hasControlChars, labelKey } from "../seed-master/text";
-import { fieldDiff, type Correction } from "../replace/audited-replace";
+import { fieldDiff, type Correction, type FieldChange } from "../replace/audited-replace";
+import { summaryBillable, type BillableBasis } from "../../../src/lib/billing/summary-billable";
 import type { DrillSheet, Existing, StoredSummary } from "./types";
 
 export type DrillAdd = {
   row: string; projectId: string; rigId: string | null; workDate: Date; isoDate: string; holeNumber: string | null; plodRef: string | null; areaLocation: string | null;
   fromMeter: string | null; toMeter: string | null; metres: string | null; workHours: string | null; packMoveSet: string | null; naturalKey: string; sourceRef: string;
+  /** Billing feed: set by the plan when billing terms are loaded; otherwise the row is stored unpriced (0, basis NULL). */
+  billableAmount?: string; billableBasis?: BillableBasis | null;
 };
+export type DrillBilling = { priced: number; byBasis: Record<string, number>; unitMismatch: Array<{ row: string; itemCode: string }>; noRateLines: number };
 export type DrillPlan = {
   errors: Array<{ row: string; message: string }>;
   toAdd: DrillAdd[];
@@ -30,6 +34,8 @@ export type DrillPlan = {
   replacements: Map<string, DrillAdd>;
   /** Stored summaries of the file's projects, inside the file's date range, that no row matched. Counted; never deleted. */
   notInFile: number;
+  /** Billing feed counts (dec4 §2); null when billing terms were not loaded. Amounts are never printed. */
+  billing: DrillBilling | null;
 };
 
 /** Mapped fields a correction may change. Project, date and hole are the match key and never change on a replace. */
@@ -60,7 +66,8 @@ function text(value: string, label: string, max: number, errors: string[]): stri
 export const naturalKeyOf = (parts: Array<string | null>) => crypto.createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
 
 export function buildDrillPlan(sheet: DrillSheet, existing: Existing, now: Date = new Date()): DrillPlan {
-  const plan: DrillPlan = { errors: [], toAdd: [], exists: [], duplicates: [], skipped: [], held: [], perProject: new Map(), corrections: [], replacements: new Map(), notInFile: 0 };
+  const plan: DrillPlan = { errors: [], toAdd: [], exists: [], duplicates: [], skipped: [], held: [], perProject: new Map(), corrections: [], replacements: new Map(), notInFile: 0, billing: null };
+  const contentMatched: Array<{ row: string; old: StoredSummary }> = [];
   const stored = existing.stored ?? [];
   const storedByNatural = new Map(stored.map((x) => [`${x.projectId}\u0000${x.naturalKey}`, x]));
   const matchedStored = new Set<string>();
@@ -121,7 +128,7 @@ export function buildDrillPlan(sheet: DrillSheet, existing: Existing, now: Date 
 
     const naturalKey = naturalKeyOf([isoDate, hole, plod, fromM, toM, metres, hours, packMove, area]);
     const dupKey = `${projectId}\u0000${naturalKey}`;
-    if (existing.keys.has(dupKey)) { plan.exists.push(id); const hit = storedByNatural.get(dupKey); if (hit) matchedStored.add(hit.id); continue; }
+    if (existing.keys.has(dupKey)) { plan.exists.push(id); const hit = storedByNatural.get(dupKey); if (hit) { matchedStored.add(hit.id); contentMatched.push({ row: id, old: hit }); } continue; }
     const first = seenKeys.get(dupKey);
     if (first) { plan.duplicates.push({ row: id, of: first }); continue; }
     seenKeys.set(dupKey, id);
@@ -145,7 +152,7 @@ export function buildDrillPlan(sheet: DrillSheet, existing: Existing, now: Date 
   for (const a of pending) { const k = holeKey(a.projectId, a.isoDate, a.holeNumber); if (k) pendingByHole.set(k, [...(pendingByHole.get(k) ?? []), a]); }
   const correct = (a: DrillAdd, old: StoredSummary) => {
     const changes = fieldDiff(mapped(old, rigCode), mapped(a, rigCode), DRILL_REPLACE_FIELDS);
-    if (changes.length === 0) { plan.exists.push(a.row); return; } // same values under another source/key form: unchanged
+    if (changes.length === 0) { plan.exists.push(a.row); contentMatched.push({ row: a.row, old }); return; } // same values under another source/key form: unchanged
     if (storedByNatural.has(`${a.projectId}\u0000${a.naturalKey}`)) { plan.errors.push({ row: a.row, message: "this correction would make the row identical to another stored summary: skip one of them" }); return; }
     plan.corrections.push({ row: a.row, table: "DrillingSummary", id: old.id, changes });
     plan.replacements.set(old.id, a);
@@ -170,6 +177,8 @@ export function buildDrillPlan(sheet: DrillSheet, existing: Existing, now: Date 
     plan.toAdd.push(a);
   }
 
+  if (existing.billing) priceRows(plan, existing, stored, contentMatched, rigCode);
+
   // Not in file: stored rows of the file's projects, inside the file's date range, that no row matched (unchanged, corrected). Never deleted.
   const touched = [...pending, ...stored.filter((x) => matchedStored.has(x.id))];
   if (touched.length) {
@@ -181,5 +190,70 @@ export function buildDrillPlan(sheet: DrillSheet, existing: Existing, now: Date 
 }
 
 export function drillPlanSummary(plan: DrillPlan) {
-  return { toAdd: plan.toAdd.length, corrections: plan.corrections.length, notInFile: plan.notInFile, alreadyImported: plan.exists.length, duplicatesInSheet: plan.duplicates.length, skipped: plan.skipped.length, held: plan.held.length, errors: plan.errors.length, projects: plan.perProject.size };
+  return { toAdd: plan.toAdd.length, corrections: plan.corrections.length, ...(plan.billing ? { priced: plan.billing.priced, pricedByBasis: plan.billing.byBasis, unitMismatchLines: plan.billing.unitMismatch.length } : {}), notInFile: plan.notInFile, alreadyImported: plan.exists.length, duplicatesInSheet: plan.duplicates.length, skipped: plan.skipped.length, held: plan.held.length, errors: plan.errors.length, projects: plan.perProject.size };
+}
+
+const MEASURE_FIELDS = new Set(["rig", "from_m", "to_m", "metres", "work_hours", "pack_move_set"]);
+const unpriced = (basis: string | null | undefined) => basis == null || basis === "NONE";
+
+/**
+ * Billing feed (dec4 §2): price every row this import writes, ONCE. New rows are priced at insert. A correction is re-priced only when a measured
+ * field changed or the stored row was never priced. An unchanged row that was never priced becomes a pricing correction (billable fields only), so
+ * the Admin signs off the amounts like any other correction. A priced row whose measures did not change is never re-priced (rate-card edits do not
+ * recalc history; the database enforces the same rule). DAY_RATE is charged once per project and day.
+ */
+function priceRows(plan: DrillPlan, existing: Existing, stored: StoredSummary[], contentMatched: Array<{ row: string; old: StoredSummary }>, rigCode: (id: string | null) => string | null) {
+  const billing = existing.billing!;
+  const out: DrillBilling = { priced: 0, byBasis: {}, unitMismatch: [], noRateLines: 0 };
+  const dayOwner = new Map<string, string>();
+  for (const x of stored) if (x.billableBasis === "DAY_RATE" && Number(x.billableAmount ?? "0") > 0) dayOwner.set(`${x.projectId}\u0000${x.isoDate}`, x.id);
+  const price = (row: string, x: { projectId: string; isoDate: string; metres: string | null; workHours: string | null }, owner: string) => {
+    const contract = billing.contracts.get(x.projectId);
+    if (!contract) return { amount: "0.00", basis: "NONE" as BillableBasis };
+    const key = `${x.projectId}\u0000${x.isoDate}`;
+    const taken = dayOwner.has(key) && dayOwner.get(key) !== owner;
+    const r = summaryBillable({ isoDate: x.isoDate, metres: x.metres, workHours: x.workHours }, contract, billing.rates.get(x.projectId) ?? [], taken);
+    if (r.basis === "DAY_RATE" && Number(r.amount) > 0) dayOwner.set(key, owner);
+    for (const code of r.unitMismatch) out.unitMismatch.push({ row, itemCode: code });
+    out.noRateLines += r.unmatched.length && r.basis === "LINES" ? r.unmatched.length : 0;
+    out.priced += 1;
+    out.byBasis[r.basis] = (out.byBasis[r.basis] ?? 0) + 1;
+    return { amount: r.amount, basis: r.basis };
+  };
+  const billingChanges = (old: StoredSummary, next: { amount: string; basis: BillableBasis }): FieldChange[] =>
+    fieldDiff({ billable_amount: old.billableAmount ?? "0.00", billable_basis: old.billableBasis ?? null }, { billable_amount: next.amount, billable_basis: next.basis }, ["billable_amount", "billable_basis"]);
+
+  // 1. corrections already in the plan
+  const storedById = new Map(stored.map((x) => [x.id, x]));
+  for (const c of plan.corrections) {
+    const a = plan.replacements.get(c.id)!;
+    const old = storedById.get(c.id)!;
+    if (c.changes.some((x) => MEASURE_FIELDS.has(x.field)) || unpriced(old.billableBasis)) {
+      const next = price(c.row, a, old.id);
+      a.billableAmount = next.amount; a.billableBasis = next.basis;
+      c.changes.push(...billingChanges(old, next));
+    } else {
+      a.billableAmount = old.billableAmount ?? "0.00"; a.billableBasis = (old.billableBasis ?? null) as BillableBasis | null;
+    }
+  }
+  // 2. unchanged rows that were never priced: a pricing-only correction when something is billable now
+  const nowPriced = new Set<string>();
+  for (const { row, old } of contentMatched) {
+    if (!unpriced(old.billableBasis) || plan.replacements.has(old.id)) continue;
+    const next = price(row, old, old.id);
+    const changes = billingChanges(old, next);
+    if (next.basis === "NONE" || changes.length === 0) continue;
+    plan.corrections.push({ row, table: "DrillingSummary", id: old.id, changes });
+    plan.replacements.set(old.id, {
+      row, projectId: old.projectId, rigId: old.rigId, workDate: new Date(old.isoDate + "T00:00:00Z"), isoDate: old.isoDate, holeNumber: old.holeNumber, plodRef: old.plodRef,
+      areaLocation: old.areaLocation, fromMeter: old.fromMeter, toMeter: old.toMeter, metres: old.metres, workHours: old.workHours, packMoveSet: old.packMoveSet,
+      naturalKey: old.naturalKey, sourceRef: "", billableAmount: next.amount, billableBasis: next.basis
+    });
+    nowPriced.add(row);
+  }
+  if (nowPriced.size) plan.exists = plan.exists.filter((r) => !nowPriced.has(r));
+  // 3. new rows
+  for (const a of plan.toAdd) { const next = price(a.row, a, `new:${a.row}`); a.billableAmount = next.amount; a.billableBasis = next.basis; }
+  void rigCode;
+  plan.billing = out;
 }
