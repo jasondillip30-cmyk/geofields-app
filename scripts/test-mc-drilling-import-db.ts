@@ -69,6 +69,9 @@ async function main() {
     assert.deepEqual([actor.id, actor.role], [adminA.id, "ADMIN"]);
     for (const email of ["drill-manager-a@example.invalid", "drill-admin-b@example.invalid", "nobody@example.invalid"]) await assert.rejects(asA(() => resolveAdminActor(db, email)), ActorRefusedError, email);
 
+    // F-FX1: --actor is an exact address; `_` and `%` are not wildcards (the old case-insensitive lookup was ILIKE).
+    for (const email of ["drill_admin_a@example.invalid", "drill-admin-a%@example.invalid", "%@example.invalid"]) await assert.rejects(asA(() => resolveAdminActor(db, email)), ActorRefusedError, `wildcard-looking actor ${email}`);
+
     // ---- fixtures: two clients and three projects in A (two named "Twin Pit"), a rig in A; a project and a rig in B ----
     const cx = await asA(() => db.client.create({ data: { name: "Cli Test Co" } }));
     const cy = await asA(() => db.client.create({ data: { name: "Other Test Co" } }));
@@ -203,6 +206,10 @@ async function main() {
     assert.match(remote.stderr, /GEOFIELDS_PROD_DB_HOSTS is not set/); assert.ok(!remote.stderr.includes("db.remote.example.invalid"));
     const notAllowed = run(["extract", `--company=${companyA}`, `--input=${xlsx}`, `--out=${outDir}`], { DATABASE_URL: "postgresql://u@ep-fake-qa-33333333.example.neon.tech/x", GEOFIELDS_PROD_DB_HOSTS: "ep-fake-alpha-00000000.example.neon.tech" });
     assert.match(notAllowed.stderr, /not named in GEOFIELDS_SEED_ALLOWED_HOSTS/); assert.ok(!notAllowed.stderr.includes("ep-fake-qa-33333333"));
+    // Item 9: DATABASE_URL itself must be in the environment; another URL variable does not stand in for it.
+    const noUrl = run(["extract", `--company=${companyA}`, `--input=${xlsx}`, `--out=${outDir}`], { DATABASE_URL: "", POSTGRES_URL: scratch.url });
+    assert.notEqual(noUrl.status, 0); assert.match(noUrl.stderr, /DATABASE_URL is not set in the process environment/);
+    assert.ok(!fs.existsSync(outDir), "refused before anything was written");
     const ext = run(["extract", `--company=${companyA}`, `--input=${xlsx}`, `--out=${outDir}`]);
     assert.equal(ext.status, 0, ext.stderr); noNames(ext, "extract");
     const csvPath = path.join(outDir, "drilling-review-sheet.csv");
