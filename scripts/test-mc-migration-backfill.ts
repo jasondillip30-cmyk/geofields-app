@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
+import { applyContractTree, CONTRACT_DIR, TENANT_TABLE_COUNT } from "./lib/contract-migrations";
 import {
   MC_MIGRATION_PREFIX, assertMcTestDatabaseUrl, createScratchDb, executeSqlFile, listAppTables, migrateDeploy, migrateResolveRolledBack,
   schemaDrift, seedSyntheticRows
@@ -18,10 +19,15 @@ const B2 = "20261203100200_mc_composite_tenant_fks";
 const DROP_DEFAULT = "20261203100500_mc_drop_company_default";
 const B3 = "20261203100300_mc_validate_composite_tenant_fks";
 const ROLLBACK_DIR = path.join(process.cwd(), "prisma/rollback");
+const CONTRACT_PATH = path.join(process.cwd(), CONTRACT_DIR);
 
-/** Wave 1 (staff-batch-plan §2.5): these two stay out of the release tree until Jason applies them (deferral expires Thu 24 Dec 2026). */
-function omittedFromReleaseTree(name: string) {
-  return !fs.existsSync(path.join(MIG_DIR, name));
+/**
+ * Wave 1 (Sentinel "Contract migrations 100300/100500 ship with Wave 1"): these two ship with Wave 1 but run as a SEPARATE post-deploy step
+ * (scripts/migrate-contract.ts), after the new app is live. They live in prisma/contract-migrations, so `prisma migrate deploy` (the
+ * pre-deploy step, step 4 below) never applies them. scripts/test-mc-contract-migrations.ts tests the guarded script; this test checks the SQL itself.
+ */
+function inContractDir(name: string) {
+  return fs.existsSync(path.join(CONTRACT_PATH, name, "migration.sql"));
 }
 
 async function counts(db: PrismaClient, tables: string[]) {
@@ -64,14 +70,24 @@ async function main() {
     migrateDeploy(scratch.url);
     const after = await counts(db, preTables);
     assert.deepEqual(after, { ...before, Client: before.Client + 1 }, "row counts unchanged by the backfill");
-    const skipValidateFks = omittedFromReleaseTree(B3);
-    const skipDropDefault = omittedFromReleaseTree(DROP_DEFAULT);
-    // Wave 1: these two must not sneak back into the release tree (their effects are deferred).
-    assert.equal(skipValidateFks, true, `${B3} must stay out of the release tree (deferred until Thu 24 Dec 2026)`);
-    assert.equal(skipDropDefault, true, `${DROP_DEFAULT} must stay out of the release tree (deferred until Thu 24 Dec 2026)`);
-    if (skipValidateFks || skipDropDefault) {
-      console.log(`skip: ${[skipValidateFks ? B3 : "", skipDropDefault ? DROP_DEFAULT : ""].filter(Boolean).join(" and ")} are absent from prisma/migrations; their VALIDATE FK / DROP DEFAULT assertions are skipped`);
+    // Pre-deploy state: 100300/100500 are NOT in prisma/migrations, so the deploy above applied neither: the default is still on every tenant table
+    // (the live app that does not send companyId keeps working) and the composite FKs are still NOT VALID.
+    for (const name of [B3, DROP_DEFAULT]) {
+      assert.ok(!fs.existsSync(path.join(MIG_DIR, name)), `${name} must stay out of prisma/migrations (the pre-deploy deploy would apply it)`);
+      assert.ok(inContractDir(name), `${name} is in ${CONTRACT_DIR}`);
+      assert.equal(Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM "_prisma_migrations" WHERE migration_name = $1`, name))[0].n), 0, `${name} is not applied by the pre-deploy deploy`);
     }
+    const defaultsLeft = async () => Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'companyId' AND column_default IS NOT NULL`))[0].n);
+    assert.equal(await defaultsLeft(), TENANT_TABLE_COUNT, "pre-deploy: the transitional default is on all 42 tenant tables");
+    assert.ok(Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM pg_constraint WHERE conname LIKE 'cfk\\_%' AND NOT convalidated`))[0].n) > 0, "pre-deploy: composite FKs are still NOT VALID");
+    await db.$executeRawUnsafe(`INSERT INTO "Client" ("id", "name", "updatedAt") VALUES ('mc_old_app', 'mc-old-app-client', now())`); // the old app, between pre-deploy and the contract step
+    await db.$executeRawUnsafe(`DELETE FROM "Client" WHERE id = 'mc_old_app'`);
+
+    // Post-deploy contract step: 100300 then 100500, applied out of order (100600+ are already applied) through the same tree builder the script uses.
+    applyContractTree(scratch.url);
+    assert.equal(await defaultsLeft(), 0, "post-deploy: no companyId default is left");
+    const appliedNames = (await db.$queryRawUnsafe<Array<{ migration_name: string }>>(`SELECT migration_name FROM "_prisma_migrations" WHERE migration_name IN ('${B3}', '${DROP_DEFAULT}') AND finished_at IS NOT NULL ORDER BY finished_at, migration_name`)).map((r) => r.migration_name);
+    assert.deepEqual(appliedNames, [B3, DROP_DEFAULT], "both applied, 100300 first");
 
     for (const t of tenantTables) {
       const rows = await db.$queryRawUnsafe<Array<{ companyId: string | null; n: bigint }>>(`SELECT "companyId", count(*) AS n FROM "${t}" GROUP BY 1`);
@@ -79,7 +95,7 @@ async function main() {
       const col = await db.$queryRawUnsafe<Array<{ is_nullable: string; column_default: string }>>(
         `SELECT is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 AND column_name = 'companyId'`, t);
       assert.equal(col[0].is_nullable, "NO", `${t}.companyId is NOT NULL`);
-      if (!skipDropDefault) assert.equal(col[0].column_default, null, `${t}.companyId has no default after the phase-2 migration`);
+      assert.equal(col[0].column_default, null, `${t}.companyId has no default after the contract step`);
     }
     const roleCols = await db.$queryRawUnsafe<unknown[]>(`SELECT 1 FROM information_schema.columns WHERE table_name = 'Role' AND column_name = 'companyId'`);
     assert.equal(roleCols.length, 0, "Role stays global");
@@ -92,22 +108,20 @@ async function main() {
     executeSqlFile(scratch.url, path.join(MIG_DIR, B1, "migration.sql"));
     executeSqlFile(scratch.url, path.join(MIG_DIR, B1, "migration.sql"));
     executeSqlFile(scratch.url, path.join(MIG_DIR, B2, "migration.sql"));
-    if (!skipValidateFks) executeSqlFile(scratch.url, path.join(MIG_DIR, B3, "migration.sql"));
-    // B1 sets the transitional default again; the phase-2 drop-default migration (re-runnable) removes it.
-    if (!skipDropDefault) {
-      executeSqlFile(scratch.url, path.join(MIG_DIR, DROP_DEFAULT, "migration.sql"));
-      executeSqlFile(scratch.url, path.join(MIG_DIR, DROP_DEFAULT, "migration.sql"));
-    }
+    executeSqlFile(scratch.url, path.join(CONTRACT_PATH, B3, "migration.sql"));
+    // B1 sets the transitional default again; the contract drop-default migration (re-runnable) removes it.
+    executeSqlFile(scratch.url, path.join(CONTRACT_PATH, DROP_DEFAULT, "migration.sql"));
+    executeSqlFile(scratch.url, path.join(CONTRACT_PATH, DROP_DEFAULT, "migration.sql"));
     assert.equal(await xmins(), x0, "re-running the backfill rewrote no rows");
     assert.deepEqual(await counts(db, [...preTables, "Company"]), { ...after, Company: 1 });
 
     const unvalidated = await db.$queryRawUnsafe<unknown[]>(`SELECT conname FROM pg_constraint WHERE conname LIKE 'cfk\\_%' AND NOT convalidated`);
-    if (!skipValidateFks) assert.deepEqual(unvalidated, [], "B3 validated every composite FK");
+    assert.deepEqual(unvalidated, [], "B3 validated every composite FK");
     assert.equal(Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM pg_constraint WHERE conname LIKE 'cfk\\_%'`))[0].n), 106, "102 from phase 1 + 4 from the accounts expand migration");
 
     // 6. Constraints: NOT NULL, FK to Company, code format CHECK, blob prefix CHECK, transitional default.
     await assert.rejects(db.$executeRawUnsafe(`UPDATE "Rig" SET "companyId" = NULL`), /23502/);
-    if (!skipDropDefault) await assert.rejects(db.$executeRawUnsafe(`INSERT INTO "Client" (id, name, "updatedAt") VALUES ('cli_nodefault', 'No Company', now())`), /23502/, "an insert without companyId is refused");
+    await assert.rejects(db.$executeRawUnsafe(`INSERT INTO "Client" (id, name, "updatedAt") VALUES ('cli_nodefault', 'No Company', now())`), /23502/, "an insert without companyId is refused");
     await assert.rejects(db.$executeRawUnsafe(`UPDATE "Rig" SET "companyId" = 'cmp_missing'`), /23001|23503/); // 23503 (FK, incl. a composite FK from a child row) or 23001 (RESTRICT), whichever Postgres checks first
     for (const code of ["GeoFields", "ab", "12345", "-acme", "acme-", "acme--drilling", "acme_drilling", "a".repeat(33)]) {
       await assert.rejects(
@@ -129,16 +143,16 @@ async function main() {
     // 7. No drift between the migrated DB and schema.prisma, except the composite tenant FKs that
     //    Prisma cannot express (named cfk_*, see the composite FK migration).
     const drift = schemaDrift(scratch.url);
-    const unexpected = drift.script.split("\n").filter((l) => l.trim() && !l.startsWith("--") && !/DROP CONSTRAINT "cfk_/.test(l) && !(skipDropDefault && /ALTER COLUMN "companyId" DROP DEFAULT/.test(l)));
+    const unexpected = drift.script.split("\n").filter((l) => l.trim() && !l.startsWith("--") && !/DROP CONSTRAINT "cfk_/.test(l));
     assert.deepEqual(unexpected, [], "schema.prisma matches the migrations:\n" + drift.script);
 
     // 8. Rollback SQL (prisma/rollback/*.down.sql, newest first) returns the DB to the pre-multi-company shape
     //    with the data intact, and the migrations can then be applied again.
     const mcMigrations = fs.readdirSync(MIG_DIR).filter((n) => n >= MC_MIGRATION_PREFIX && /^\d{14}_/.test(n)).sort();
     const downs = fs.readdirSync(ROLLBACK_DIR).filter((f) => f.endsWith(".down.sql")).sort().reverse();
-    const omittedUps = [B3, DROP_DEFAULT].filter((n) => !mcMigrations.includes(n));
-    assert.ok(omittedUps.includes(B3) && omittedUps.includes(DROP_DEFAULT), "the release tree still omits 100300 and 100500");
-    assert.deepEqual(downs.map((f) => f.replace(/\.down\.sql$/, "")).sort(), [...mcMigrations, ...omittedUps].sort(), "every multi-company migration has a down file (omitted ups keep theirs)");
+    const contractUps = [B3, DROP_DEFAULT];
+    assert.ok(contractUps.every((n) => !mcMigrations.includes(n) && inContractDir(n)), "100300 and 100500 are in the contract dir, not in prisma/migrations");
+    assert.deepEqual(downs.map((f) => f.replace(/\.down\.sql$/, "")).sort(), [...mcMigrations, ...contractUps].sort(), "every multi-company migration, including the two contract ones, has a down file");
     const withData = await counts(db, preTables);
     for (const down of downs) executeSqlFile(scratch.url, path.join(ROLLBACK_DIR, down));
     for (const down of downs) executeSqlFile(scratch.url, path.join(ROLLBACK_DIR, down)); // safe to re-run
@@ -150,10 +164,12 @@ async function main() {
     assert.deepEqual(await counts(db, preTables), withData, "rollback keeps every row");
     assert.deepEqual(await shape(), preShape, "rollback restores every pre-multi-company column and index (sessionVersion gone, AuditLog indexes back)");
     migrateDeploy(scratch.url);
+    applyContractTree(scratch.url);
+    assert.equal(await defaultsLeft(), 0, "re-applied after rollback, contract step included");
     assert.deepEqual(await counts(db, preTables), withData, "re-applied after rollback");
     assert.equal(Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM "User" WHERE "companyId" = '${C1}'`))[0].n), withData.User);
 
-    console.log(`migration/backfill passed: ${tenantTables.length} tenant tables x 3 synthetic rows backfilled to ${C1}; idempotent re-run touched 0 rows; no drift; rollback SQL restores the old shape and the migrations re-apply`);
+    console.log(`migration/backfill passed: ${tenantTables.length} tenant tables x 3 synthetic rows backfilled to ${C1}; idempotent re-run touched 0 rows; no drift; the contract step (100300, 100500) runs after the pre-deploy set; rollback SQL restores the old shape and everything re-applies`);
   } finally {
     await db.$disconnect();
     await scratch.drop();
