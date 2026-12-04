@@ -251,7 +251,7 @@ async function main() {
     const isLocked4 = new Promise<void>((resolve) => { locked4 = resolve; });
     const tx4 = holder4.$transaction(async (t) => {
       // SHARE ROW EXCLUSIVE conflicts with VALIDATE (SHARE UPDATE EXCLUSIVE), so 100300 fails first; 100500 never starts.
-      await t.$executeRawUnsafe(`LOCK TABLE "Client" IN SHARE ROW EXCLUSIVE MODE`);
+      await t.$executeRawUnsafe(`LOCK TABLE "Project" IN SHARE ROW EXCLUSIVE MODE`);
       locked4();
       await held4;
     }, { timeout: 120_000, maxWait: 10_000 });
