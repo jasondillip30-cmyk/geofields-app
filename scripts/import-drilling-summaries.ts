@@ -1,0 +1,128 @@
+// Wave 2 item 3: import HISTORICAL drilling summaries (DD_Charges-style sheets) into ONE company from an Admin-reviewed sheet.
+// Insert-only into DrillingSummary; billable amount 0; no invoices, revenue, rigs or projects are created or changed; dry run by default.
+// Local and Preview-style databases only (assertSeedTarget: production and unidentified remote hosts are refused before any connection).
+// Output never contains customer text: row ids, counts and messages only. Usage: USAGE below and docs/drilling-summaries-import.md.
+import fs from "node:fs";
+import path from "node:path";
+import { PrismaClient } from "@prisma/client";
+
+import { runAsCompany } from "../src/lib/db/company-context";
+import { createScopedPrisma } from "../src/lib/db/scoped-prisma";
+import { scrubHosts } from "../src/lib/prod-db-guard";
+import { assertOffRepo, assertSeedTarget, fileId, writeNewPrivateFile } from "./lib/seed-master/cli";
+import { readXlsxBuffer, XLSX_LIMITS, XlsxError } from "./lib/seed-master/xlsx-reader";
+import { ActorRefusedError, applyDrillSheet, DrillPlanBlockedError, dryRunDrillSheet, loadDrillExisting, resolveAdminActor } from "./lib/drilling-import/apply";
+import { extractDrillingWorkbook, MAX_DRILL_ROWS, type DrillCandidate } from "./lib/drilling-import/extract";
+import { drillPlanSummary, type DrillPlan } from "./lib/drilling-import/plan";
+import { buildDrillRows, DrillReviewError, MAX_DRILL_REVIEW_BYTES, parseDrillCsv, renderDrillCsv, renderDrillHtml } from "./lib/drilling-import/review-sheet";
+import crypto from "node:crypto";
+import { parseDrillArgs } from "./lib/drilling-import/cli";
+
+let base: PrismaClient | null = null;
+
+function printPlan(plan: DrillPlan) {
+  console.info(JSON.stringify({ summary: drillPlanSummary(plan) }, null, 2));
+  for (const e of plan.errors.slice(0, 200)) console.info(`ERROR ${e.row}: ${e.message}`);
+  if (plan.errors.length > 200) console.info(`... and ${plan.errors.length - 200} more error(s)`);
+}
+
+function readDrillSheetFile(file: string): { text: string; sha256: string } {
+  const real = assertOffRepo(file, "The review sheet");
+  const st = fs.statSync(real);
+  if (!st.isFile()) throw new Error("The review sheet is not a file.");
+  if (st.size > MAX_DRILL_REVIEW_BYTES) throw new Error(`The review sheet is larger than ${MAX_DRILL_REVIEW_BYTES / 1024} KB.`);
+  const buf = fs.readFileSync(real);
+  return { text: buf.toString("utf8"), sha256: crypto.createHash("sha256").update(buf).digest("hex") };
+}
+
+async function main() {
+  const args = parseDrillArgs(process.argv.slice(2));
+  assertSeedTarget();
+  base = new PrismaClient();
+  const db = createScopedPrisma(base);
+  const company = await base.company.findUnique({ where: { code: args.company }, select: { id: true, code: true } });
+  if (!company) throw new Error("Import refused: no company with that code.");
+
+  if (args.command === "extract") {
+    const out = assertOffRepo(args.out, "The output directory");
+    const inputs = args.inputs.map((input) => {
+      const real = assertOffRepo(input, "An input file");
+      if (!/\.xlsx$/i.test(real)) throw new XlsxError("only .xlsx files are accepted");
+      if (fs.statSync(real).size > XLSX_LIMITS.fileBytes) throw new XlsxError("an input file is over the size limit");
+      return fs.readFileSync(real);
+    });
+    const candidates: DrillCandidate[] = [];
+    const titles = new Map<string, Array<{ kind: string; value: string }>>();
+    let sheetsRead = 0;
+    let skipped = 0;
+    let formulaCells = 0;
+    for (const buf of inputs) {
+      const wb = readXlsxBuffer(buf);
+      const r = extractDrillingWorkbook(fileId(buf), wb);
+      candidates.push(...r.candidates);
+      for (const [k, v] of r.titles) titles.set(k, v);
+      sheetsRead += r.sheetsRead;
+      skipped += r.sheetsSkipped;
+      formulaCells += wb.formulaCells;
+      if (candidates.length > MAX_DRILL_ROWS) throw new Error(`More than ${MAX_DRILL_ROWS} drilling rows: extract fewer files at a time.`);
+    }
+    const existing = await runAsCompany(company.id, () => loadDrillExisting(db));
+    const rows = buildDrillRows(candidates, titles, existing);
+    fs.mkdirSync(out, { recursive: true, mode: 0o700 });
+    writeNewPrivateFile(path.join(out, "drilling-review-sheet.csv"), renderDrillCsv(company.code, rows));
+    writeNewPrivateFile(path.join(out, "drilling-review-sheet.html"), renderDrillHtml(company.code, rows, new Date().toISOString()));
+    const by = (a: string) => rows.filter((r) => r.action === a).length;
+    console.info(JSON.stringify({ ok: true, files: inputs.length, sheetsRead, sheetsSkipped: skipped, formulaCellsUsedCachedValue: formulaCells, rows: rows.length, add: by("add"), skip: by("skip"), review: by("review") }, null, 2));
+    console.info("Nothing was written to the database. Edit the CSV (project, client, rig, action), then run: import (dry run first).");
+    return;
+  }
+
+  const { text, sha256 } = readDrillSheetFile(args.sheet);
+  const sheet = parseDrillCsv(text);
+  if (sheet.company !== company.code) throw new Error("Import refused: the sheet is for a different company than --company.");
+  const signOff = sha256.slice(0, 12);
+
+  if (!args.execute) {
+    const plan = await runAsCompany(company.id, () => dryRunDrillSheet(db, sheet));
+    printPlan(plan);
+    // A sheet with problems gets no sign-off code (Scout F7): fix the ERROR rows and dry-run again.
+    if (plan.errors.length > 0) {
+      console.info("DRY RUN: nothing was written. No sign-off code: fix the ERROR rows above and dry-run again.");
+      process.exitCode = 2;
+    } else {
+      console.info(`DRY RUN: nothing was written. Sheet sign-off code: ${signOff}`);
+    }
+    return;
+  }
+
+  if (args.signOff !== signOff) throw new Error("Import refused: --sign-off does not match this sheet (it changed since the dry run, or the code is wrong). Dry-run again.");
+  const manifestPath = assertOffRepo(`${path.resolve(args.sheet)}.drilling-manifest.json`, "The manifest");
+  if (fs.existsSync(manifestPath)) throw new Error("Import refused: this sheet already has a manifest (it was imported). Re-running is safe but needs a fresh sheet copy, or remove the manifest yourself.");
+  const result = await runAsCompany(company.id, async () => {
+    const actor = await resolveAdminActor(db, args.actor!);
+    return applyDrillSheet(db, sheet, { companyId: company.id, actor, sheetSha256: sha256 });
+  });
+  const manifest = { version: 1, createdAt: new Date().toISOString(), companyId: company.id, sheetSha256: sha256, batchId: result.batchId, created: result.created, summary: result.summary };
+  writeNewPrivateFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
+  printPlan(result.plan);
+  console.info(JSON.stringify({ ok: true, created: result.created.length, batchId: result.batchId, manifest: manifestPath }, null, 2));
+}
+
+main()
+  .catch((error) => {
+    if (error instanceof DrillPlanBlockedError) {
+      printPlan(error.plan);
+      console.error(error.message);
+    } else if (error instanceof DrillReviewError) {
+      console.error(error.message);
+      for (const p of error.problems) console.error(`  ${p}`);
+    } else if (error instanceof XlsxError || error instanceof ActorRefusedError) {
+      console.error(`${error.name}: ${error.message}`);
+    } else {
+      console.error(scrubHosts(error instanceof Error ? error.message : String(error)));
+    }
+    process.exitCode = process.exitCode || 1;
+  })
+  .finally(async () => {
+    await base?.$disconnect();
+  });

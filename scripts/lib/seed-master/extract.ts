@@ -23,9 +23,9 @@ const DATE_LIKE = /^\d{4}[-/]\d{1,2}[-/]\d{1,2}|^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}$/
 
 type Raw = { type: CandidateType; name: string; source: string; kind: string; weak: boolean; location?: string; clientName?: string };
 
-const labelOf = (text: string) => labelKey(text).replace(/[\s:.#]+$/g, "");
+export const labelOf = (text: string) => labelKey(text).replace(/[\s:.#]+$/g, "");
 
-function titleBlock(sheet: SheetData) {
+export function titleBlock(sheet: SheetData) {
   const found: Array<{ kind: "client" | "job" | "location"; value: string }> = [];
   for (let r = 0; r < Math.min(TITLE_ROWS, sheet.rows.length); r++) {
     const row = sheet.rows[r];

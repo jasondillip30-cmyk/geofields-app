@@ -5,7 +5,7 @@ import { CFK_MIGRATION, checkCfk, checkRepoCfk, parseCfkMigration } from "./lib/
 
 const repo = checkRepoCfk();
 assert.deepEqual(repo.failures, [], repo.failures.join("\n"));
-assert.equal(repo.count, 106, "106 tenant -> tenant relations (102 + invite/join-link creator and the membership invite/join-link links), each with a cfk_ FK");
+assert.equal(repo.count, 108, "108 tenant -> tenant relations (102 + invite/join-link creator and the membership invite/join-link links + DrillingSummary project and rig), each with a cfk_ FK");
 
 const schema = `model Project {
   id String @id

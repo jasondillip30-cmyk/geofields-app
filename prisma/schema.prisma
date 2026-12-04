@@ -215,6 +215,7 @@ model Company {
   users                           User[]
   userInvites                     UserInvite[]
   joinLinks                       JoinLink[]
+  drillingSummaries               DrillingSummary[]
   clients                         Client[]
   projects                        Project[]
   projectBillingRateItems         ProjectBillingRateItem[]
@@ -383,6 +384,7 @@ model Project {
   backupRig                    Rig?                         @relation("backupRig", fields: [backupRigId], references: [id])
   rigUsage                     RigUsage[]
   drillReports                 DrillReport[]
+  drillingSummaries            DrillingSummary[]
   revenues                     Revenue[]
   expenses                     Expense[]
   maintenance                  MaintenanceRequest[]
@@ -516,6 +518,7 @@ model Rig {
   backupProjects               Project[]                    @relation("backupRig")
   rigUsage                     RigUsage[]
   drillReports                 DrillReport[]
+  drillingSummaries            DrillingSummary[]
   revenues                     Revenue[]
   expenses                     Expense[]
   maintenance                  MaintenanceRequest[]
@@ -1653,4 +1656,38 @@ model LoginThrottle {
   updatedAt   DateTime  @updatedAt
 
   @@index([updatedAt])
+}
+
+/// Wave 2 item 3 (staff-batch-plan 7.7): a historical drilling SUMMARY imported from a charge/metre sheet. Not a plod: it has no shift,
+/// no delay or standby, no consumables and (usually) no rig, so it is its own table and the live DrillReport write path is untouched.
+/// Written only by scripts/import-drilling-summaries.ts (insert-only; a trigger refuses UPDATE, so a summary stays as imported).
+/// billableAmount is always 0: no invoices, no billing recalculation. clientId is not stored: the client is the project's client.
+model DrillingSummary {
+  id             String   @id @default(cuid())
+  companyId      String
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  projectId      String
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  rigId          String?
+  rig            Rig?     @relation(fields: [rigId], references: [id], onDelete: Restrict)
+  workDate       DateTime @db.Date
+  holeNumber     String?
+  plodRef        String?
+  areaLocation   String?
+  fromMeter      Decimal? @db.Decimal(10, 2)
+  toMeter        Decimal? @db.Decimal(10, 2)
+  metres         Decimal? @db.Decimal(10, 2)
+  workHours      Decimal? @db.Decimal(8, 2)
+  packMoveSet    Decimal? @db.Decimal(8, 2)
+  billableAmount Decimal  @default(0) @db.Decimal(14, 2)
+  entrySource    String   @default("IMPORT")
+  importBatchId  String
+  sourceRef      String
+  naturalKey     String
+  createdAt      DateTime @default(now())
+
+  @@unique([companyId, id])
+  @@unique([companyId, projectId, naturalKey])
+  @@index([companyId, projectId, workDate])
+  @@index([companyId, importBatchId])
 }
