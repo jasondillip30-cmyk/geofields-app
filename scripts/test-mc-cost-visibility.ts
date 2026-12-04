@@ -208,9 +208,20 @@ async function main() {
     assert.equal(sr.status, 200);
     assert.deepEqual([sr.body!.totals.totalRevenue, sr.body!.totals.totalExpenses, sr.body!.totals.grossProfit], ["hidden", "hidden", "hidden"], "summary report totals");
     assert.doesNotMatch(JSON.stringify(sr.body), /"revenue":\d|"expenses":\d|"profit":\d/, "summary report: no revenue/expense/profit numbers");
+    // Scout F-CT4: walk EVERY numeric leaf of the dashboard. Money in this fixture always has cents; operational numbers (counts, metres) are whole.
+    await base.drillReport.create({ data: { companyId: COMPANY_A, projectId: pRoute.id, rigId: rigLive.id, clientId: client.id, date: new Date("2026-02-06"), holeNumber: "COST-H4", areaLocation: "North", fromMeter: 0, toMeter: 10, totalMetersDrilled: 10, workHours: 5, billableAmount: 4321.09, approvalStatus: "APPROVED", submittedById: users.ADMIN.id } as never });
+    await base.expense.create({ data: { companyId: COMPANY_A, date: new Date("2026-02-06"), amount: 5555.55, category: "Fuel", entrySource: "MANUAL", projectId: pRoute.id, rigId: rigLive.id, clientId: client.id, enteredByUserId: users.OFFICE.id, approvalStatus: "APPROVED", approvedById: users.ADMIN.id, approvedAt: new Date("2026-02-06") } as never });
+    const leaves = (v: unknown, path = ""): Array<[string, number]> => Array.isArray(v) ? v.flatMap((x, i) => leaves(x, `${path}[${i}]`))
+      : v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => leaves(x, `${path}.${k}`)) : typeof v === "number" ? [[path, v]] : [];
+    const moneyLeaves = (body: unknown) => leaves(body).filter(([, n]) => !Number.isInteger(n));
+    const dashOn = await as(users.OFFICE.id, "/api/dashboard/summary", dashboard.GET as never);
+    assert.equal(dashOn.status, 200);
+    assert.ok(moneyLeaves(dashOn.body).length > 5, "sanity: with costs ON the walker does find the money");
     const dash = await as(A, "/api/dashboard/summary", dashboard.GET as never);
     assert.equal(dash.status, 200, JSON.stringify(dash.body).slice(0, 200));
-    assert.doesNotMatch(JSON.stringify(dash.body), /"totalRecognizedSpend":\d|"revenue":\d|"profit":\d/, "dashboard: no revenue, profit or spend numbers");
+    assert.deepEqual(moneyLeaves(dash.body), [], "dashboard with costs OFF: no money in any numeric leaf");
+    assert.doesNotMatch(JSON.stringify(dash.body), /4321|5555|7351|Profit|recognizedSpend|categoryTotals|profitForecast|contractRate|"hidden"/, "money blocks are dropped on the server, not masked");
+    assert.equal(dash.body!.snapshot.totalRigs >= 1, true, "operational numbers stay");
     // the same calls work for an Admin whose costs are ON (company B's Admin has no data here, so check the projects list and invoices only)
     assert.equal((await as(adminB.id, "/api/projects", projectsApi.GET as never)).status, 200);
     assert.equal((await as(users.ADMIN.id, "/api/admin/cost-visibility", costRoute.GET as never)).status, 200, "the setting stays reachable");
