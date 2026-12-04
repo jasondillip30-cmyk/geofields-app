@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 import type { Prisma } from "@prisma/client";
 
 import { requireAnyApiPermission } from "@/lib/auth/api-guard";
@@ -47,7 +48,7 @@ async function handleGET(
   if (!auth.ok) {
     return auth.response;
   }
-  const canViewFinance = canAccess(auth.session.role, "finance:view");
+  const canViewFinance = canAccess(auth.session.role, "finance:view") && (await canSeeCosts(auth.session.role)); // dec4 §1 cost toggle
 
   const { reportId } = await params;
   if (!reportId) {

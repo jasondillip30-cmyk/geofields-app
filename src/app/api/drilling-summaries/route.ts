@@ -5,11 +5,13 @@
 // - Filters: projectId, from / to (YYYY-MM-DD, inclusive, on workDate). Bad input is a 400.
 // - Always paged (keyset on workDate, createdAt, id; GF-9 list-paging): limit (default 50, max 200) and cursor. No default date window: these are
 //   historical rows, so the newest first, all dates, unless from / to narrow it.
-// - No money: billableAmount (priced once at import by the billing feed; internal) and rates are not returned. A later cost-visibility toggle decides who may see them.
+// - Money: billableAmount / billableBasis (priced once at import by the billing feed) are returned ONLY to roles the cost toggle (dec4 §1)
+//   allows in this company; for everyone else the keys are absent. Rates are never returned here.
 import type { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { withCompanyRequest } from "@/lib/db/company-context";
 import { andWhere, cursorFromRow, keysetWhere, listPagingMeta, parseListPaging, prismaPageArgs, sliceListPage } from "@/lib/list-paging";
 import { prisma } from "@/lib/prisma";
@@ -58,7 +60,7 @@ async function handleGET(request: NextRequest) {
       orderBy: [{ workDate: dir }, { createdAt: dir }, { id: dir }],
       select: {
         id: true, workDate: true, createdAt: true, holeNumber: true, plodRef: true, areaLocation: true,
-        fromMeter: true, toMeter: true, metres: true, workHours: true, packMoveSet: true, entrySource: true,
+        fromMeter: true, toMeter: true, metres: true, workHours: true, packMoveSet: true, entrySource: true, billableAmount: true, billableBasis: true,
         project: { select: { id: true, name: true } }, rig: { select: { id: true, rigCode: true } }
       },
       ...prismaPageArgs(paging)
@@ -68,11 +70,14 @@ async function handleGET(request: NextRequest) {
   ]);
   const page = sliceListPage(rows, paging.limit, (row) => cursorFromRow(row, [row.workDate, row.createdAt], dir));
 
+  const costsVisible = await canSeeCosts(auth.session.role);
   return NextResponse.json({
+    costsVisible,
     data: page.rows.map((r) => ({
       id: r.id, workDate: r.workDate.toISOString().slice(0, 10), project: r.project, rig: r.rig, holeNumber: r.holeNumber, plodRef: r.plodRef,
       areaLocation: r.areaLocation, fromMeter: fixed(r.fromMeter), toMeter: fixed(r.toMeter), metres: fixed(r.metres), workHours: fixed(r.workHours),
-      packMoveSet: fixed(r.packMoveSet), entrySource: r.entrySource
+      packMoveSet: fixed(r.packMoveSet), entrySource: r.entrySource,
+      ...(costsVisible ? { billableAmount: fixed(r.billableAmount), billableBasis: r.billableBasis } : {})
     })),
     total,
     filterOptions: { projects },

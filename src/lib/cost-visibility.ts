@@ -1,21 +1,37 @@
 // Cost visibility (dec4 spec §1). ONE server helper for redacting cost figures from values a viewer may not see. Scout F2: the audit log
 // returned billable_amount / billable_basis (drilling replace history) to every reports:view role. Costs = project money, expenses, invoices,
 // revenue, margins and billing rates; NOT pay (pay keeps its own fixed path in pay-visibility.ts).
-// Step 1 (billing-feed fix): only ADMIN sees cost fields. Step 2 (cost toggle) decides `canSeeCosts` per company and role.
+// Step 2 (cost toggle): `canSeeCosts` comes from the per-company, per-role setting (cost-visibility-server.ts). This file is client-safe.
 import type { UserRole } from "@prisma/client";
+
+import { canAccess, type Permission } from "@/lib/auth/permissions";
+
+export const COST_ROLES: readonly UserRole[] = ["ADMIN", "MANAGER", "OFFICE", "STAFF", "MECHANIC", "FIELD"];
+/** Spec §1 defaults: ON for Admin, Manager and Office; OFF for every other role. A stored row overrides the default. */
+export const DEFAULT_COST_VISIBILITY: Readonly<Record<UserRole, boolean>> = { ADMIN: true, MANAGER: true, OFFICE: true, STAFF: false, MECHANIC: false, FIELD: false };
+/**
+ * Permissions that expose money (project money, expenses, invoices, revenue, margins, rates). When costs are hidden for a role these are
+ * denied on top of the role matrix. Showing costs never grants them: the toggle may only take cost access away (spec §1 exception to the
+ * add-only grant model), a role without finance:view still has none when its costs are ON.
+ */
+export const COST_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission>(["finance:view", "finance:edit"]);
+export const isCostPermission = (permission: Permission) => COST_PERMISSIONS.has(permission);
+/** canAccess plus the cost toggle. `costsVisible` undefined (not loaded yet) falls back to the role default. */
+export function canAccessWithCosts(role: UserRole, permission: Permission, costsVisible: boolean | null | undefined) {
+  if (!canAccess(role, permission)) return false;
+  if (!isCostPermission(permission)) return true;
+  return costsVisible ?? DEFAULT_COST_VISIBILITY[role] ?? false;
+}
 
 export const HIDDEN_COST = "hidden" as const;
 
 /** Cost keys, compared case-insensitively with `_` removed (billable_amount == billableAmount). Redacted wherever they appear. */
 const COST_KEYS = new Set([
   "billableamount", "billablebasis", "unitrate", "contractrateperm", "contractdayrate", "contractlumpsumvalue", "originalamount",
-  "revenue", "margin", "marginpercent", "profit", "invoiceamount", "invoicetotal", "totalbillable", "totalrevenue", "totalcost", "costpermeter", "unitcost"
+  "billableactivity", "calculatedbillableamount", "revenue", "margin", "marginpercent", "profit", "invoiceamount", "invoicetotal", "totalbillable", "totalrevenue", "totalcost", "costpermeter", "unitcost"
 ]);
 const norm = (key: string) => key.replace(/_/g, "").toLowerCase();
 export const isCostKey = (key: string) => COST_KEYS.has(norm(key));
-
-/** Step 1 rule: costs are shown to ADMIN only. Step 2 replaces this with the per-company, per-role setting. */
-export const canSeeCostsByRole = (role: UserRole | string | null | undefined) => role === "ADMIN";
 
 /**
  * Deep copy of `value` with every cost key replaced by "hidden". A `{ field, old, new }` change entry (audited replace history) whose `field`
@@ -28,6 +44,8 @@ export function redactCostFields<T>(value: T, canSee: boolean): T {
 function walk(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(walk);
   if (!value || typeof value !== "object") return value;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return value; // Date, Decimal, ...: kept as they are
   const rec = value as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   const changeOfCost = typeof rec.field === "string" && isCostKey(rec.field);

@@ -13,10 +13,12 @@ import { useRouter } from "next/navigation";
 
 import type { UserRole } from "@/lib/types";
 
-type RoleContextUser = { id: string; name: string; email: string; role: UserRole };
+type RoleContextUser = { id: string; name: string; email: string; role: UserRole; costsVisible?: boolean };
 
 interface RoleContextValue {
   role: UserRole | null;
+  /** dec4 §1 cost toggle for this role in this company; undefined until the session is loaded (callers fall back to the role default). */
+  costsVisible: boolean | undefined;
   user: RoleContextUser | null;
   loading: boolean;
   bootstrapError: string | null;
@@ -31,6 +33,7 @@ type SessionApiUser = {
   name?: string;
   email?: string;
   role?: UserRole;
+  costsVisible?: boolean;
 };
 
 export function RoleProvider({
@@ -165,6 +168,7 @@ export function RoleProvider({
     <RoleContext.Provider
       value={{
         role: user?.role ?? null,
+        costsVisible: user?.costsVisible,
         user,
         loading,
         bootstrapError,
@@ -191,7 +195,8 @@ function normalizeSessionUser(user: SessionApiUser | null | undefined) {
     id,
     name: user.name,
     email: user.email,
-    role: user.role
+    role: user.role,
+    ...(typeof user.costsVisible === "boolean" ? { costsVisible: user.costsVisible } : {})
   };
 }
 

@@ -1,4 +1,6 @@
 import type { EntryApprovalStatus, Prisma } from "@prisma/client";
+import { redactCostFields } from "@/lib/cost-visibility";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
@@ -161,12 +163,14 @@ async function handleGET(request: NextRequest) {
     statsRows ? enrichReportsWithEffectiveBillableAmount(statsRows) : null
   ]);
 
-  return NextResponse.json({
+  // dec4 §1 cost toggle: roles whose costs are hidden get the operational report without billable amounts, rates or contract values.
+  const seeCosts = await canSeeCosts(auth.session.role);
+  return NextResponse.json(redactCostFields({
     data,
     stats: calculateStats(enrichedStatsRows ?? data),
     counts: { total: ageRows.length, ...pendingAgeCounts(ageRows.map((row) => row.submittedAt ?? row.date)) },
     ...(paging ? { paging: listPagingMetaForAppliedWindow(paging, page.nextCursor, date) } : {})
-  });
+  }, seeCosts));
 }
 
 async function handlePOST(request: NextRequest) {

@@ -65,7 +65,18 @@ async function main() {
     assert.equal(first.status, 200, JSON.stringify(first.body));
     assert.deepEqual([first.body.data.length, first.body.total, first.body.paging.hasMore, first.body.paging.limit], [50, 120, true, 50]);
     assert.equal(first.body.data[0].workDate, "2021-02-09");
-    assert.ok(first.body.data.every((r: Json) => !("billableAmount" in r) && !("billableBasis" in r) && !bIds.has(r.id)), "no money field; no company B row");
+    assert.ok(first.body.data.every((r: Json) => !bIds.has(r.id)), "no company B row");
+    // dec4 §1 cost toggle: Admin (default ON) gets the billable amount; a role whose costs are OFF does not, nor does a hidden Admin.
+    assert.equal(first.body.costsVisible, true);
+    assert.ok(first.body.data.every((r: Json) => r.billableAmount === "0.00" && "billableBasis" in r), "Admin: billable amount shown");
+    const fieldUser = await fx.member(COMPANY_A, "dsum-field", "FIELD");
+    const fieldView = await get(fieldUser.id);
+    assert.equal(fieldView.status, 200);
+    assert.ok(fieldView.body.costsVisible === false && fieldView.body.data.every((r: Json) => !("billableAmount" in r) && !("billableBasis" in r)), "Field (default OFF): no money field");
+    await base.costVisibilitySetting.create({ data: { companyId: COMPANY_A, role: "ADMIN", visible: false } });
+    const hiddenAdmin = await get(admin.id);
+    assert.ok(hiddenAdmin.body.costsVisible === false && hiddenAdmin.body.data.every((r: Json) => !("billableAmount" in r)), "Admin hidden: no money field");
+    await base.costVisibilitySetting.deleteMany({ where: { companyId: COMPANY_A } });
     assert.deepEqual(first.body.data[0].metres, "10.00");
     assert.deepEqual(first.body.filterOptions.projects.map((p: Json) => p.name), ["Dsum Pit One", "Dsum Pit Two"], "only A's projects that have summaries");
 

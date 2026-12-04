@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { canAccess } from "@/lib/auth/permissions";
@@ -15,7 +16,7 @@ async function authorize(request: NextRequest) {
   const user = await prisma.user.findUnique({
     where: { id: auth.session.userId }, select: { fullName: true, role: true, isActive: true, status: true }
   });
-  if (!user || !isActiveMember(user) || !canAccess(user.role, "finance:edit")) {
+  if (!user || !isActiveMember(user) || !canAccess(user.role, "finance:edit") || !(await canSeeCosts(user.role))) {
     return { ok: false as const, response: NextResponse.json({ message: "Operating costs require active finance edit access." }, { status: 403 }) };
   }
   return { ok: true as const, session: { ...auth.session, name: user.fullName, role: user.role } };

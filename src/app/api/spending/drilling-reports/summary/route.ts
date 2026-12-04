@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 
 import { requireAnyApiPermission } from "@/lib/auth/api-guard";
 import { withPayVisibility } from "@/lib/pay-visibility-server";
@@ -27,7 +28,7 @@ async function getHandler(request: NextRequest) {
   if (!auth.ok) {
     return auth.response;
   }
-  const canViewFinance = canAccess(auth.session.role, "finance:view");
+  const canViewFinance = canAccess(auth.session.role, "finance:view") && (await canSeeCosts(auth.session.role)); // dec4 §1 cost toggle
 
   const fromParam = request.nextUrl.searchParams.get("from");
   const toParam = request.nextUrl.searchParams.get("to");

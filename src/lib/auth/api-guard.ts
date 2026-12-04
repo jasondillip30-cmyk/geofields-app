@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isCostPermission } from "@/lib/cost-visibility";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 
 import { resolveActiveSession, resolveSignedIn } from "@/lib/auth/active-session";
 import { isAccountEmailVerified } from "@/lib/auth/accounts/accounts";
@@ -121,6 +123,14 @@ export async function requireApiPermission(request: NextRequest, permission: Per
         { message: `Forbidden: missing required permission '${permission}'.` },
         { status: 403 }
       )
+    };
+  }
+
+  // dec4 §1 cost toggle: money permissions are also denied while costs are hidden for this role in this company (fresh read; fails closed).
+  if (isCostPermission(permission) && !(await canSeeCosts(session.role))) {
+    return {
+      ok: false as const,
+      response: NextResponse.json({ message: "Forbidden: costs are hidden for your role." }, { status: 403 })
     };
   }
 

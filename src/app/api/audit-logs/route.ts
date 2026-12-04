@@ -5,7 +5,8 @@ import { ADMIN_SETTINGS_AUDIT_MODULE } from "@/lib/app-settings/write";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { parseAuditJson } from "@/lib/audit";
 import { canViewIndividualPay, redactAuditValueForViewer } from "@/lib/pay-visibility";
-import { canSeeCostsByRole, redactCostFields } from "@/lib/cost-visibility";
+import { redactCostFields } from "@/lib/cost-visibility";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { prisma } from "@/lib/prisma";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
@@ -82,8 +83,8 @@ async function handleGET(request: NextRequest) {
     })
   ]);
 
-  // Scout F2: cost figures (billable amounts, rates, contract values, revenue, margin) only for roles allowed to see costs.
-  const seeCosts = canSeeCostsByRole(auth.session.role);
+  // Scout F2 + dec4 §1: cost figures (billable amounts, rates, contract values, revenue, margin) only for roles the cost toggle allows.
+  const seeCosts = await canSeeCosts(auth.session.role);
   return NextResponse.json({
     data: logs.map((entry) => ({
       id: entry.id,

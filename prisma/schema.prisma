@@ -257,6 +257,7 @@ model Company {
   copilotChatThreads              CopilotChatThread[]
   copilotChatMessages             CopilotChatMessage[]
   appSettings                     AppSetting[]
+  costVisibilitySettings          CostVisibilitySetting[]
 }
 
 model User {
@@ -1702,4 +1703,19 @@ model DrillingSummary {
   @@unique([companyId, projectId, naturalKey])
   @@index([companyId, projectId, workDate])
   @@index([companyId, importBatchId])
+}
+
+/// Wave 2, dec4 spec §1: cost visibility per company and role. No row = the role default (ON for ADMIN, MANAGER, OFFICE).
+model CostVisibilitySetting {
+  id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  role        UserRole
+  visible     Boolean
+  version     Int      @default(1)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([companyId, role])
 }

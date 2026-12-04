@@ -3,7 +3,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
-import { canAccess, type Permission } from "@/lib/auth/permissions";
+import { type Permission } from "@/lib/auth/permissions";
+import { canAccessWithCosts } from "@/lib/cost-visibility";
 import { useRole } from "@/components/layout/role-provider";
 import {
   resolveDevRuntimeResetCommand,
@@ -26,7 +27,7 @@ export function AccessGate({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { role, loading, bootstrapError, refreshSession } = useRole();
+  const { role, costsVisible, loading, bootstrapError, refreshSession } = useRole();
   const [loadingTimedOut, setLoadingTimedOut] = useState(false);
 
   useEffect(() => {
@@ -44,10 +45,10 @@ export function AccessGate({
 
   const recoveryMessage = bootstrapError || (loadingTimedOut ? "Access profile is taking longer than expected." : null);
   const resetCommand = resolveDevRuntimeResetCommand();
-  const allowedBySingle = permission && role ? canAccess(role, permission) : false;
+  const allowedBySingle = permission && role ? canAccessWithCosts(role, permission, costsVisible) : false;
   const allowedByAnyOf =
     Array.isArray(anyOf) && anyOf.length > 0 && role
-      ? anyOf.some((entry) => canAccess(role, entry))
+      ? anyOf.some((entry) => canAccessWithCosts(role, entry, costsVisible))
       : false;
   const hasExplicitRule = Boolean(permission || (Array.isArray(anyOf) && anyOf.length > 0));
   const isAllowed = hasExplicitRule ? allowedBySingle || allowedByAnyOf : Boolean(role);

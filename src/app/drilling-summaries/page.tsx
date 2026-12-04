@@ -21,9 +21,13 @@ interface SummaryRow {
   metres: string | null;
   workHours: string | null;
   packMoveSet: string | null;
+  /** Present only when the cost toggle allows this role (dec4 §1). */
+  billableAmount?: string | null;
+  billableBasis?: string | null;
 }
 
 interface Payload {
+  costsVisible?: boolean;
   data: SummaryRow[];
   total: number;
   filterOptions: { projects: Array<{ id: string; name: string }> };
@@ -37,6 +41,7 @@ export default function DrillingSummariesPage() {
   const [rows, setRows] = useState<SummaryRow[]>([]);
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([]);
   const [total, setTotal] = useState(0);
+  const [costsVisible, setCostsVisible] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +66,7 @@ export default function DrillingSummariesPage() {
         }
         const payload = (await response.json()) as Payload;
         setRows((current) => (cursor ? [...current, ...payload.data] : payload.data));
+        setCostsVisible(payload.costsVisible === true);
         setProjects(payload.filterOptions.projects);
         setTotal(payload.total);
         setNextCursor(payload.paging.nextCursor);
@@ -111,7 +117,7 @@ export default function DrillingSummariesPage() {
           ) : (
             <DataTable
               compact
-              columns={["Date", "Project", "Rig", "Hole", "Plod", "Area", "From (m)", "To (m)", "Metres", "Hours", "Pack/move"]}
+              columns={["Date", "Project", "Rig", "Hole", "Plod", "Area", "From (m)", "To (m)", "Metres", "Hours", "Pack/move", ...(costsVisible ? ["Billable (USD)", "Basis"] : [])]}
               rows={rows.map((row) => [
                 row.workDate,
                 row.project.name,
@@ -123,7 +129,8 @@ export default function DrillingSummariesPage() {
                 row.toMeter ?? "",
                 row.metres ?? "",
                 row.workHours ?? "",
-                row.packMoveSet ?? ""
+                row.packMoveSet ?? "",
+                ...(costsVisible ? [row.billableAmount ?? "", row.billableBasis ?? "Not priced"] : [])
               ])}
             />
           )}

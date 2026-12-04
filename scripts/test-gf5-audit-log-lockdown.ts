@@ -30,12 +30,18 @@ async function main() {
       afterValueJson: JSON.stringify({ category: "Labor", amount: 999.99 })
     } });
 
-    // Scout F2: drilling replace history carries billing figures; only ADMIN reads them.
+    // Scout F2: drilling replace history carries billing figures; only roles the cost toggle allows read them.
     await prisma.auditLog.create({ data: {
       module: "drilling-replace", entityType: "drilling-summary", entityId: "gf5-ds1", action: "replace", actorName: "GF5",
       beforeValueJson: JSON.stringify({ billable_amount: "8765.43", billable_basis: "PER_METER", metres: "10.00" }),
       afterValueJson: JSON.stringify({ batch: "drl-x", changes: [{ field: "billable_amount", old: "8765.43", new: "9651.08" }, { field: "metres", old: "10.00", new: "12.00" }], unitRate: 1930.215 })
     } });
+    // dec4 §1: with the default cost toggle (ON for Admin, Manager, Office) all three see them; hidden for a role, that role does not.
+    for (const actor of [admin, manager, office]) {
+      const ds = await call(auditLogs.GET(await request("/api/audit-logs?entityType=drilling-summary", actor)), 200, `${actor.role} default`);
+      assert.match(JSON.stringify(ds.data), /8765\.43/, `${actor.role}: costs ON by default`);
+    }
+    await prisma.costVisibilitySetting.createMany({ data: [{ role: "MANAGER", visible: false }, { role: "OFFICE", visible: false }] as never });
     for (const actor of [manager, office]) {
       const ds = await call(auditLogs.GET(await request("/api/audit-logs?entityType=drilling-summary", actor)), 200, `${actor.role} drilling history`);
       const text = JSON.stringify(ds.data);
@@ -47,6 +53,7 @@ async function main() {
     }
     const adminDs = await call(auditLogs.GET(await request("/api/audit-logs?entityType=drilling-summary", admin)), 200, "admin drilling history");
     assert.match(JSON.stringify(adminDs.data), /8765\.43.*9651\.08/s, "Admin sees the billing figures");
+    await prisma.costVisibilitySetting.deleteMany({});
 
     // (2) Roles without reports:view get 403; Office reads a restricted, redacted feed.
     for (const actor of [field, mechanic]) await call(auditLogs.GET(await request("/api/audit-logs", actor)), 403, actor.role);

@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/card";
 import { usePagedList } from "@/components/ui/use-paged-list";
 import { canUseElevatedDrillingEdit } from "@/lib/auth/approval-policy";
 import { canAccess } from "@/lib/auth/permissions";
+import { canAccessWithCosts } from "@/lib/cost-visibility";
 import { buildScopedHref } from "@/lib/drilldown";
 import {
   buildDrillReportDirectCostSummary,
@@ -845,7 +846,7 @@ export default function DrillingReportsPage() {
             canCreateReport={canCreateReport && selectedProject?.status === "ACTIVE"}
             onCreateReport={openCreateReportModal}
             selectedReport={selectedReport}
-            canViewFinance={Boolean(user?.role && canAccess(user.role, "finance:view"))}
+            canViewFinance={Boolean(user?.role && canAccessWithCosts(user.role, "finance:view", user.costsVisible))}
             selectedReportDirectCostSummary={selectedReportDirectCostSummary}
             selectedReportOperationalKpis={selectedReportOperationalKpis}
             buildInventoryMovementHref={(movementId) =>
