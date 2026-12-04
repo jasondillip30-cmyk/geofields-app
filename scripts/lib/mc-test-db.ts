@@ -183,6 +183,8 @@ export async function seedSyntheticRows(db: PrismaClient, options: { rowsPerTabl
         else if (col.is_nullable === "YES" || col.column_default !== null) value = null;
         else if (col.data_type === "ARRAY") value = "{}";
         else if (table === "JoinLink" && name === "role") value = "FIELD"; // DB CHECK: never ADMIN or MANAGER
+        else if (table === "CostVisibilitySetting" && name === "role") value = ["ADMIN", "MANAGER", "OFFICE", "STAFF", "MECHANIC", "FIELD"][(n - 1) % 6]; // unique per company + role
+        else if (table === "CostVisibilitySetting" && name === "visible") value = "true"; // keep costs visible: seeded rows must not hide costs from later route checks
         else if (col.data_type === "USER-DEFINED") value = enumFirst.get(col.udt_name) ?? null;
         else if (["int2", "int4", "int8", "float4", "float8", "numeric"].includes(col.udt_name)) value = String(n);
         else if (col.udt_name === "bool") value = "false";

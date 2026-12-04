@@ -394,7 +394,7 @@ async function main() {
 
     // the API never returns the amount
     const apiSrc = fs.readFileSync("src/app/api/drilling-summaries/route.ts", "utf8");
-    assert.doesNotMatch(apiSrc.replace(/\/\/.*$/gm, ""), /billable/i, "the summaries API selects no billable field");
+    assert.match(apiSrc, /costsVisible \? \{ billableAmount/, "the summaries API returns the amount only when the cost toggle allows (test-mc-drilling-summaries-screen, test-mc-cost-visibility)");
 
     // ---- the CLI end to end (child process, scratch DB, files outside the repo) ----
     const env: Record<string, string | undefined> = { ...process.env, DATABASE_URL: scratch.url, GEOFIELDS_MC_TEST: "1" };
