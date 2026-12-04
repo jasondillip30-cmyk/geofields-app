@@ -215,10 +215,23 @@ export function assertPreviewNotOnProdDatabase(env: Env = process.env): void {
 }
 
 /**
+ * A CLI must have DATABASE_URL itself in the process environment (fix batch, Dec 4). Prisma also reads a .env file, and this guard only sees `env`: a URL
+ * that lives only in .env would be used but never checked, and another URL variable (POSTGRES_URL, DATABASE_URL_UNPOOLED) must not stand in for it.
+ */
+export function requireDatabaseUrlInEnv(env: Env = process.env): void {
+  if (!env.DATABASE_URL?.trim()) {
+    throw new Error(
+      "Command refused: DATABASE_URL is not set in the process environment (a value that only lives in a .env file is not checked by the host guard)."
+    );
+  }
+}
+
+/**
  * CLI check for migrate/seed: always refuse a listed production host.
  * Local hosts are allowed without the list. A remote host fails closed if the list is missing.
  */
 export function assertCliNotOnProdDatabase(env: Env = process.env): void {
+  requireDatabaseUrlInEnv(env);
   const targets = collectDatabaseTargets(env);
   if (targets.length === 0) {
     throw new Error("Command refused: DATABASE_URL is not set.");
@@ -295,8 +308,8 @@ export function scrubHosts(text: string, env: Env = process.env): string {
     if (!value) continue;
     tryAdd(() => normalizeHost(new URL(value).hostname));
     // A refused `?host=` / `?hostaddr=` value is still a host name that must not reach a log.
-    tryAdd(() => normalizeHost(new URL(value).searchParams.get("host") ?? ""));
-    tryAdd(() => normalizeHost(new URL(value).searchParams.get("hostaddr") ?? ""));
+    // The parameter names are matched whatever their case (the guard refuses them case-insensitively too).
+    tryAdd(() => { for (const [name, v] of new URL(value).searchParams) if (HOST_OVERRIDE_PARAMS.has(name.trim().toLowerCase())) tryAdd(() => normalizeHost(v)); return null; });
   }
   for (const key of HOST_ENV_KEYS) {
     const value = env[key]?.trim();
@@ -304,7 +317,8 @@ export function scrubHosts(text: string, env: Env = process.env): string {
   }
   for (const entry of [...readProdDbHostsSafe(env), ...readPreviewDbHostsSafe(env)]) tryAdd(() => entry);
   for (const host of [...hosts].sort((a, b) => b.length - a.length)) {
-    out = out.split(host).join(maskHost(host));
+    // Host names are case-insensitive: mask every spelling of the host.
+    out = out.replace(new RegExp(host.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), maskHost(host));
   }
   return out;
 }

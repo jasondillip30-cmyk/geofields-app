@@ -33,18 +33,22 @@ export async function loadExisting(db: ScopedDb): Promise<Existing> {
   return { clients, projects };
 }
 
-/** The actor must be an active Admin membership of THIS company (found through the scoped client, so another company's Admin is invisible). */
+/**
+ * The actor must be an active Admin membership of THIS company (found through the scoped client, so another company's Admin is invisible).
+ * F-FX1: the address is matched EXACTLY (after trimming and lower-casing both sides, in code). The old lookup used Prisma's case-insensitive
+ * `equals`, which is ILIKE, so `_` and `%` in --actor acted as wildcards. The company's active Admins are few, so they are listed and compared here;
+ * exactly one must match.
+ */
 export async function resolveAdminActor(db: ScopedPrismaClient, email: string): Promise<Actor> {
-  const wanted = email.trim();
+  const wanted = email.trim().toLowerCase();
   if (!wanted) throw new ActorRefusedError("--actor=<email> is required.");
-  const user = await db.user.findFirst({
-    where: { email: { equals: wanted, mode: "insensitive" } },
-    select: { id: true, fullName: true, role: true, isActive: true, status: true }
+  const admins = await db.user.findMany({
+    where: { role: "ADMIN", isActive: true, status: "ACTIVE" },
+    select: { id: true, fullName: true, email: true }
   });
-  if (!user || user.role !== "ADMIN" || !user.isActive || user.status !== "ACTIVE") {
-    throw new ActorRefusedError("The actor is not an active Admin of this company.");
-  }
-  return { id: user.id, name: user.fullName, role: "ADMIN" };
+  const hits = admins.filter((u) => (u.email ?? "").trim().toLowerCase() === wanted);
+  if (hits.length !== 1) throw new ActorRefusedError("The actor is not an active Admin of this company.");
+  return { id: hits[0].id, name: hits[0].fullName, role: "ADMIN" };
 }
 
 export type ApplyResult = {

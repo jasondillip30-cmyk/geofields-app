@@ -51,6 +51,11 @@ async function main() {
       await assert.rejects(asA(() => resolveAdminActor(db, email)), ActorRefusedError, email);
     }
     await assert.rejects(resolveAdminActor(db, "seed-admin-a@example.invalid"), /company|scope/i, "no company context: fail closed");
+    // F-FX1: --actor is an EXACT address. The old lookup used a case-insensitive Prisma match (ILIKE), so _ and % in the typed value acted as wildcards.
+    for (const email of ["seed_admin_a@example.invalid", "seed-admin-a%@example.invalid", "%@example.invalid", "seed-admin-_@example.invalid", "_____-admin-a@example.invalid", "seed-admin-a@example.invali_"]) {
+      await assert.rejects(asA(() => resolveAdminActor(db, email)), ActorRefusedError, `wildcard-looking actor ${email}`);
+    }
+    assert.equal((await asA(() => resolveAdminActor(db, "  Seed-Admin-A@Example.Invalid  "))).id, adminA.id, "case and surrounding spaces are still tolerated");
 
     // ---- fixtures: an existing client and project in A; a same-named client in B; a client only B has; one rig in A ----
     const existingClient = await asA(() => db.client.create({ data: { name: "Existing Test Co" } }));

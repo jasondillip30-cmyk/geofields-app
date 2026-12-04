@@ -8,7 +8,7 @@
 //                        emailVerifiedAt for accounts of ACTIVE staff, one log line per account. See verifyActiveStaff.
 import type { PrismaClient } from "@prisma/client";
 
-import { collectDatabaseTargets, hostFingerprint, isListedProdDbHost, maskHost, PROD_DB_HOSTS_ENV, assertCliNotOnProdDatabase, readProdDbHosts } from "../../src/lib/prod-db-guard";
+import { collectDatabaseTargets, hostFingerprint, isListedProdDbHost, maskHost, PROD_DB_HOSTS_ENV, assertCliNotOnProdDatabase, requireDatabaseUrlInEnv, readProdDbHosts } from "../../src/lib/prod-db-guard";
 import { backfillAccounts, countActiveStaffToVerify, preflightAccounts, verifyActiveStaff, type BackfillResult, type PreflightReport } from "./account-backfill";
 
 type Env = Record<string, string | undefined>;
@@ -31,6 +31,7 @@ const isProductionEnv = (env: Env) => env.VERCEL_ENV === "production" || env.NOD
  * or an unknown host is still refused. A local host is always fine. Returns the masked target for the run record (never the full host).
  */
 export function assertBackfillTarget(env: Env, flags: BackfillFlags): { masked: string; fingerprint: string; local: boolean } {
+  requireDatabaseUrlInEnv(env);
   if (!flags.allowProduction) {
     if (isProductionEnv(env)) throw new Error("Backfill refused: production environment. Production needs the explicit --allow-production flag (and Jason's approval).");
     assertCliNotOnProdDatabase(env);

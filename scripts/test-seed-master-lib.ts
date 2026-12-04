@@ -362,3 +362,7 @@ assert.doesNotThrow(() => assertSeedTarget({ DATABASE_URL: "postgresql://u@127.0
 }
 
 console.log("seed-master lib passed: labels, CSV and injection handling; hardened xlsx reader (caps, macros, links, entities, formulas); extractor; review sheet round trip; plan rules; CLI guard and off-repo paths");
+// Fix batch (Dec 4): the seed CLI needs DATABASE_URL itself in the environment (a .env-only value is not seen by the guard but is used by Prisma).
+assert.throws(() => assertSeedTarget({ POSTGRES_URL: "postgresql://u:p@127.0.0.1:5432/geofields_qa" }), /DATABASE_URL is not set in the process environment/);
+assert.throws(() => assertSeedTarget({}), /DATABASE_URL/);
+assertSeedTarget({ DATABASE_URL: "postgresql://u:p@127.0.0.1:5432/geofields_qa" });

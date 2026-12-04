@@ -219,7 +219,7 @@ assert.deepEqual(readProdDbHosts({ GEOFIELDS_PROD_DB_HOSTS: ` ${PROD_HOST} \n ${
     for (const base of bases) {
       for (const target of targets) {
         for (const key of ["DATABASE_URL", "DATABASE_URL_UNPOOLED", "POSTGRES_URL"]) {
-          const env = { [key]: `postgresql://u:p@${base}/d?${name}=${encodeURIComponent(target)}`, ...LIST };
+          const env = { DATABASE_URL: "postgresql://u:p@127.0.0.1:5432/d", [key]: `postgresql://u:p@${base}/d?${name}=${encodeURIComponent(target)}`, ...LIST };
           for (const [label, run] of runners) {
             assert.throws(() => run(env), (e: Error) => REFUSE.test(e.message) && !e.message.includes(target) && !e.message.includes(base), `${label} ${key} ?${name}= on ${base} -> ${target}`);
           }
@@ -260,6 +260,26 @@ assert.deepEqual(readProdDbHosts({ GEOFIELDS_PROD_DB_HOSTS: ` ${PROD_HOST} \n ${
   // A refused value is still masked in anything that prints.
   const scrubbed = scrubHosts(`failed to reach ${PROD_HOST}`, { DATABASE_URL: `postgresql://u:p@127.0.0.1/d?host=${PROD_HOST}` });
   assert.ok(!scrubbed.includes(PROD_HOST), "a ?host= value is masked by scrubHosts");
+}
+
+// Fix batch (Dec 4): a CLI needs DATABASE_URL itself in the process environment. A value that lives only in .env is invisible to this guard while Prisma
+// still reads it, and another URL variable (POSTGRES_URL, DATABASE_URL_UNPOOLED) must not stand in for it.
+{
+  const LOCAL_URL = "postgresql://u:p@127.0.0.1:5432/geofields_qa";
+  for (const env of [{ POSTGRES_URL: LOCAL_URL }, { DATABASE_URL_UNPOOLED: LOCAL_URL }, { DATABASE_URL: "   ", POSTGRES_URL: LOCAL_URL }, { PGHOST: "127.0.0.1" }]) {
+    refuses(env, /DATABASE_URL is not set in the process environment/, assertCliNotOnProdDatabase);
+    for (const allowProduction of [false, true]) {
+      assert.throws(() => assertBackfillTarget(env, { preflight: false, allowProduction, verifyActiveStaff: false }), /DATABASE_URL is not set in the process environment/, JSON.stringify(Object.keys(env)));
+    }
+  }
+  allows({ DATABASE_URL: LOCAL_URL, POSTGRES_URL: LOCAL_URL }, assertCliNotOnProdDatabase);
+  // scrubHosts: the override parameter names and the host text are matched whatever their case.
+  const mixed = PROD_HOST.toUpperCase();
+  for (const query of [`Host=${PROD_HOST}`, `HOSTADDR=${PROD_HOST}`, `hOsT=${mixed}`]) {
+    const out = scrubHosts(`failed to reach ${PROD_HOST} and ${mixed}`, { DATABASE_URL: `postgresql://u:p@127.0.0.1/d?${query}` });
+    assert.ok(!out.toLowerCase().includes(PROD_HOST.toLowerCase()), `?${query.split("=")[0]}= value and its upper-case spelling are masked`);
+  }
+  assert.ok(!scrubHosts(`reach ${PROD_HOST.toUpperCase()}`, { DATABASE_URL: url(PROD_HOST) }).includes(PROD_HOST.toUpperCase()), "an upper-case spelling of a listed host is masked");
 }
 
 console.log("Prod database host guard checks passed.");
