@@ -238,7 +238,48 @@ async function main() {
     await s3.drop();
   }
 
-  console.log("contract migrations passed: 100300/100500 are outside prisma/migrations; the pre-deploy never applies them (old code still inserts); every gate refuses and writes nothing; apply is ordered, idempotent and drift-free; down files undo it; a lock timeout is recoverable");
+  // ---- Scenario 4 (Sentinel S4): a held lock makes 100300 fail on lock_timeout, before 100500 starts.
+  // A failed 100300 row blocks 100500 until `migrate resolve --rolled-back` of THAT name, then a re-run applies both.
+  const s4 = await createScratchDb("ct4");
+  const db4 = new PrismaClient({ datasourceUrl: s4.url });
+  const holder4 = new PrismaClient({ datasourceUrl: s4.url });
+  try {
+    migrateDeploy(s4.url);
+    let release4!: () => void;
+    const held4 = new Promise<void>((resolve) => { release4 = resolve; });
+    let locked4!: () => void;
+    const isLocked4 = new Promise<void>((resolve) => { locked4 = resolve; });
+    const tx4 = holder4.$transaction(async (t) => {
+      // SHARE ROW EXCLUSIVE conflicts with VALIDATE (SHARE UPDATE EXCLUSIVE), so 100300 fails first; 100500 never starts.
+      await t.$executeRawUnsafe(`LOCK TABLE "Client" IN SHARE ROW EXCLUSIVE MODE`);
+      locked4();
+      await held4;
+    }, { timeout: 120_000, maxWait: 10_000 });
+    await isLocked4;
+    const started4 = Date.now();
+    await assert.rejects(run(db4, s4.url, ["--apply"]), /lock timeout|55P03|P3018|failed/i, "100300 fails on the lock timeout");
+    assert.ok(Date.now() - started4 < 60_000, "failed fast");
+    release4();
+    await tx4;
+    assert.ok((await unvalidated(db4)) > 0, "the failed 100300 rolled back as a whole: composite FKs are still NOT VALID");
+    assert.equal(await defaults(db4), TENANT_TABLE_COUNT, "100500 never started: every default is still there");
+    assert.deepEqual(await hasNames(db4), []);
+    const blocked4 = await run(db4, s4.url, ["--apply"]);
+    assert.equal(blocked4.exitCode, 1);
+    assert.ok(failing(blocked4).some((g) => g.startsWith("G0 no failed")), "a failed unresolved 100300 row blocks 100500 until it is resolved");
+    migrateResolveRolledBack(s4.url, VALIDATE_FKS);
+    const again4 = await run(db4, s4.url, ["--apply"]);
+    assert.equal(again4.exitCode, 0, JSON.stringify(again4.output));
+    assert.equal(await unvalidated(db4), 0);
+    assert.equal(await defaults(db4), 0);
+    assert.deepEqual(await hasNames(db4), names);
+  } finally {
+    await holder4.$disconnect();
+    await db4.$disconnect();
+    await s4.drop();
+  }
+
+  console.log("contract migrations passed: 100300/100500 are outside prisma/migrations; the pre-deploy never applies them (old code still inserts); every gate refuses and writes nothing; apply is ordered, idempotent and drift-free; down files undo it; a lock timeout on 100300 or 100500 is recoverable");
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });
