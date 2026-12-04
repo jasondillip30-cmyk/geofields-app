@@ -4,6 +4,7 @@ import {
   assertNoForeignUsers,
   assertSafePreviewSeedTarget,
   assertSafeSeedTarget,
+  describeSeedTarget,
   requireSeedPassword
 } from "./lib/seed-safety";
 import { requireQaEnv } from "./lib/qa-credentials";
@@ -39,6 +40,29 @@ refuses(
   },
   /production database host/
 );
+
+// SF-F2a (Sentinel): the seed uses the shared URL parser, so a ?host= / ?hostaddr= parameter (any case, repeated) or a multi-host URL can no
+// longer make a remote database look local for the destructive demo seed. Prod host and pooler host, with and without the prod list set.
+{
+  const prodHost = "ep-fake-alpha-00000000.example.neon.tech";
+  const prodPooler = "ep-fake-alpha-00000000-pooler.example.neon.tech";
+  const list = { GEOFIELDS_PROD_DB_HOSTS: prodHost };
+  const queries = [`host=${prodHost}`, `hostaddr=203.0.113.9`, `HOST=${prodPooler}`, `HostAddr=${prodHost}`, `host=${prodHost}&host=127.0.0.1`, `sslmode=require&Host=${prodPooler}`];
+  for (const query of queries) {
+    for (const extra of [{}, list]) {
+      refuses({ DATABASE_URL: `postgresql://u:p@127.0.0.1:5432/geofields_qa?${query}`, ...extra }, /Database guard refused: .*query parameter/);
+    }
+    assert.throws(() => describeSeedTarget(`postgresql://u:p@localhost/geofields_qa?${query}`), /query parameter/, query);
+    assert.throws(
+      () => assertSafePreviewSeedTarget({ ...{ VERCEL_ENV: "preview", GEOFIELDS_PREVIEW_DB_HOST: "127.0.0.1" }, DATABASE_URL: `postgresql://u:p@127.0.0.1/neondb?${query}`, ...list }),
+      /query parameter/,
+      query
+    );
+  }
+  refuses({ DATABASE_URL: `postgresql://u:p@127.0.0.1,${prodHost}/geofields_qa`, ...list }, /Database guard refused/);
+  // Ordinary parameters still work, and the host reported is the real one.
+  assert.equal(describeSeedTarget("postgresql://u:p@127.0.0.1:5432/geofields_qa?sslmode=disable&connect_timeout=5").host, "127.0.0.1");
+}
 
 // Allowed targets
 assert.equal(assertSafeSeedTarget({ DATABASE_URL: "postgresql://u:p@127.0.0.1:5432/geofields_seed_test" }).isLocal, true);
