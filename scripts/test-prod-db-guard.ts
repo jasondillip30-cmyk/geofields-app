@@ -12,6 +12,7 @@ import {
   scrubHosts,
   sha256Hex
 } from "../src/lib/prod-db-guard";
+import { assertBackfillTarget } from "./lib/backfill-cli";
 
 const PROD_HOST = "ep-fake-alpha-00000000.c-5.us-east-1.aws.neon.tech";
 const PROD_POOLER = "ep-fake-alpha-00000000-pooler.c-5.us-east-1.aws.neon.tech";
@@ -200,5 +201,65 @@ assert.deepEqual(readProdDbHosts({ GEOFIELDS_PROD_DB_HOSTS: ` ${PROD_HOST} \n ${
   PROD_HOST,
   PROD_POOLER
 ]);
+
+// ---- F2 (Scout, Sentinel): the host a connection string names in front of the path must be the host the client connects to ----
+// A `host` / `hostaddr` (and `socket` / `service`) query parameter would replace it, so any such parameter is refused: any value, any case or
+// percent-encoding of the name, repeated or not, on every URL variable. Multi-host and encoded-host forms are refused too.
+{
+  const REFUSE = /Database guard refused: a connection string uses the "(host|hostaddr|socket|service)" query parameter/;
+  const names = ["host", "hostaddr", "Host", "HOST", "HostAddr", "HOSTADDR", "hOsTaDdR", "%68ost", "%48OST", "host ", "socket", "Service"];
+  const bases = ["127.0.0.1", "localhost", "[::1]", OTHER_HOST, PREVIEW_HOST];
+  const targets = [PROD_HOST, PROD_POOLER, OTHER_HOST, "127.0.0.1", "/var/run/postgresql", "10.0.0.5"];
+  const runners: Array<[string, (env: Record<string, string | undefined>) => void]> = [
+    ["cli", (env) => assertCliNotOnProdDatabase(env)],
+    ["preview", (env) => assertPreviewNotOnProdDatabase({ VERCEL_ENV: "preview", ...PREVIEW, ...env })],
+    ["development", (env) => assertPreviewNotOnProdDatabase({ VERCEL_ENV: "development", ...env })]
+  ];
+  for (const name of names) {
+    for (const base of bases) {
+      for (const target of targets) {
+        for (const key of ["DATABASE_URL", "DATABASE_URL_UNPOOLED", "POSTGRES_URL"]) {
+          const env = { [key]: `postgresql://u:p@${base}/d?${name}=${encodeURIComponent(target)}`, ...LIST };
+          for (const [label, run] of runners) {
+            assert.throws(() => run(env), (e: Error) => REFUSE.test(e.message) && !e.message.includes(target) && !e.message.includes(base), `${label} ${key} ?${name}= on ${base} -> ${target}`);
+          }
+        }
+      }
+    }
+  }
+  // Same without the prod list (the old bypass worked whenever the target looked local), and with the value unencoded.
+  refuses({ DATABASE_URL: `postgresql://u:p@127.0.0.1:5432/d?host=${PROD_HOST}` }, REFUSE, assertCliNotOnProdDatabase);
+  refuses({ DATABASE_URL: `postgresql://u:p@localhost/d?hostaddr=203.0.113.9`, ...LIST }, REFUSE, assertCliNotOnProdDatabase);
+  // Repeated, mixed, and after other parameters.
+  for (const query of [
+    `host=${OTHER_HOST}&host=${PROD_HOST}`, `host=${PROD_HOST}&host=${OTHER_HOST}`, `Host=${PROD_HOST}&hostaddr=127.0.0.1`,
+    `sslmode=require&channel_binding=require&HOST=${PROD_POOLER}`, `host=&sslmode=require`, `host`, `hostaddr=${PROD_HOST}&HOSTADDR=127.0.0.1`
+  ]) {
+    refuses({ DATABASE_URL: `postgresql://u:p@127.0.0.1/d?${query}`, ...LIST }, REFUSE, assertCliNotOnProdDatabase);
+    refuses({ VERCEL_ENV: "preview", DATABASE_URL: `postgresql://u:p@${PREVIEW_HOST}/d?${query}`, ...LIST, ...PREVIEW }, REFUSE);
+  }
+  // Multi-host and encoded-host URLs.
+  for (const bad of [
+    `postgresql://u:p@${PROD_HOST},${OTHER_HOST}/d`, `postgresql://u:p@127.0.0.1,${PROD_HOST}/d`, `postgresql://u:p@${PROD_HOST}:5432,${OTHER_HOST}:5432/d`,
+    `postgresql://u:p@127.0.0.1:5432,127.0.0.2:5432/d`, `postgresql://u:p@%65p-fake-alpha-00000000.c-5.us-east-1.aws.neon.tech/d`
+  ]) {
+    assert.throws(() => assertCliNotOnProdDatabase({ DATABASE_URL: bad, ...LIST }), (e: Error) => /Database guard refused/.test(e.message) && !e.message.includes("fake-alpha"), bad);
+    assert.throws(() => assertPreviewNotOnProdDatabase({ VERCEL_ENV: "preview", DATABASE_URL: bad, ...LIST, ...PREVIEW }), /Database guard refused/, bad);
+  }
+  // Ordinary parameters still work: nothing legitimate is refused.
+  allows({ DATABASE_URL: "postgresql://u:p@127.0.0.1:5432/d?sslmode=require&channel_binding=require&connect_timeout=5&pgbouncer=true&schema=public&hostname=x" }, assertCliNotOnProdDatabase);
+  allows({ VERCEL_ENV: "preview", DATABASE_URL: `${url(PREVIEW_POOLER)}?sslmode=require&channel_binding=require`, ...LIST, ...PREVIEW });
+  refuses({ VERCEL_ENV: "preview", DATABASE_URL: `${url(PROD_POOLER)}?sslmode=require`, ...LIST, ...PREVIEW }, /production database host/);
+  // The other guards that read targets (backfill and contract runners) go through the same parser, with and without --allow-production.
+  for (const allowProduction of [false, true]) {
+    assert.throws(
+      () => assertBackfillTarget({ DATABASE_URL: `postgresql://u:p@127.0.0.1:5432/d?host=${PROD_HOST}`, ...LIST }, { preflight: false, allowProduction, verifyActiveStaff: false }),
+      REFUSE
+    );
+  }
+  // A refused value is still masked in anything that prints.
+  const scrubbed = scrubHosts(`failed to reach ${PROD_HOST}`, { DATABASE_URL: `postgresql://u:p@127.0.0.1/d?host=${PROD_HOST}` });
+  assert.ok(!scrubbed.includes(PROD_HOST), "a ?host= value is masked by scrubHosts");
+}
 
 console.log("Prod database host guard checks passed.");
