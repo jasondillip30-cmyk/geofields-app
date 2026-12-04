@@ -28,6 +28,8 @@
     "scripts/test-gf5-preview-db-setup.ts": "test that creates and checks scratch DBs on 127.0.0.1",
     "scripts/lib/mc-test-db.ts": "multi-company test helper: scratch DBs on 127.0.0.1 only",
     "scripts/test-mc-composite-fks.ts": "multi-company test: needs the unscoped client to build two companies",
+    "scripts/migrate-contract.ts": "Wave 1 post-deploy contract step (100300/100500): fail-closed (host guard, explicit flags, read-only gates first); applies only the two reviewed migrations through prisma migrate deploy",
+    "scripts/test-mc-contract-migrations.ts": "Wave 1 contract step test: base client builds scratch DBs on the local disposable Postgres, seeds synthetic rows and checks the gates and the applied state",
     "scripts/test-mc-migration-backfill.ts": "multi-company test: migrates a scratch DB",
     "scripts/test-mc-scoped-prisma.ts": "multi-company test: base client under the scoped one",
     "scripts/test-mc-scoped-global-reads.ts": "multi-company test: base client under the scoped one",
