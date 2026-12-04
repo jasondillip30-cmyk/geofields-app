@@ -5,7 +5,7 @@
  * synthetic data. It must only ever run against a disposable local or isolated QA database.
  */
 
-import { isListedProdDbHost, maskHost, PREVIEW_DB_HOST_ENV, readPreviewDbHosts, readProdDbHosts } from "../../src/lib/prod-db-guard";
+import { isListedProdDbHost, maskHost, parseDatabaseUrl, PREVIEW_DB_HOST_ENV, readPreviewDbHosts, readProdDbHosts } from "../../src/lib/prod-db-guard";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "host.docker.internal"]);
 const PRODUCTION_LIKE_NAME = /(^|[^a-z])(prod|production|live|main)([^a-z]|$)/i;
@@ -34,8 +34,9 @@ export function describeSeedTarget(databaseUrl: string): SeedTarget {
   if (!/^postgres(ql)?:$/i.test(parsed.protocol)) {
     throw new Error("Seed refused: DATABASE_URL must be a PostgreSQL connection string.");
   }
-  const host = parsed.hostname.toLowerCase();
-  const database = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
+  // SF-F2a (Sentinel): one parser for every guard. A ?host= / ?hostaddr= query parameter (which replaces the host the client connects to) and
+  // a multi-host or encoded host are refused there, so a 127.0.0.1 URL that really points at a remote host can no longer count as local.
+  const { host, database } = parseDatabaseUrl(databaseUrl);
   return { host, database, isLocal: LOCAL_HOSTS.has(host) };
 }
 
