@@ -47,6 +47,9 @@ export function buildPlan(sheet: ParsedSheet, existing: Existing, now = new Date
     if (r.type !== "client" && r.type !== "project" && r.type !== "rig") { err(r.row, `type must be client, project or rig (got "${r.type}")`); continue; }
     if (r.row[0] !== r.type[0]) { err(r.row, `row id prefix does not match type ${r.type}`); continue; }
     if (r.type === "rig") {
+      // Scout F6: a rig row is never created, but an undecided or unrecognised action is a problem to settle, not something to hold quietly.
+      if (r.action === "review") { err(r.row, "rig action is still 'review': decide skip or hold (a rig is never created by this import)"); continue; }
+      if (r.action !== "add" && r.action !== "skip" && r.action !== "hold" && !r.action.startsWith("merge:")) { err(r.row, `action must be add, skip, hold, merge:<row> or review (got "${r.action}")`); continue; }
       if (r.action === "skip") plan.skipped.push({ row: r.row, type: r.type, name });
       else plan.held.push({ row: r.row, type: "rig", name, reason: "rigs are never created by this import (a rig needs a code, model and serial number)" });
       continue;

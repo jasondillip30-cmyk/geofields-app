@@ -41,7 +41,7 @@ async function main() {
     await fx.member(COMPANY_A, "seed-manager-a", "MANAGER");
     await fx.member(COMPANY_A, "seed-removed-a", "ADMIN", { status: "REMOVED" });
     await fx.member(COMPANY_A, "seed-inactive-a", "ADMIN", { isActive: false });
-    await fx.member(B, "seed-admin-b", "ADMIN");
+    const adminB = await fx.member(B, "seed-admin-b", "ADMIN");
     const asA = <T>(fn: () => Promise<T>) => runAsCompany(COMPANY_A, fn);
 
     // ---- Admin-only actor, company-scoped lookup ----
@@ -146,6 +146,9 @@ async function main() {
     assert.match(prodRefused.stderr, /production environment/);
     const remoteRefused = cli(["extract", `--company=${companyA}`, `--input=${xlsx}`, `--out=${outDir}`], { DATABASE_URL: "postgresql://u@db.remote.example.invalid/x" });
     assert.match(remoteRefused.stderr, /GEOFIELDS_PROD_DB_HOSTS is not set/); assert.ok(!remoteRefused.stderr.includes("db.remote.example.invalid"), "hosts are never printed");
+    const otherListed = cli(["extract", `--company=${companyA}`, `--input=${xlsx}`, `--out=${outDir}`], { DATABASE_URL: "postgresql://u@ep-fake-qa-33333333.example.neon.tech/x", GEOFIELDS_PROD_DB_HOSTS: "ep-fake-alpha-00000000.example.neon.tech" });
+    assert.notEqual(otherListed.status, 0); assert.match(otherListed.stderr, /not named in GEOFIELDS_SEED_ALLOWED_HOSTS/);
+    assert.ok(!otherListed.stderr.includes("ep-fake-qa-33333333"), "F3: a remote host that is not on the production list is still refused, and never printed");
     const ext = cli(["extract", `--company=${companyA}`, `--input=${xlsx}`, `--out=${outDir}`]);
     assert.equal(ext.status, 0, ext.stderr); noNames(ext, "extract");
     const csvPath = path.join(outDir, "review-sheet.csv");
@@ -165,6 +168,8 @@ async function main() {
     fs.writeFileSync(sheetPath, renderReviewCsv(parsed.company, edited));
     const unedited = cli(["import", `--company=${companyA}`, `--sheet=${csvPath}`]);
     assert.equal(unedited.status, 2, "an unreviewed sheet is blocked"); assert.match(unedited.stdout, /still 'review'/); noNames(unedited, "unedited dry run");
+    assert.ok(!/sign-off code: [0-9a-f]{12}/i.test(unedited.stdout + unedited.stderr), "F7: a sheet with errors prints no sign-off code");
+    assert.match(unedited.stdout, /No sign-off code/);
     const dryRun = cli(["import", `--company=${companyA}`, `--sheet=${sheetPath}`]);
     assert.equal(dryRun.status, 0, dryRun.stdout + dryRun.stderr); noNames(dryRun, "dry run");
     assert.match(dryRun.stdout, /DRY RUN: nothing was written/);
@@ -191,6 +196,29 @@ async function main() {
     const exec3 = run([`--actor=seed-admin-a@example.invalid`, `--sign-off=${code}`]);
     assert.equal(exec3.status, 0, exec3.stderr);
     assert.deepEqual(await counts(), final, "even without the manifest, a re-run creates nothing");
+    // ---- F1: concurrent executes of the same sheet create the projects once (per-company advisory lock) ----
+    {
+      const raceClient = await asA(() => db.client.create({ data: { name: "Race Test Co" } }));
+      const raceRows = [
+        row({ row: "p01", type: "project", suggestedName: "Race Pit One", client: "Race Test Co", location: "L1", startDate: "2026-01-01" }),
+        row({ row: "p02", type: "project", suggestedName: "Race Pit Two", client: "Race Test Co", location: "L2", startDate: "2026-01-01" })
+      ];
+      const beforeRace = await counts();
+      const results = await Promise.all(Array.from({ length: 6 }, () => asA(() => applySheet(db, sheet(raceRows), { companyId: COMPANY_A, actor, sheetSha256: "d".repeat(64), now: NOW }))));
+      assert.equal(await base.project.count({ where: { clientId: raceClient.id } }), 2, "exactly two projects exist after six concurrent executes");
+      assert.deepEqual(results.map((r) => r.created.projects.length).sort(), [0, 0, 0, 0, 0, 2], "one run created them, the others saw them and created nothing");
+      const afterRace = await counts();
+      assert.equal(afterRace.projectsA - beforeRace.projectsA, 2);
+      assert.equal(afterRace.audits - beforeRace.audits, 2 + 1, "one project audit each plus one batch entry, written once");
+      // The lock is per company: company B imports at the same time as company A, independently.
+      const [bRes, aAgain] = await Promise.all([
+        runAsCompany(B, () => applySheet(db, sheet([row({ row: "c01", suggestedName: "Race B Co" })]), { companyId: B, actor: { id: adminB.id, name: "Seed B Admin", role: "ADMIN" }, sheetSha256: "e".repeat(64), now: NOW })),
+        asA(() => applySheet(db, sheet(raceRows), { companyId: COMPANY_A, actor, sheetSha256: "d".repeat(64), now: NOW }))
+      ]);
+      assert.deepEqual([bRes.created.clients.length, aAgain.created.projects.length], [1, 0]);
+      const locks = await base.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
+      assert.equal(Number(locks[0].n), 0, "no advisory lock is left behind");
+    }
     console.log("seed-master db passed: Admin-only actor; insert-only; company scoped with companyId passed explicitly (no default); same-transaction audit; idempotent; all-or-nothing; rigs untouched; CLI dry run, sign-off, manifest and off-repo guards");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

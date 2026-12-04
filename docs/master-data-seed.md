@@ -4,7 +4,7 @@ Wave 2, item 1. **Ships after Wave 1. No schema change and no migration.** It is
 
 What it does: reads one or more customer workbooks (`.xlsx`), writes a **review sheet** (CSV plus a printable HTML view), and, after an Admin has edited the CSV, **creates the Clients and Projects the Admin approved**, for one company, in one transaction, with an audit entry per row.
 
-What it never does: update or delete anything, create or change a **rig** (rig rows are always held), touch another company, run against production, store a customer file, or print a customer's text (output carries row ids, counts and messages only).
+What it never does: update or delete anything, create or change a **rig** (rig rows are always held; a rig row still on `review`, or with an action that is not add/skip/hold/merge, blocks the import), touch another company, run against production, store a customer file, or print a customer's text (output carries row ids, counts and messages only).
 
 ## Commands
 
@@ -16,17 +16,17 @@ npm run db:seed:master -- import  --company=<code> --sheet=<review.csv> --execut
 
 1. **extract** reads the workbooks (read-only) and the company's existing Client and Project names (read-only, to pre-mark what exists). It writes `review-sheet.csv` and `review-sheet.html` (mode 0600, never overwrites) into `--out`. Nothing is written to the database.
 2. The Admin edits the CSV (see the format below).
-3. **import** (dry run) validates every row and prints the plan plus a **sign-off code** (the first 12 hex characters of the sheet's SHA-256). Exit code 2 if any row has a problem.
+3. **import** (dry run) validates every row and prints the plan plus a **sign-off code** (the first 12 hex characters of the sheet's SHA-256). Exit code 2 if any row has a problem. A sheet with row problems prints **no** sign-off code.
 4. **import --execute** needs `--actor` (an **active Admin** of that company; the email is looked up inside the company and never printed) and the sign-off code of the exact sheet that was dry-run. It writes a manifest next to the sheet (`<sheet>.seed-manifest.json`: ids and counts, no names, mode 0600).
 
 ## Safeguards
 
-- Production (`VERCEL_ENV` or `NODE_ENV` = production) and any host in `GEOFIELDS_PROD_DB_HOSTS` are refused before connecting; a remote host fails closed when that list is missing. Importing into production needs its own reviewed change. Hosts are never printed in full.
+- Production (`VERCEL_ENV` or `NODE_ENV` = production) and any host in `GEOFIELDS_PROD_DB_HOSTS` are refused before connecting; a remote host fails closed when that list is missing. Importing into production needs its own reviewed change. Hosts are never printed in full. Local databases only unless a host is named, exactly, in `GEOFIELDS_SEED_ALLOWED_HOSTS` (comma-separated; for a QA database someone chose on purpose): any other remote host is refused even when it is not on the production list.
 - Company scoping: `Company` is read with the base client, everything else through the company-scoped client inside `runAsCompany`. `companyId` is passed explicitly on every create (100500 drops the column default) and the id that comes back is checked.
-- One transaction: the plan is rebuilt from the rows that exist inside the transaction, every row and its audit entry commit together, and any error rolls everything back. A re-run creates nothing and writes nothing (not even an audit entry).
+- One transaction: the plan is rebuilt from the rows that exist inside the transaction, every row and its audit entry commit together, and any error rolls everything back. A re-run creates nothing and writes nothing (not even an audit entry). Two imports of the same company at once are serialised by a transaction-scoped `pg_advisory_xact_lock` per company, taken before the plan is rebuilt, so the second one sees the first one's rows and creates nothing.
 - Files stay off the repo: an input, sheet, output directory or manifest inside the repository (symlinks resolved) is refused. `.gitignore` also covers `*.xlsx`, `*.xlsm`, `review-sheet.*`, `*.review.csv` and `*.seed-manifest.json` as a safety net.
-- The `.xlsx` reader is built into the tool (node:zlib only, no new dependency) and fails closed: it reads cached values and never evaluates a formula or follows a link. Refused: macros, external links, embedded objects, encrypted or zip64 files, DOCTYPE or ENTITY in the XML, a formula with no cached value, an error value, an external reference, a file over 10 MB, over 50 MB uncompressed (checked from the central directory and again on inflate), more than 20 sheets, 20,000 rows, 50 columns, 10,000 characters in a cell or 500,000 cells. Errors name the sheet and cell, never its content.
-- CSV injection: text that starts with `=`, `+`, `-`, `@` or a tab gets a leading `'` in the exported CSV and HTML and is restored on import. The HTML escapes every value.
+- The `.xlsx` reader is built into the tool (node:zlib only, no new dependency) and fails closed: it reads cached values and never evaluates a formula or follows a link. Refused: macros, external links, embedded objects, encrypted or zip64 files, DOCTYPE or ENTITY in the XML, a formula with no cached value, an error value, an external reference, a file over 10 MB, over 50 MB uncompressed (checked from the central directory and again on inflate), more than 20 sheets, 20,000 rows, 50 columns, 10,000 characters in a cell or 500,000 cells. Errors name the sheet and cell, never its content. Also refused: Excel 4 macro sheets, dialog sheets, `connections.xml`, `customUI`, a lone `vbaProjectSignature.bin`, and an archive with two entries of the same name (by name, by content type and by relationship type); single- and double-quoted XML attributes are both read.
+- CSV injection: text that starts with `=`, `+`, `-`, `@` or a tab gets a leading `'` in the exported CSV and HTML and is restored on import. The HTML escapes every value and keeps that apostrophe (the HTML file may be opened in a spreadsheet).
 
 ## What extract looks for
 

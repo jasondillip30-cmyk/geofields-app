@@ -11,7 +11,7 @@ import { buildReviewRows, parseReviewCsv, renderReviewCsv, renderReviewHtml, Rev
 import { assertOffRepo, assertSeedTarget, parseSeedArgs, writeNewPrivateFile } from "./lib/seed-master/cli";
 import { csvParse, csvStringify, labelKey, looseKey, neutralizeCell, normalizeLabel, parseIsoDate, restoreCell, validateName } from "./lib/seed-master/text";
 import { readXlsxBuffer, readXlsxFile, XLSX_LIMITS, XlsxError } from "./lib/seed-master/xlsx-reader";
-import { buildXlsx, colName, zip } from "./lib/seed-master/xlsx-fixture";
+import { buildXlsx, colName, zip, zipEntries } from "./lib/seed-master/xlsx-fixture";
 import type { Existing, ParsedSheet, SheetRow } from "./lib/seed-master/types";
 
 const throwsXlsx = (buf: Buffer, re: RegExp) => assert.throws(() => readXlsxBuffer(buf), (e) => e instanceof XlsxError && re.test(e.message));
@@ -282,4 +282,83 @@ assert.doesNotThrow(() => assertSeedTarget({ DATABASE_URL: "postgresql://u@127.0
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
+// ---- Wave 2 fix batch: one test per finding (Sentinel SF1, SF2; Scout F3, F5, F6) ----
+// SF1: the HTML view keeps the leading apostrophe on a value a spreadsheet would run as a formula (it used to undo it).
+{
+  const formulaRows = [row({ row: "c01", type: "client", suggestedName: "=HYPERLINK(\"http://x.invalid\")", finalName: "@evil", client: "+1", location: "-2", notes: "\tTab" }), row({ row: "c02", suggestedName: "Plain Co" })];
+  const html = renderReviewHtml("test-co", formulaRows, "2026-12-04T00:00:00Z");
+  const cellsOf = [...html.matchAll(/<td>([\s\S]*?)<\/td>/g)].map((m) => m[1]);
+  for (const trigger of ["=HYPERLINK", "@evil", "+1", "-2", "\tTab"]) {
+    const hit = cellsOf.find((c) => c.includes(trigger.replace(/"/g, "&quot;")) || c.includes(trigger));
+    assert.ok(hit, `${trigger}: shown`);
+    assert.ok(hit!.startsWith("&#39;"), `${trigger}: HTML cell keeps its leading apostrophe (got ${JSON.stringify(hit!.slice(0, 12))})`);
+  }
+  assert.ok(cellsOf.includes("Plain Co"), "ordinary text is not changed");
+  assert.ok(!/<td>[=+\-@\t]/.test(html), "no cell starts with a formula trigger");
+  // The CSV is still the round-trip format: apostrophes come off on import only.
+  assert.equal(parseReviewCsv(renderReviewCsv("test-co", formulaRows)).rows[0].finalName, "@evil");
+}
+// SF2: a single-quoted TargetMode='External' is refused like the double-quoted form; single-quoted hyperlinks are still tolerated.
+{
+  const rel = (attrsText: string) => ({ "xl/worksheets/_rels/sheet1.xml.rels": `<Relationships><Relationship ${attrsText}/></Relationships>` });
+  throwsXlsx(buildXlsx(goodSheets, { extraParts: rel(`Id='x' Type='http://x/oleObject' Target='file:///etc/passwd' TargetMode='External'`) }), /external relationship/);
+  throwsXlsx(buildXlsx(goodSheets, { extraParts: rel(`Id="x" Type='http://x/image' Target="http://x.invalid/a.png" TargetMode='external'`) }), /external relationship/);
+  throwsXlsx(buildXlsx(goodSheets, { extraParts: rel(`TargetMode = 'External' Id='x' Type='http://x/image' Target='http://x.invalid'`) }), /external relationship/);
+  assert.doesNotThrow(() => readXlsxBuffer(buildXlsx(goodSheets, { extraParts: rel(`Id='h' Type='http://x/relationships/hyperlink' Target='https://example.invalid/' TargetMode='External'`) })));
+}
+// F3: a remote host is refused unless it is local or named in GEOFIELDS_SEED_ALLOWED_HOSTS, even when it is not on the production list.
+{
+  const remote = "ep-fake-qa-33333333.example.neon.tech";
+  const prod = { GEOFIELDS_PROD_DB_HOSTS: "ep-fake-alpha-00000000.example.neon.tech" };
+  const refused = (env: Record<string, string | undefined>) => assert.throws(() => assertSeedTarget(env), (e: Error) => /not a local host and is not named in GEOFIELDS_SEED_ALLOWED_HOSTS/.test(e.message) && !e.message.includes(remote));
+  refused({ DATABASE_URL: `postgresql://u@${remote}/qa`, ...prod });
+  refused({ DATABASE_URL: `postgresql://u@${remote}/qa`, ...prod, GEOFIELDS_SEED_ALLOWED_HOSTS: "some-other-host.example.invalid" });
+  refused({ DATABASE_URL: `postgresql://u@${remote}/qa`, ...prod, GEOFIELDS_SEED_ALLOWED_HOSTS: "example.neon.tech" });
+  refused({ DATABASE_URL: "postgresql://u@127.0.0.1/qa", DATABASE_URL_UNPOOLED: `postgresql://u@${remote}/qa`, ...prod });
+  assert.doesNotThrow(() => assertSeedTarget({ DATABASE_URL: `postgresql://u@${remote}/qa`, ...prod, GEOFIELDS_SEED_ALLOWED_HOSTS: ` other.example.invalid , ${remote.toUpperCase()} ` }), "listed, exact host, case-insensitive");
+  assert.doesNotThrow(() => assertSeedTarget({ DATABASE_URL: "postgresql://u@localhost/qa", ...prod }), "local needs no list");
+  // The production list still wins over the allow-list.
+  assert.throws(() => assertSeedTarget({ DATABASE_URL: `postgresql://u@${remote}/qa`, GEOFIELDS_PROD_DB_HOSTS: remote, GEOFIELDS_SEED_ALLOWED_HOSTS: remote }), /production database host/);
+}
+// F5: macro sheets, data connections, dialog sheets, custom UI, a lone VBA signature, duplicate entry names (and the same by content type or relationship type).
+{
+  for (const part of ["xl/macrosheets/sheet1.xml", "xl/connections.xml", "xl/dialogsheets/sheet1.xml", "customUI/customUI.xml", "customUI/customUI14.xml", "xl/vbaProjectSignature.bin", "vbaProjectSignature.bin", "xl/vbaData.xml", "XL/MacroSheets/Sheet1.xml"]) {
+    throwsXlsx(buildXlsx(goodSheets, { extraParts: { [part]: "x" } }), /macros|macro sheets|data connections|custom UI/);
+  }
+  throwsXlsx(buildXlsx(goodSheets, { contentTypeExtra: `<Override PartName="/xl/m.xml" ContentType="application/vnd.ms-excel.macrosheet+xml"/>` }), /macro/);
+  throwsXlsx(buildXlsx(goodSheets, { contentTypeExtra: `<Override PartName="/xl/c.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml"/>` }), /data connections/);
+  throwsXlsx(buildXlsx(goodSheets, { contentTypeExtra: `<Override PartName="/xl/d.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.dialogsheet+xml"/>` }), /macro|data connections/);
+  throwsXlsx(buildXlsx(goodSheets, { extraParts: { "_rels/.rels": `<Relationships><Relationship Id="u" Type="http://schemas.microsoft.com/office/2006/relationships/ui/extensibility" Target="docs/ui.xml"/></Relationships>` } }), /custom UI|relationship/);
+  throwsXlsx(buildXlsx(goodSheets, { extraParts: { "xl/_rels/other.xml.rels": `<Relationships><Relationship Id="m" Type="http://schemas.microsoft.com/office/2006/relationships/xlMacrosheet" Target="m.xml"/></Relationships>` } }), /macro/);
+  // Duplicate names, including a different case.
+  const good = buildXlsx(goodSheets);
+  const parts = (() => {
+    // Rebuild the same workbook as a part list, then repeat one part.
+    const out: Array<{ name: string; data: Buffer }> = [];
+    const dir = zipEntries(good);
+    for (const e of dir) out.push(e);
+    return out;
+  })();
+  throwsXlsx(zip([...parts, { name: parts[0].name, data: parts[0].data }]), /two entries with the same name/);
+  throwsXlsx(zip([...parts, { name: "XL/WORKBOOK.XML", data: Buffer.from("<workbook/>") }]), /two entries with the same name/);
+  assert.doesNotThrow(() => readXlsxBuffer(zip(parts)), "the same parts without a repeat still read");
+  assert.doesNotThrow(() => readXlsxBuffer(good));
+}
+// F6: a rig row that is still 'review' or has an unknown action blocks the import; known actions still hold or skip it, and nothing creates a rig.
+{
+  const plan = (rigRows: SheetRow[]) => buildPlan(sheet([row({ row: "c01", suggestedName: "Rig Test Co" }), ...rigRows]), { clients: [], projects: [] }, new Date("2026-12-04T00:00:00Z"));
+  const blocked = plan([row({ row: "r01", type: "rig", suggestedName: "Rig A", action: "review" })]);
+  assert.deepEqual(blocked.errors.map((e) => e.row), ["r01"]);
+  assert.match(blocked.errors[0].message, /rig action is still 'review'/);
+  const unknown = plan([row({ row: "r01", type: "rig", suggestedName: "Rig A", action: "maybe" }), row({ row: "r02", type: "rig", suggestedName: "Rig B", action: "" })]);
+  assert.deepEqual(unknown.errors.map((e) => e.row), ["r01", "r02"]);
+  assert.match(unknown.errors[0].message, /action must be add, skip, hold, merge:<row> or review \(got "maybe"\)/);
+  for (const [action, bucket] of [["add", "held"], ["hold", "held"], ["merge:c01", "held"], ["skip", "skipped"]] as const) {
+    const ok = plan([row({ row: "r01", type: "rig", suggestedName: "Rig A", action })]);
+    assert.deepEqual(ok.errors, [], action);
+    assert.equal(ok[bucket].filter((r) => r.type === "rig").length, 1, `${action} -> ${bucket}`);
+    assert.equal(ok.clientsToAdd.length + ok.projectsToAdd.length, 1, "no rig is ever planned for creation");
+  }
+}
+
 console.log("seed-master lib passed: labels, CSV and injection handling; hardened xlsx reader (caps, macros, links, entities, formulas); extractor; review sheet round trip; plan rules; CLI guard and off-repo paths");

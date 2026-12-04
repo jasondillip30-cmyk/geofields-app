@@ -60,6 +60,11 @@ export async function applySheet(db: ScopedPrismaClient, sheet: ParsedSheet, ctx
   const batchNote = `seed-master sheet ${ctx.sheetSha256.slice(0, 12)}`;
   return db.$transaction(
     async (tx) => {
+      // Scout F1: two imports of the same company at once each saw "not there yet" and both created the projects (no unique key on
+      // company, client and name). A transaction-scoped advisory lock per company, taken before the plan is rebuilt, makes the second
+      // import wait for the first to commit and then see its rows. Released at commit or rollback. The query names "companyId" and binds
+      // it because the scoped client only runs raw SQL that does.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"geofields:seed-master:" + ctx.companyId}, 0)), ${ctx.companyId}::text AS "companyId"`;
       const plan = buildPlan(sheet, await loadExisting(tx), now);
       if (plan.errors.length > 0) throw new PlanBlockedError(plan);
       // Idempotent re-run: nothing left to create means nothing is written, not even an audit entry.

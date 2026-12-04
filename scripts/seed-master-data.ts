@@ -74,8 +74,13 @@ async function main() {
   if (!args.execute) {
     const plan = await runAsCompany(company.id, () => dryRunSheet(db, sheet));
     printPlan(plan);
-    console.info(`DRY RUN: nothing was written. Sheet sign-off code: ${signOff}`);
-    if (plan.errors.length > 0) process.exitCode = 2;
+    // Scout F7: a sheet with problems gets no sign-off code, so there is nothing to carry into --execute until the sheet is fixed.
+    if (plan.errors.length > 0) {
+      console.info("DRY RUN: nothing was written. No sign-off code: fix the ERROR rows above and dry-run again.");
+      process.exitCode = 2;
+    } else {
+      console.info(`DRY RUN: nothing was written. Sheet sign-off code: ${signOff}`);
+    }
     return;
   }
 

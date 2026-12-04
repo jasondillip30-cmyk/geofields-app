@@ -51,6 +51,7 @@ function readZipDirectory(buf: Buffer): ZipEntry[] {
   if (count > XLSX_LIMITS.entries) throw new XlsxError(`too many entries in the archive (limit ${XLSX_LIMITS.entries})`);
   if (cdOffset + cdSize > buf.length) throw new XlsxError("corrupt zip central directory");
   const entries: ZipEntry[] = [];
+  const seenNames = new Set<string>();
   let p = cdOffset;
   let total = 0;
   for (let n = 0; n < count; n++) {
@@ -68,6 +69,9 @@ function readZipDirectory(buf: Buffer): ZipEntry[] {
     if (method !== 0 && method !== 8) throw new XlsxError("unsupported compression method");
     if (compSize === 0xffffffff || size === 0xffffffff) throw new XlsxError("zip64 entries are not accepted");
     if (/(^|\/)\.\.(\/|$)|^\/|\\/.test(name)) throw new XlsxError("unsafe entry name");
+    // Scout F5: two entries with one name (Office ignores case) let a reader and a checker see different parts.
+    if (seenNames.has(name.toLowerCase())) throw new XlsxError("the archive has two entries with the same name");
+    seenNames.add(name.toLowerCase());
     total += size;
     if (total > XLSX_LIMITS.uncompressedBytes) throw new XlsxError(`uncompressed size over ${XLSX_LIMITS.uncompressedBytes / 1024 / 1024} MB`);
     entries.push({ name, method, compSize, size, offset });
@@ -109,7 +113,8 @@ const decodeEntities = (s: string) =>
 
 function attrs(tag: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const m of tag.matchAll(/([A-Za-z_:][\w:.-]*)\s*=\s*"([^"]*)"/g)) out[m[1]] = decodeEntities(m[2]);
+  // Both quote styles are XML: Id="x" and Id='x' (Sentinel SF2: a single-quoted TargetMode='External' used to be missed).
+  for (const m of tag.matchAll(/([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) out[m[1]] = decodeEntities(m[2] ?? m[3] ?? "");
   return out;
 }
 
@@ -133,6 +138,12 @@ function colIndex(letters: string): number {
   return n - 1;
 }
 
+// Parts that carry code, a data connection or an outside link. Matched by name here and by content type and relationship type below.
+// Scout F5: Excel 4 macro sheets, dialog sheets, connections.xml, customUI and the VBA signature are refused as well as vbaProject.bin.
+const REFUSED_PARTS = /(^|\/)vbaProject(Signature(Agile|V3)?)?\.bin$|(^|\/)vbaData\.xml$|^xl\/(externalLinks|embeddings|activeX|macrosheets|dialogsheets)\/|^xl\/connections\.xml$|^customUI\/|oleObject/i;
+const REFUSED_CONTENT_TYPES = /macroEnabled|macrosheet\+xml|dialogsheet\+xml|spreadsheetml\.connections\+xml|vbaProject|ui\.customUI|customUI/i;
+const REFUSED_REL_TYPES = /\/(xlMacrosheet|xlIntlMacrosheet|dialogsheet|connections|vbaProject|vbaProjectSignature|ui\/extensibility)$/i;
+
 const cellName = (sheet: string, ref: string) => `${sheet}!${ref}`;
 
 export function readXlsxBuffer(buf: Buffer): WorkbookData {
@@ -140,9 +151,7 @@ export function readXlsxBuffer(buf: Buffer): WorkbookData {
   const entries = readZipDirectory(buf);
   const byName = new Map(entries.map((e) => [e.name, e]));
   for (const e of entries) {
-    if (/vbaProject\.bin$/i.test(e.name) || /^xl\/(externalLinks|embeddings|activeX)\//i.test(e.name) || /oleObject/i.test(e.name)) {
-      throw new XlsxError("workbook contains macros, external links or embedded objects");
-    }
+    if (REFUSED_PARTS.test(e.name)) throw new XlsxError("workbook contains macros, macro sheets, data connections, custom UI, external links or embedded objects");
   }
   const read = (name: string) => {
     const e = byName.get(name);
@@ -151,7 +160,7 @@ export function readXlsxBuffer(buf: Buffer): WorkbookData {
   const types = read("[Content_Types].xml");
   if (!types) throw new XlsxError("not an xlsx workbook ([Content_Types].xml is missing)");
   const typesXml = xmlText(types, "[Content_Types].xml");
-  if (/macroEnabled/i.test(typesXml)) throw new XlsxError("macro-enabled workbooks are not accepted");
+  if (REFUSED_CONTENT_TYPES.test(typesXml)) throw new XlsxError("macro-enabled workbooks, macro sheets, data connections and custom UI are not accepted");
   if (!/spreadsheetml\.sheet\.main\+xml/.test(typesXml)) throw new XlsxError("not an xlsx workbook");
 
   // External relationships (other than hyperlinks, which are never followed) are refused.
@@ -160,6 +169,7 @@ export function readXlsxBuffer(buf: Buffer): WorkbookData {
     const rels = xmlText(inflateEntry(buf, e), e.name);
     for (const m of rels.matchAll(/<Relationship\b[^>]*>/g)) {
       const a = attrs(m[0]);
+      if (REFUSED_REL_TYPES.test(a.Type ?? "")) throw new XlsxError("workbook has a macro, data connection or custom UI relationship");
       if (/^external$/i.test(a.TargetMode ?? "") && !/\/hyperlink$/i.test(a.Type ?? "")) throw new XlsxError("workbook has an external relationship");
     }
   }

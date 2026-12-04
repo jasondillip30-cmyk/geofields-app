@@ -97,3 +97,25 @@ export function buildXlsx(sheets: FixtureSheet[], options: FixtureOptions = {}):
   for (const [name, content] of Object.entries(options.extraParts ?? {})) parts.push({ name, data: Buffer.from(content) });
   return zip(parts, options.declaredSizeFor);
 }
+
+/** Test helper: the parts of a zip built by zip() above (stored or deflated, no zip64), so a test can repeat or rename one. */
+export function zipEntries(buf: Buffer): Array<{ name: string; data: Buffer }> {
+  const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const count = buf.readUInt16LE(eocd + 10);
+  let p = buf.readUInt32LE(eocd + 16);
+  const out: Array<{ name: string; data: Buffer }> = [];
+  for (let n = 0; n < count; n++) {
+    const method = buf.readUInt16LE(p + 10);
+    const compSize = buf.readUInt32LE(p + 20);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extraLen = buf.readUInt16LE(p + 30);
+    const commentLen = buf.readUInt16LE(p + 32);
+    const offset = buf.readUInt32LE(p + 42);
+    const name = buf.toString("utf8", p + 46, p + 46 + nameLen);
+    const start = offset + 30 + buf.readUInt16LE(offset + 26) + buf.readUInt16LE(offset + 28);
+    const raw = buf.subarray(start, start + compSize);
+    out.push({ name, data: method === 8 ? zlib.inflateRawSync(raw) : Buffer.from(raw) });
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return out;
+}

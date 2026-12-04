@@ -109,10 +109,11 @@ export function parseReviewCsv(text: string): ParsedSheet {
   return { company: pre[2].trim(), rows };
 }
 
-/** A printable, read-only HTML view of the same rows (plan 7.8: a phone-friendly sheet to review). Every value is escaped. */
+/** A printable, read-only HTML view of the same rows (plan 7.8: a phone-friendly sheet to review). Every value is escaped, and a value that
+ * a spreadsheet would run as a formula keeps the leading apostrophe the CSV gets (Sentinel SF1: the file may be opened in Excel or LibreOffice). */
 export function renderReviewHtml(company: string, rows: SheetRow[], generatedAt: string): string {
   const head = REVIEW_HEADER.map((h) => `<th>${htmlEscape(h)}</th>`).join("");
-  const body = rows.map((r) => `<tr class="${htmlEscape(r.status)}">${cells({ ...r }).map((c) => `<td>${htmlEscape(restoreCell(c))}</td>`).join("")}</tr>`).join("\n");
+  const body = rows.map((r) => `<tr class="${htmlEscape(r.status)}">${cells({ ...r }).map((c) => `<td>${htmlEscape(c)}</td>`).join("")}</tr>`).join("\n");
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>Review sheet - ${htmlEscape(company)}</title>

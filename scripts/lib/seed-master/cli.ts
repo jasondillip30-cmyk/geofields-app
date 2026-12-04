@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { normalizeCompanyCode } from "../../../src/lib/company-code";
-import { assertCliNotOnProdDatabase } from "../../../src/lib/prod-db-guard";
+import { assertCliNotOnProdDatabase, collectDatabaseTargets, maskHost } from "../../../src/lib/prod-db-guard";
 import { MAX_REVIEW_BYTES } from "./review-sheet";
 
 type Env = Record<string, string | undefined>;
@@ -64,10 +64,22 @@ export function parseSeedArgs(argv: readonly string[]): SeedArgs {
   return { command, company, sheet, execute, actor, signOff };
 }
 
-/** Production and unidentified remote hosts are refused before any connection. Importing into production needs its own reviewed change. */
+export const SEED_ALLOWED_HOSTS_ENV = "GEOFIELDS_SEED_ALLOWED_HOSTS";
+
+/**
+ * Production and unidentified remote hosts are refused before any connection. Importing into production needs its own reviewed change.
+ * Scout F3: not being on the production list is not enough. Every database host must be local, or be named exactly in
+ * GEOFIELDS_SEED_ALLOWED_HOSTS (a comma-separated list for a QA database someone chose on purpose); any other remote host is refused,
+ * so a second alias of the production host that the production list missed can't be seeded by accident.
+ */
 export function assertSeedTarget(env: Env = process.env): void {
   if (env.VERCEL_ENV === "production" || env.NODE_ENV === "production") throw new Error("Seed refused: production environment.");
   assertCliNotOnProdDatabase(env);
+  const allowed = new Set((env[SEED_ALLOWED_HOSTS_ENV] ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
+  for (const target of collectDatabaseTargets(env)) {
+    if (target.isLocal || allowed.has(target.host)) continue;
+    throw new Error(`Seed refused: ${maskHost(target.host)} is not a local host and is not named in ${SEED_ALLOWED_HOSTS_ENV} (local and QA databases only).`);
+  }
 }
 
 export const REPO_ROOT = path.resolve(__dirname, "..", "..", "..");
