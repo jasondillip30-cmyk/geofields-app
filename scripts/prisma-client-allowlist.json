@@ -91,6 +91,7 @@
     "scripts/import-drilling-summaries.ts": "Wave 2 drilling-summary import: refuses production targets before connecting; reads Company with the base client, then every read and write is company-scoped (runAsCompany + createScopedPrisma); insert-only, dry run by default",
     "scripts/test-mc-drilling-delete-guard.ts": "multi-company test: base client seeds a synthetic Admin, project, rig and summary, then the project and rig DELETE routes are called",
     "scripts/test-mc-drilling-import-db.ts": "multi-company test: base client seeds two synthetic companies, an Admin, projects and rigs, and reads back what the drilling import wrote",
-    "scripts/test-mc-seed-master-db.ts": "multi-company test: base client seeds two synthetic companies and an Admin, and reads back what the seed-master import wrote"
+    "scripts/test-mc-seed-master-db.ts": "multi-company test: base client seeds two synthetic companies and an Admin, and reads back what the seed-master import wrote",
+    "scripts/test-mc-drilling-summaries-screen.ts": "multi-company test: base client seeds two companies, projects, a rig and synthetic DrillingSummary rows for the read-only screen API"
   }
 }

@@ -40,3 +40,11 @@ Rollback of the migration: `prisma/rollback/20261204120000_wave2_drilling_summar
 ## Corrections (dec4 §3)
 
 A row that matches a stored summary on project + date + hole (plus `from_m` when a hole has several intervals that day) but differs in a mapped field is **replaced in place** through the audited path; the UPDATE lock admits only that path. See `docs/audited-replace.md`.
+
+## Read-only screen (`/drilling-summaries`)
+
+`GET /api/drilling-summaries` and the page `src/app/drilling-summaries/page.tsx` list imported summaries for the current company only (scoped
+client). Permission `drilling:view`, as for the drilling reports list. Filters: `projectId`, `from` / `to` (YYYY-MM-DD, inclusive on the work
+date). Always paged (GF-9 keyset cursor on work date, createdAt, id; `limit` default 50, max 200; `order=asc` for oldest first); no default date
+window. No money field is returned (billable amount and rates stay off this screen). GET is the only handler, and the page has no add, edit,
+delete or import control: summaries change only through the audited re-import replace.

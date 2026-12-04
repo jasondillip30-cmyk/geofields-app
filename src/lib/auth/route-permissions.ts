@@ -8,6 +8,7 @@ const routePermissionMap: Array<{ prefix: string; permission: Permission }> = [
   { prefix: "/projects", permission: "projects:view" },
   { prefix: "/employees", permission: "employees:view" },
   { prefix: "/drilling-reports", permission: "drilling:view" },
+  { prefix: "/drilling-summaries", permission: "drilling:view" },
   { prefix: "/approvals", permission: "reports:view" },
   { prefix: "/breakdowns", permission: "breakdowns:view" },
   { prefix: "/spending/profit", permission: "finance:view" },

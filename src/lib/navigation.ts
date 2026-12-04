@@ -36,6 +36,7 @@ export const navItems: NavItem[] = [
   { href: "/inventory", label: "Inventory", permission: "inventory:view" },
   { href: "/approvals", label: "Approvals", permission: "reports:view" },
   { href: "/spending", label: "Project Operations", anyOf: ["finance:view", "drilling:view"] },
+  { href: "/drilling-summaries", label: "Drilling Summaries", permission: "drilling:view" },
   { href: "/activity-log", label: "Activity Log", permission: "reports:view" },
   { href: "/clients", label: "Clients", permission: "clients:view" },
   { href: "/employees", label: "Employees", permission: "employees:view" },

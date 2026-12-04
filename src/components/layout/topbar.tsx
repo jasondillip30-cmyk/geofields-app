@@ -77,6 +77,12 @@ const PAGE_META: Array<{ test: (pathname: string) => boolean; meta: PageMeta }> 
     }
   },
   {
+    test: (pathname) => pathname.startsWith("/drilling-summaries"),
+    meta: {
+      title: "Drilling Summaries"
+    }
+  },
+  {
     test: (pathname) => pathname.startsWith("/spending/profit"),
     meta: {
       title: "Project Operations / Profit"
