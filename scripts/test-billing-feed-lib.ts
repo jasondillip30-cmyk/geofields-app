@@ -12,7 +12,7 @@ const perM: ContractTerms = { contractType: "PER_METER", contractRatePerM: 85, c
 const dayR: ContractTerms = { contractType: "DAY_RATE", contractRatePerM: 0, contractDayRate: 4200, projectStart: "2021-01-01" };
 const lump: ContractTerms = { contractType: "LUMP_SUM", contractRatePerM: 0, contractDayRate: 0, projectStart: "2021-01-01" };
 const L = (o: Partial<RateLine>): RateLine => ({ itemCode: "METER_DRILLED", unit: "m", unitRate: 100, effectiveFrom: null, effectiveTo: null, ...o });
-const S = (o: Partial<{ isoDate: string; metres: string | null; workHours: string | null }> = {}) => ({ isoDate: "2021-03-01", metres: "10.00", workHours: "5.00", ...o });
+const S = (o: Partial<{ isoDate: string; metres: string | null; workHours: string | null; packMoves: string | null }> = {}) => ({ isoDate: "2021-03-01", metres: "10.00", workHours: "5.00", ...o });
 
 // units and cents
 assert.equal(canonicalUnit(" Metres "), "m");
@@ -117,5 +117,41 @@ for (let i = 0; i < 5000; i += 1) {
   const one = new D(metres).mul(new D(String(rateM))).toDecimalPlaces(2, D.ROUND_HALF_UP);
   assert.equal(lineCents(metres, rateM), one.gt(0) ? one.toFixed(2) : "0.00");
 }
+
+// ---- Wave 2 lines: RIG_MOVE from the pack-move-set value; STANDBY has no source field ----
+const MV = (o: Partial<RateLine> = {}) => L({ itemCode: "RIG_MOVE", unit: "move", unitRate: 1500, ...o });
+const SB = (o: Partial<RateLine> = {}) => L({ itemCode: "STANDBY", unit: "hr", unitRate: 120, ...o });
+assert.deepEqual(summaryBillable(S({ packMoves: "2.00" }), perM, [L({}), MV()]), { amount: "4000.00", basis: "LINES", unmatched: ["WORK_TIME"], unitMismatch: [] }, "10 m x 100 + 2 moves x 1500");
+assert.deepEqual(summaryBillable(S({ metres: null, workHours: null, packMoves: "1" }), perM, [MV()]), { amount: "1500.00", basis: "LINES", unmatched: [], unitMismatch: [] }, "a move-only day bills the move");
+assert.equal(summaryBillable(S({ metres: null, workHours: null, packMoves: "1" }), perM, [MV({ unit: "moves" })]).amount, "1500.00", "unit synonym: moves");
+assert.equal(summaryBillable(S({ packMoves: "0.00" }), perM, [MV()]).basis, "PER_METER", "no move that day: nothing to bill, contract fallback as before");
+assert.equal(summaryBillable(S({ packMoves: "2" }), perM, [L({})]).amount, "1000.00", "no RIG_MOVE rate in force: the move is not billed, listed as no-rate");
+assert.deepEqual(summaryBillable(S({ packMoves: "2" }), perM, [L({}), MV({ effectiveTo: "2021-02-28" })]).unmatched, ["WORK_TIME", "RIG_MOVE"], "RIG_MOVE rate expired on the summary date");
+assert.deepEqual(summaryBillable(S({ packMoves: "2" }), perM, [L({}), MV({ unit: "hr" })]), { amount: "1000.00", basis: "LINES", unmatched: ["WORK_TIME"], unitMismatch: ["RIG_MOVE"] }, "unit mismatch: REVIEW, adds 0");
+assert.deepEqual(summaryBillable(S({ packMoves: "1.50" }), perM, [L({}), MV()]), { amount: "1000.00", basis: "LINES", unmatched: ["WORK_TIME"], unitMismatch: [], notWhole: ["RIG_MOVE"] }, "a fractional pack-move value is not a move count: REVIEW, adds 0");
+assert.equal(summaryBillable(S({ packMoves: "1.50" }), perM, [L({})]).notWhole, undefined, "no RIG_MOVE rate in force: no review noise");
+assert.deepEqual(summaryBillable(S({ packMoves: "2" }), perM, [L({}), MV({ held: true })]).held, ["RIG_MOVE"], "held FX applies to moves too");
+assert.equal(summaryBillable(S({ packMoves: "2" }), perM, [L({}), MV({ held: true })]).basis, "NONE");
+assert.deepEqual(summaryBillable(S(), perM, [L({}), SB()]), { amount: "1000.00", basis: "LINES", unmatched: ["WORK_TIME"], unitMismatch: [], missingSource: ["STANDBY"] }, "STANDBY in force but no standby field: REVIEW, adds 0");
+assert.deepEqual(summaryBillable(S(), perM, [SB()]).missingSource, ["STANDBY"], "also on the contract fallback path");
+assert.equal(summaryBillable(S(), perM, [SB({ effectiveTo: "2021-02-28" })]).missingSource, undefined, "STANDBY rate not in force: no review");
+assert.equal(summaryBillable(S({ packMoves: "3" }), perM, [L({}), SB(), MV()]).amount, "5500.00", "STANDBY never adds an amount");
+for (let i = 0; i < 1000; i += 1) {
+  const moves = String(Math.floor(rnd() * 40));
+  const rateV = Math.round(rnd() * 3_000_000) / 1000 + (rnd() < 0.3 ? 0.0005 : 0);
+  const ref = new D(moves).mul(new D(String(rateV))).toDecimalPlaces(2, D.ROUND_HALF_UP);
+  const got = summaryBillable(S({ metres: null, workHours: null, packMoves: moves }), perM, [MV({ unitRate: rateV })]).amount;
+  assert.equal(got, ref.gt(0) ? ref.toFixed(2) : "0.00", `move fuzz ${i}: ${moves} x ${rateV}`);
+}
+// import plan: moves are priced at import, listed (row + code only) for review, never re-priced by a rate-card edit
+const withMv = [L({}), MV(), SB()];
+dp = buildDrillPlan(sheet([R({ packMove: "2" }), R({ row: "d0002", hole: "DH-2", packMove: "1.5" })]), ex([], perM, withMv), NOW);
+assert.deepEqual(dp.toAdd.map((a) => [a.billableAmount, a.billableBasis]), [["4000.00", "LINES"], ["1000.00", "LINES"]]);
+assert.deepEqual([dp.billing!.notWhole, dp.billing!.missingSource.length], [[{ row: "d0002", itemCode: "RIG_MOVE" }], 2]);
+assert.deepEqual([drillPlanSummary(dp).notWholeMoveLines, drillPlanSummary(dp).missingSourceLines], [1, 2]);
+dp = buildDrillPlan(sheet([R({ packMove: "2" })]), ex([st({ packMoveSet: "2.00", billableAmount: "4000.00", billableBasis: "LINES" })], perM, [L({}), MV({ unitRate: 9999 })]), NOW);
+assert.deepEqual([dp.exists, dp.corrections.length], [["d0001"], 0], "a priced move row is never re-priced by a rate-card edit");
+dp = buildDrillPlan(sheet([R({ packMove: "3" })]), ex([st({ packMoveSet: "2.00", billableAmount: "4000.00", billableBasis: "LINES" })], perM, withMv), NOW);
+assert.deepEqual(dp.corrections[0].changes.slice(-1), [{ field: "billable_amount", old: "4000.00", new: "5500.00" }], "a corrected move count re-prices");
 
 console.log("billing feed lib: ok");

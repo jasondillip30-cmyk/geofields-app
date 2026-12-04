@@ -34,3 +34,9 @@ the audit log. A priced row is never re-priced by a rate-card edit. stdout shows
 - Scout F2: `GET /api/audit-logs` passes before/after values through `redactCostFields` (`src/lib/cost-visibility.ts`): billable_*,
   rates, contract values, revenue, margin, cost-per-metre keys and `{field, old, new}` changes of those keys show "hidden" to every role
   except ADMIN. The cost toggle (dec4 §1) will drive the same helper.
+
+## LINES also bill RIG_MOVE and STANDBY (feat/wave2-billing-lines)
+Jason's answer to Q2. Same rules as every other line: computed once at import, from the rate card in force on the summary date; a priced row is never re-priced by a rate-card edit; exact half-up money; amounts only in the private diff CSV and under the cost toggle.
+- **RIG_MOVE** (unit `move`, synonyms `moves`): quantity = the summary's `packMoveSet` (sheet column `pack_move_set`, read from "Pack move set"). It is the only move data a summary has. It counts as a number of moves only when it is a whole number; a fraction (it could be hours) is a REVIEW line that adds 0. A rate unit other than `move` is a unit-mismatch REVIEW (adds 0). A held (non-USD, no FX) RIG_MOVE rate leaves the summary NONE, like every other held line.
+- **STANDBY** (unit `hour`): the drilling-summary import has **no standby-hours field** (not in the sheet, `DrillRow`, `StoredSummary` or `DrillingSummary`; only the live drill report has `standbyHours`). So when a STANDBY rate is in force the summary gets a REVIEW line "no source field" and the line adds 0. No field was invented; billing standby needs a new source column (see the report's questions).
+- The CLI prints `REVIEW <row>: ...` (row id and item code only) for both cases, and the plan summary counts `missingSourceLines` and `notWholeMoveLines`. No migration: `packMoveSet` is already a measured field in the compute-once trigger.

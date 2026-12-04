@@ -20,7 +20,7 @@ export type DrillAdd = {
   /** Billing feed: set by the plan when billing terms are loaded; otherwise the row is stored unpriced (0, basis NULL). */
   billableAmount?: string; billableBasis?: BillableBasis | null;
 };
-export type DrillBilling = { priced: number; byBasis: Record<string, number>; unitMismatch: Array<{ row: string; itemCode: string }>; heldFx: Array<{ row: string; itemCode: string }>; noRateLines: number };
+export type DrillBilling = { priced: number; byBasis: Record<string, number>; unitMismatch: Array<{ row: string; itemCode: string }>; heldFx: Array<{ row: string; itemCode: string }>; missingSource: Array<{ row: string; itemCode: string }>; notWhole: Array<{ row: string; itemCode: string }>; noRateLines: number };
 export type DrillPlan = {
   errors: Array<{ row: string; message: string }>;
   toAdd: DrillAdd[];
@@ -190,7 +190,7 @@ export function buildDrillPlan(sheet: DrillSheet, existing: Existing, now: Date 
 }
 
 export function drillPlanSummary(plan: DrillPlan) {
-  return { toAdd: plan.toAdd.length, corrections: plan.corrections.length, ...(plan.billing ? { priced: plan.billing.priced, pricedByBasis: plan.billing.byBasis, unitMismatchLines: plan.billing.unitMismatch.length, heldForFxLines: plan.billing.heldFx.length } : {}), notInFile: plan.notInFile, alreadyImported: plan.exists.length, duplicatesInSheet: plan.duplicates.length, skipped: plan.skipped.length, held: plan.held.length, errors: plan.errors.length, projects: plan.perProject.size };
+  return { toAdd: plan.toAdd.length, corrections: plan.corrections.length, ...(plan.billing ? { priced: plan.billing.priced, pricedByBasis: plan.billing.byBasis, unitMismatchLines: plan.billing.unitMismatch.length, heldForFxLines: plan.billing.heldFx.length, missingSourceLines: plan.billing.missingSource.length, notWholeMoveLines: plan.billing.notWhole.length } : {}), notInFile: plan.notInFile, alreadyImported: plan.exists.length, duplicatesInSheet: plan.duplicates.length, skipped: plan.skipped.length, held: plan.held.length, errors: plan.errors.length, projects: plan.perProject.size };
 }
 
 const MEASURE_FIELDS = new Set(["rig", "from_m", "to_m", "metres", "work_hours", "pack_move_set"]);
@@ -204,18 +204,20 @@ const unpriced = (basis: string | null | undefined) => basis == null || basis ==
  */
 function priceRows(plan: DrillPlan, existing: Existing, stored: StoredSummary[], contentMatched: Array<{ row: string; old: StoredSummary }>, rigCode: (id: string | null) => string | null) {
   const billing = existing.billing!;
-  const out: DrillBilling = { priced: 0, byBasis: {}, unitMismatch: [], heldFx: [], noRateLines: 0 };
+  const out: DrillBilling = { priced: 0, byBasis: {}, unitMismatch: [], heldFx: [], missingSource: [], notWhole: [], noRateLines: 0 };
   const dayOwner = new Map<string, string>();
   for (const x of stored) if (x.billableBasis === "DAY_RATE" && Number(x.billableAmount ?? "0") > 0) dayOwner.set(`${x.projectId}\u0000${x.isoDate}`, x.id);
-  const price = (row: string, x: { projectId: string; isoDate: string; metres: string | null; workHours: string | null }, owner: string) => {
+  const price = (row: string, x: { projectId: string; isoDate: string; metres: string | null; workHours: string | null; packMoveSet: string | null }, owner: string) => {
     const contract = billing.contracts.get(x.projectId);
     if (!contract) return { amount: "0.00", basis: "NONE" as BillableBasis };
     const key = `${x.projectId}\u0000${x.isoDate}`;
     const taken = dayOwner.has(key) && dayOwner.get(key) !== owner;
-    const r = summaryBillable({ isoDate: x.isoDate, metres: x.metres, workHours: x.workHours }, contract, billing.rates.get(x.projectId) ?? [], taken);
+    const r = summaryBillable({ isoDate: x.isoDate, metres: x.metres, workHours: x.workHours, packMoves: x.packMoveSet }, contract, billing.rates.get(x.projectId) ?? [], taken);
     if (r.basis === "DAY_RATE" && Number(r.amount) > 0) dayOwner.set(key, owner);
     for (const code of r.unitMismatch) out.unitMismatch.push({ row, itemCode: code });
     for (const code of r.held ?? []) out.heldFx.push({ row, itemCode: code });
+    for (const code of r.missingSource ?? []) out.missingSource.push({ row, itemCode: code });
+    for (const code of r.notWhole ?? []) out.notWhole.push({ row, itemCode: code });
     out.noRateLines += r.unmatched.length && r.basis === "LINES" ? r.unmatched.length : 0;
     out.priced += 1;
     out.byBasis[r.basis] = (out.byBasis[r.basis] ?? 0) + 1;

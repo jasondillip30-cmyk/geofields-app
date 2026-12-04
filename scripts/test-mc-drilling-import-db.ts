@@ -392,6 +392,26 @@ async function main() {
     const fxDry2 = await asA(() => dryRunDrillSheet(db, sheet(fxRows)));
     assert.deepEqual(fxDry2.corrections[0].changes, [{ field: "billable_amount", old: "0.00", new: "1000.00" }, { field: "billable_basis", old: "NONE", new: "LINES" }]);
 
+    // Wave 2 lines: RIG_MOVE bills from the pack-move-set value; STANDBY has no source field (REVIEW, adds 0)
+    const lnp = await asA(() => db.project.create({ data: { clientId: cx.id, name: "Lines Pit", location: "L", startDate: new Date("2020-01-01"), contractRatePerM: 85 } }));
+    await asA(() => db.projectBillingRateItem.createMany({ data: [
+      { projectId: lnp.id, itemCode: "METER_DRILLED", label: "Metres", unit: "m", unitRate: 100 },
+      { projectId: lnp.id, itemCode: "RIG_MOVE", label: "Rig move", unit: "move", unitRate: 1500 },
+      { projectId: lnp.id, itemCode: "STANDBY", label: "Standby", unit: "hour", unitRate: 120 }
+    ] }));
+    const lnRows = [R({ row: "d0001", project: "Lines Pit", date: "2021-05-01", hole: "LN-1", packMove: "2" }), R({ row: "d0002", project: "Lines Pit", date: "2021-05-02", hole: "LN-2", packMove: "1.5" })];
+    const lnDry = await asA(() => dryRunDrillSheet(db, sheet(lnRows)));
+    assert.deepEqual(lnDry.toAdd.map((a) => a.billableAmount), ["4000.00", "1000.00"], "10 m x 100 + 2 moves x 1500; a fractional pack-move value adds 0");
+    assert.deepEqual([lnDry.billing!.notWhole, lnDry.billing!.missingSource.map((m) => m.itemCode)], [[{ row: "d0002", itemCode: "RIG_MOVE" }], ["STANDBY", "STANDBY"]]);
+    await asA(() => applyDrillSheet(db, sheet(lnRows), { companyId: COMPANY_A, actor, sheetSha256: "a5".repeat(32), now: NOW }));
+    const lnStored = await base.drillingSummary.findMany({ where: { projectId: lnp.id }, orderBy: { workDate: "asc" } });
+    assert.deepEqual(lnStored.map((x) => [x.billableAmount.toString(), x.billableBasis]), [["4000", "LINES"], ["1000", "LINES"]]);
+    const lnAudit = await base.auditLog.findFirstOrThrow({ where: { module: "drilling-import", entityId: COMPANY_A }, orderBy: { createdAt: "desc" } });
+    assert.ok(!/4000|1500/.test(lnAudit.description ?? ""), "no amounts in the batch description");
+    await base.projectBillingRateItem.updateMany({ where: { projectId: lnp.id, itemCode: "RIG_MOVE" }, data: { unitRate: 9999 } });
+    const lnDry2 = await asA(() => dryRunDrillSheet(db, sheet(lnRows)));
+    assert.deepEqual([lnDry2.corrections.length, lnDry2.toAdd.length], [0, 0], "a priced move row is not re-priced by a rate-card edit");
+
     // the API never returns the amount
     const apiSrc = fs.readFileSync("src/app/api/drilling-summaries/route.ts", "utf8");
     assert.match(apiSrc, /costsVisible \? \{ billableAmount/, "the summaries API returns the amount only when the cost toggle allows (test-mc-drilling-summaries-screen, test-mc-cost-visibility)");

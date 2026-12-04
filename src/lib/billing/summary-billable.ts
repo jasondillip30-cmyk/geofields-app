@@ -16,12 +16,14 @@
 export type BillableBasis = "LINES" | "PER_METER" | "DAY_RATE" | "LUMP_SUM" | "NONE";
 export type RateLine = { itemCode: string; unit: string; unitRate: number; effectiveFrom: string | null; effectiveTo: string | null; held?: boolean };
 export type ContractTerms = { contractType: "PER_METER" | "DAY_RATE" | "LUMP_SUM"; contractRatePerM: number; contractDayRate: number; projectStart: string };
-export type SummaryMeasures = { isoDate: string; metres: string | null; workHours: string | null };
-export type SummaryBillable = { amount: string; basis: BillableBasis; unmatched: string[]; unitMismatch: string[]; held?: string[] };
+export type SummaryMeasures = { isoDate: string; metres: string | null; workHours: string | null; packMoves?: string | null };
+/** missingSource: a rate is in force for a code whose quantity the summary cannot supply (STANDBY: the import has no standby-hours field). notWhole: RIG_MOVE rate in force but the pack-move value is not a whole number of moves. Both add 0 and are REVIEW lines. */
+export type SummaryBillable = { amount: string; basis: BillableBasis; unmatched: string[]; unitMismatch: string[]; held?: string[]; missingSource?: string[]; notWhole?: string[] };
 
 const UNIT_SYNONYMS: Record<string, string> = {
   m: "m", metre: "m", meter: "m", metres: "m", meters: "m", mtr: "m",
-  hr: "hr", hrs: "hr", hour: "hr", hours: "hr", h: "hr"
+  hr: "hr", hrs: "hr", hour: "hr", hours: "hr", h: "hr",
+  move: "move", moves: "move"
 };
 export function canonicalUnit(unit: string): string {
   const u = unit.trim().toLowerCase();
@@ -73,12 +75,32 @@ export const lineCents = (quantity: string | number, rate: string | number) => d
 /** Kept for callers: half-up to cents of a number via its decimal text (no float multiply). */
 export const toCents = (value: number) => (Number.isFinite(value) ? decToCents(toDec(value)) : "0.00");
 
+const isWhole = (d: Dec) => d.n % POW10(d.s) === 0n;
+
+/** Billable lines a summary supplies: METER_DRILLED x metres, WORK_TIME x work hours, RIG_MOVE x pack-move value (whole moves only). STANDBY has no source field. */
 export function summaryBillable(s: SummaryMeasures, contract: ContractTerms, rates: readonly RateLine[], dayRateAlreadyTaken = false): SummaryBillable {
+  return summaryBillableLines(s, contract, rates, dayRateAlreadyTaken);
+}
+
+function summaryBillableLines(s: SummaryMeasures, contract: ContractTerms, rates: readonly RateLine[], dayRateAlreadyTaken: boolean): SummaryBillable {
   const inForce = new Map(ratesInForce(rates, s.isoDate, contract.projectStart).map((r) => [r.itemCode, r]));
+  const move = toDec(s.packMoves);
+  const moveWhole = isWhole(move);
   const derived = [
     { itemCode: "METER_DRILLED", unit: "m", quantity: toDec(s.metres) },
-    { itemCode: "WORK_TIME", unit: "hr", quantity: toDec(s.workHours) }
+    { itemCode: "WORK_TIME", unit: "hr", quantity: toDec(s.workHours) },
+    // RIG_MOVE: the only move data a summary has is the "pack move set" number; it counts as moves only when it is whole (a fraction is hours or a typo: review).
+    { itemCode: "RIG_MOVE", unit: "move", quantity: moveWhole ? move : { n: 0n, s: 0 } }
   ].filter((l) => positive(l.quantity));
+  const review: Pick<SummaryBillable, "missingSource" | "notWhole"> = {
+    ...(inForce.has("STANDBY") ? { missingSource: ["STANDBY"] } : {}),
+    ...(inForce.has("RIG_MOVE") && positive(move) && !moveWhole ? { notWhole: ["RIG_MOVE"] } : {})
+  };
+  const r = pricedLines(s, contract, derived, inForce, dayRateAlreadyTaken);
+  return { ...r, ...review };
+}
+
+function pricedLines(s: SummaryMeasures, contract: ContractTerms, derived: Array<{ itemCode: string; unit: string; quantity: Dec }>, inForce: Map<string, RateLine>, dayRateAlreadyTaken: boolean): SummaryBillable {
   const withRate = derived.filter((l) => inForce.has(l.itemCode));
   const unmatched = derived.filter((l) => !inForce.has(l.itemCode)).map((l) => l.itemCode);
   // Sentinel SF: a line in force whose rate is held (non-USD, no booked FX rate) leaves the summary unpriced (NONE, re-priceable once the
