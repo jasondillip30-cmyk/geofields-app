@@ -19,6 +19,9 @@ export const PREVIEW_DB_HOST_ENV = "GEOFIELDS_PREVIEW_DB_HOST";
 /** Optional: the production Neon project id. A matching NEON_PROJECT_ID is refused. Never printed. */
 export const PROD_NEON_PROJECT_ID_ENV = "GEOFIELDS_PROD_NEON_PROJECT_ID";
 
+/** Connection-string query parameters that change where the client connects (libpq, node-postgres and the Prisma engine honour them). */
+const HOST_OVERRIDE_PARAMS: ReadonlySet<string> = new Set(["host", "hostaddr", "socket", "service"]);
+
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "host.docker.internal"]);
 
 const URL_ENV_KEYS = [
@@ -57,6 +60,18 @@ export function parseDatabaseUrl(value: string): Pick<DatabaseTarget, "host" | "
   const host = normalizeHost(parsed.hostname);
   if (!host) {
     throw new Error("Database guard refused: a connection string has no host.");
+  }
+  // F2 (Scout, Sentinel): the database client lets a query parameter replace the host named in front of the path, so the host this guard
+  // checks could be a different one from the host the client connects to. Refused outright, whatever the value, the case of the name or
+  // how often it is repeated (the clients disagree on which repeat wins). A comma or a percent sign in the host part is a multi-host or
+  // an encoded host: refused too, because the client may try any of them.
+  for (const name of parsed.searchParams.keys()) {
+    if (HOST_OVERRIDE_PARAMS.has(name.trim().toLowerCase())) {
+      throw new Error(`Database guard refused: a connection string uses the "${name.trim().toLowerCase()}" query parameter, which would override the host being checked.`);
+    }
+  }
+  if (/[,%]/.test(parsed.hostname)) {
+    throw new Error("Database guard refused: a connection string names more than one host (or an encoded host).");
   }
   const database = decodeURIComponent(parsed.pathname.replace(/^\//, "")).split("?")[0] || "";
   return { host, database };
@@ -277,7 +292,11 @@ export function scrubHosts(text: string, env: Env = process.env): string {
   };
   for (const key of URL_ENV_KEYS) {
     const value = env[key]?.trim();
-    if (value) tryAdd(() => normalizeHost(new URL(value).hostname));
+    if (!value) continue;
+    tryAdd(() => normalizeHost(new URL(value).hostname));
+    // A refused `?host=` / `?hostaddr=` value is still a host name that must not reach a log.
+    tryAdd(() => normalizeHost(new URL(value).searchParams.get("host") ?? ""));
+    tryAdd(() => normalizeHost(new URL(value).searchParams.get("hostaddr") ?? ""));
   }
   for (const key of HOST_ENV_KEYS) {
     const value = env[key]?.trim();
