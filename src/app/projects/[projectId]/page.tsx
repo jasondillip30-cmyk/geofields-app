@@ -5,7 +5,11 @@ import { notFound } from "next/navigation";
 import { AccessGate } from "@/components/layout/access-gate";
 import { ProjectFinancialOverview } from "@/components/modules/project-financial-overview";
 import { ProjectCloseAction } from "@/components/modules/project-close-action";
+import { DensityView } from "@/components/layout/density-view";
+import { ProjectSimpleSummary } from "@/components/modules/project-simple-summary";
 import { Card } from "@/components/ui/card";
+import { canAccess } from "@/lib/auth/permissions";
+import { projectOverviewLinks } from "@/lib/project-overview";
 import { DataTable } from "@/components/ui/table";
 import { formatCurrency } from "@/lib/utils";
 import { requirePagePermission } from "@/lib/auth/page-session";
@@ -70,44 +74,69 @@ async function ProjectWorkspacePage({
   // dec4 §1 cost toggle, decided on the server: when costs are hidden no rate or contract value is rendered or passed to a client component.
   const money = projectPageMoney(project, costsVisible);
 
-  return (
-    <AccessGate denyBehavior="redirect" permission="projects:view">
-      <div className="gf-page-stack">
+  const canRecordDrilling = status === "ACTIVE" && Boolean(project.assignedRig || project.backupRig) && canAccess(session.role, "drilling:submit");
+  const canManage = canAccess(session.role, "projects:manage");
+  const links = projectOverviewLinks({ projectId: project.id, money: money.visible, canManage });
+
+  // Simple (every phone, and laptops set to Simple): the Profit card first (money only), ONE main action, then a plain list of links.
+  const simple = (
+    <div className="gf-page-stack" data-testid="project-simple">
+      <section>
+        <h2 className="font-display text-2xl font-semibold text-ink-900">{project.name}</h2>
+        <p className="text-sm text-clear-muted">
+          {project.client.name} • {project.location}
+        </p>
+      </section>
+      {money.visible ? (
+        <AccessGate permission="finance:view">
+          <ProjectSimpleSummary projectId={project.id} />
+        </AccessGate>
+      ) : null}
+      {canRecordDrilling ? <ProjectRecordDrilling projectId={project.id} reportsHref={drillingReportsHref} /> : null}
+      <ul className="overflow-hidden rounded-card bg-white shadow-card" data-testid="project-links">
+        {links.map((link) => (
+          <li key={link.key} className="border-b border-clear-hairline/60 last:border-b-0">
+            <Link href={link.href} className="flex min-h-[52px] items-center justify-between px-5 text-base text-clear-text">
+              {link.label}
+              <span aria-hidden className="text-clear-muted">›</span>
+            </Link>
+          </li>
+        ))}
+        <li className="border-t border-clear-hairline/60 px-5 py-3">
+          <Link href="/projects" className="text-sm font-medium text-link underline-offset-2 hover:underline">
+            Back to projects
+          </Link>
+        </li>
+      </ul>
+      {status !== "COMPLETED" ? <ProjectCloseAction projectId={project.id} /> : null}
+    </div>
+  );
+
+  // Detailed (laptop only): the full overview, as before. It reads the same money decision (`money`), so costs OFF means no money here either.
+  const detailed = (
+      <div className="gf-page-stack" data-testid="project-detailed">
         <section className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-2xl text-ink-900">{project.name}</h2>
-            <p className="text-sm text-ink-600">
+            <h2 className="font-display text-2xl font-semibold text-ink-900">{project.name}</h2>
+            <p className="text-sm text-clear-muted">
               {project.client.name} • {project.location}
             </p>
           </div>
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            {status === "ACTIVE" && (project.assignedRig || project.backupRig) && (
-              <AccessGate permission="drilling:submit">
-                <ProjectRecordDrilling projectId={project.id} reportsHref={drillingReportsHref} />
-              </AccessGate>
-            )}
-            <Link
-              href={spendingHref}
-              className="rounded-md border border-slate-200 px-3 py-1.5 text-sm font-medium text-ink-700 hover:bg-slate-50"
-            >
+            {canRecordDrilling ? <ProjectRecordDrilling projectId={project.id} reportsHref={drillingReportsHref} /> : null}
+            <Link href={spendingHref} className="gf-btn-secondary">
               Open Spending
             </Link>
-            <Link
-              href={drillingReportsHref}
-              className="rounded-md border border-slate-200 px-3 py-1.5 text-sm font-medium text-ink-700 hover:bg-slate-50"
-            >
+            <Link href={drillingReportsHref} className="gf-btn-secondary">
               Open Drilling reports
             </Link>
-            <AccessGate permission="projects:manage">
-              <Link
-                href={`/projects/setup?editProjectId=${project.id}`}
-                className="rounded-md border border-brand-200 bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-800 hover:bg-brand-100"
-              >
+            {canManage ? (
+              <Link href={`/projects/setup?editProjectId=${project.id}`} className="gf-btn-secondary">
                 Edit project setup
               </Link>
-            </AccessGate>
+            ) : null}
             {status !== "COMPLETED" && <ProjectCloseAction projectId={project.id} />}
-            <Link href="/projects" className="text-sm text-brand-700 underline-offset-2 hover:underline">
+            <Link href="/projects" className="text-sm font-medium text-link underline-offset-2 hover:underline">
               Back to projects
             </Link>
           </div>
@@ -135,7 +164,7 @@ async function ProjectWorkspacePage({
               ["Assigned rig", project.assignedRig?.rigCode || "Unassigned"],
               ["Backup rig", project.backupRig?.rigCode || "Unassigned"],
               ["Project type", formatProjectType(project.contractType)],
-              ["Contract rate", money.visible ? formatProjectContractRateDisplay(project) : "Hidden"],
+              ...(money.visible ? [["Contract rate", formatProjectContractRateDisplay(project)]] : []), // no placeholder dollar row for a viewer without money access
               ["Start date", formatDate(project.startDate)],
               ["Scheduled end date", project.endDate ? formatDate(project.endDate) : "-"],
               ...(closedAt ? [["Closed on", formatDate(closedAt)]] : []),
@@ -163,6 +192,11 @@ async function ProjectWorkspacePage({
           )}
         </Card>
       </div>
+  );
+
+  return (
+    <AccessGate denyBehavior="redirect" permission="projects:view">
+      <DensityView simple={simple} detailed={detailed} />
     </AccessGate>
   );
 }
