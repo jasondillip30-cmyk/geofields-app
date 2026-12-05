@@ -590,12 +590,13 @@ export function logLookupStagesFromQr(qrValue: Record<string, unknown>) {
   }
 }
 
-export function apiError(status: number, message: string) {
+export function apiError(status: number, message: string, code?: string) {
   return NextResponse.json(
     {
       success: false,
       error: message,
-      message
+      message,
+      ...(code ? { code } : {})
     },
     { status }
   );

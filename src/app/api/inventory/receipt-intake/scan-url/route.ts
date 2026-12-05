@@ -97,8 +97,9 @@ async function handlePOST(request: NextRequest) {
     const auth = await requireAnyApiPermission(request, ["inventory:view", "requisitions:view"]);
     if (!auth.ok) {
       const status = auth.response.status;
-      const message = status === 401 ? "Unauthorized" : "Forbidden";
-      return apiError(status, message);
+      const body = (await auth.response.clone().json().catch(() => null)) as { message?: string; code?: string } | null;
+      const message = status === 401 ? "Unauthorized" : (body?.message ?? "Forbidden");
+      return apiError(status, message, body?.code);
     }
 
     const body = await request.json().catch(() => null);

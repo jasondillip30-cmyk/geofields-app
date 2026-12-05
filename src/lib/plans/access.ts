@@ -193,7 +193,7 @@ export function rigCapRefusal(row: CompanyPlanSnapshot, nextCount: number): { me
   return { message: `Your ${planByCode(code).name} plan allows up to ${cap} rigs. Upgrade to add another.` };
 }
 
-const PLAN_WRITE = [/^\/api\/plans(?:\/|$)/, /^\/api\/billing(?:\/|$)/, /^\/api\/platform(?:\/|$)/];
+const PLAN_WRITE = [/^\/api\/plans(?:\/|$)/, /^\/api\/platform(?:\/|$)/];
 const SETUP_WRITE = [
   /^\/api\/company-setup(?:\/|$)/,
   /^\/api\/invites(?:\/|$)/,

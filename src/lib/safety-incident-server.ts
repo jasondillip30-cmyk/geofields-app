@@ -5,17 +5,18 @@ import { enterRequestCompanyContext } from "@/lib/db/company-context";
 import { prisma } from "@/lib/prisma";
 import { isSafetyReviewerEligible } from "@/lib/safety-incident-policy";
 import { isActiveMember } from "@/lib/auth/member-rules";
+import { assertCompanyWritable } from "@/lib/plans/assert-company-writable";
 
 export const safetyResponse = (body: object, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 
 export class SafetyInputError extends Error {
-  constructor(message: string, public status = 400) { super(message); }
+  constructor(message: string, public status = 400, public code?: string) { super(message); }
 }
 
 export function safetyFailure(error: unknown) {
   return error instanceof SafetyInputError
-    ? safetyResponse({ message: error.message }, error.status)
+    ? safetyResponse({ message: error.message, ...(error.code ? { code: error.code } : {}) }, error.status)
     : safetyResponse({ message: "The safety record could not be saved or loaded. Try again." }, 500);
 }
 
@@ -28,6 +29,11 @@ export async function safetyActor(request: NextRequest) {
   if (active.status === "needs_2fa_enrollment") throw new SafetyInputError("Set up your authenticator app to continue.", 403);
   if (active.status !== "active") throw new SafetyInputError("Sign in to continue.", 401);
   const session = active.session;
+  const writable = await assertCompanyWritable(request, session.companyId);
+  if (!writable.ok) {
+    const body = (await writable.response.clone().json().catch(() => null)) as { message?: string; code?: string } | null;
+    throw new SafetyInputError(body?.message ?? "This company is read-only.", writable.response.status, body?.code);
+  }
   const user = await prisma.user.findUnique({
     where: { id: session.userId },
     select: { id: true, role: true, isActive: true, status: true, isSafetyReviewer: true, fullName: true }

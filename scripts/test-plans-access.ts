@@ -80,6 +80,8 @@ assert.equal(evaluateWrite(expired, now, true, "GET", "/api/drill-reports").ok, 
 assert.equal(evaluateWrite(expired, now, true, "POST", "/api/reports/export").ok, true);
 assert.equal(evaluateWrite(expired, now, true, "GET", "/api/clients").ok, true);
 assert.ok(evaluateWrite(expired, now, true, "POST", "/api/expenses").message);
+assert.equal(evaluateWrite(expired, now, true, "POST", "/api/billing").ok, false, "there is no /api/billing route; the dead exemption is gone");
+assert.equal(evaluateWrite(expired, now, true, "POST", "/api/safety-incidents").ok, false);
 
 const afterExtendOnExpiry = extendTrial(expired, now);
 assert.equal(companyAccess(afterExtendOnExpiry, now, true).kind, "trial");

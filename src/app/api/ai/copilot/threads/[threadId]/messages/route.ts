@@ -16,6 +16,7 @@ import {
   toThreadSummaryDto
 } from "@/lib/ai/copilot-chat";
 import { getActiveSessionFromRequest } from "@/lib/auth/active-session";
+import { refuseUnlessCompanyWritable } from "@/lib/plans/assert-company-writable";
 import { prisma } from "@/lib/prisma";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
@@ -27,6 +28,8 @@ async function handlePOST(
   if (!session) {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
+  const refused = await refuseUnlessCompanyWritable(request, session.companyId);
+  if (refused) return refused;
 
   const { threadId } = await params;
   if (!threadId) {

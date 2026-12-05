@@ -343,8 +343,9 @@ async function handlePOST(request: NextRequest) {
     const auth = await requireAnyApiPermission(request, ["inventory:view", "requisitions:view"]);
     if (!auth.ok) {
       const status = auth.response.status;
-      const message = status === 401 ? "Unauthorized" : "Forbidden";
-      return apiError(status, message);
+      const body = (await auth.response.clone().json().catch(() => null)) as { message?: string; code?: string } | null;
+      const message = status === 401 ? "Unauthorized" : (body?.message ?? "Forbidden");
+      return apiError(status, message, body?.code);
     }
 
     // Wave 1 (Sentinel block 8 should-fix): too many scans waiting on this instance: refuse before the upload is read or stored.

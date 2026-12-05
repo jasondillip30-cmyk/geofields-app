@@ -15,6 +15,9 @@ import { POST as billingAction } from "../src/app/api/platform/companies/[compan
 import { POST as createClient } from "../src/app/api/clients/route";
 import { GET as listClients } from "../src/app/api/clients/route";
 import { POST as createRig } from "../src/app/api/rigs/route";
+import { POST as createSafetyIncident } from "../src/app/api/safety-incidents/route";
+import { POST as createCopilotThread } from "../src/app/api/ai/copilot/threads/route";
+import { POST as extractReceipt } from "../src/app/api/inventory/receipt-intake/extract/route";
 import { isCompanyPlansEnabled } from "../src/lib/feature-flags";
 import { GEOFIELDS_COMPANY_ID, GEOFIELDS_PILOT_ENDS_AT } from "../src/lib/plans/access";
 import { loadCompanyPlan } from "../src/lib/plans/company-plans";
@@ -90,6 +93,17 @@ async function main() {
     assert.equal(write.status, 403);
     const writeBody = await write.json();
     assert.equal(writeBody.code, "upgrade_required");
+
+    const safety = await createSafetyIncident(fx.req("/api/safety-incidents", tAdmin, "POST", { title: "Should be refused" }));
+    assert.equal(safety.status, 403, "safety writes must honor the plan lock: " + (await safety.clone().text()));
+    assert.equal((await safety.json()).code, "upgrade_required");
+    const copilot = await createCopilotThread(fx.req("/api/ai/copilot/threads", tAdmin, "POST", { title: "Should be refused" }));
+    assert.equal(copilot.status, 403, "copilot writes must honor the plan lock: " + (await copilot.clone().text()));
+    assert.equal((await copilot.json()).code, "upgrade_required");
+    const extract = await extractReceipt(fx.req("/api/inventory/receipt-intake/extract", tAdmin, "POST", {}));
+    assert.equal(extract.status, 403);
+    const extractBody = await extract.json();
+    assert.equal(extractBody.code, "upgrade_required", "receipt-intake 403 must include the plan code: " + JSON.stringify(extractBody));
 
     const restart = await startTrialRoute(fx.req("/api/plans/start-trial", tAdmin, "POST", { planCode: "starter", interval: "monthly" }));
     assert.equal(restart.status, 400, "only one self-serve trial per company: " + (await restart.clone().text()));

@@ -16,3 +16,9 @@ export async function assertCompanyWritable(request: NextRequest, companyId: str
     response: NextResponse.json({ message: decision.message, code: decision.code }, { status: decision.status })
   };
 }
+
+/** Returns the refusal Response, or null when the company may write. */
+export async function refuseUnlessCompanyWritable(request: NextRequest, companyId: string) {
+  const decision = await assertCompanyWritable(request, companyId);
+  return decision.ok ? null : decision.response;
+}
