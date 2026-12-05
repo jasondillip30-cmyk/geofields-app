@@ -22,8 +22,9 @@ assert.equal(parseRateArgs(["import", "--company=acme", "--sheet=/tmp/x.csv", "-
 assert.equal(parseDecimal("1,250.5"), "1250.5");
 assert.equal(parseDecimal("85"), "85");
 // F-M2: normal form, so 70 / 70.0 / 70.00 are one value
-assert.deepEqual(["70.00", "70.0", "70", "070.000", "1,250.50", "0.50", "100.00", "0.00", "85.0000000", "1.100000"].map((v) => parseDecimal(v)), ["70", "70", "70", "70", "1250.5", "0.5", "100", "0", "85", "1.1"]);
-assert.equal(parseDecimal("1.1000001"), null, "more than 6 significant decimals is still refused");
+assert.deepEqual(["70.00", "70.0", "70", "070.000", "1,250.50", "0.50", "100.00", "0.00", "85.000000", "1.100000"].map((v) => parseDecimal(v)), ["70", "70", "70", "70", "1250.5", "0.5", "100", "0", "85", "1.1"]);
+assert.equal(parseDecimal("85.0000000"), null, "7 decimals as written is refused even when the 7th is a zero (the message says up to 6)");
+assert.equal(parseDecimal("1.1000001"), null, "more than 6 decimals is refused");
 for (const bad of ["", "-1", "1e3", "1.2345678", "abc", "1,25", "0x10", " "]) assert.equal(parseDecimal(bad), null, bad);
 assert.ok(decEq("85", 85.0) && decEq("1930.215", 1930.215) && !decEq("85", "85.01"));
 assert.equal(convertToUsd("230000", "2300", 6), "100");
@@ -53,6 +54,12 @@ const C = (o: Partial<RateRow> = {}): RateRow => R({ kind: "contract", itemCode:
 const sheet = (rows: RateRow[]) => ({ company: "acme", rows });
 const fx2300 = { fx: (c: string) => (c === "TZS" ? { rate: "2300", rateDate: "2020-01-01", source: "BOT" } : null) };
 
+// decimals: the limit is enforced on what was typed (6 for rates and money, 2 for depths and estimates); the message says "up to 6"
+for (const [text, dp, want] of [["85.123456", 6, "85.123456"], ["85.1234567", 6, null], ["85.1234560", 6, null], ["85.12345600", 6, null], ["0.0000001", 6, null], ["70.00", 6, "70"], ["70.000000", 6, "70"], ["1,234.5", 6, "1234.5"], ["50.00", 2, "50"], ["50.000", 2, null], ["0.125", 2, null]] as const) {
+  assert.equal(parseDecimal(text, dp), want, `parseDecimal(${text}, ${dp})`);
+}
+for (const bad of ["85.1234567", "85.1234560"]) assert.match(buildRatePlan(sheet([R({ rate: bad })]), existing()).errors[0].message, /up to 6 decimals/, `rate ${bad} refused with the 6-decimal message`);
+assert.equal(buildRatePlan(sheet([R({ rate: "85.123456" })]), existing()).errors.length, 0);
 let p = buildRatePlan(sheet([R()]), existing());
 assert.deepEqual(p.errors, []);
 assert.deepEqual([p.toAddRates.length, p.toAddRates[0].itemCode, p.toAddRates[0].label, p.toAddRates[0].unit, p.toAddRates[0].unitRate, p.toAddRates[0].effectiveFrom, p.toAddRates[0].originalCurrency, p.toAddRates[0].fxRate], [1, "METER_DRILLED", "Drilled meters", "meter", "85", null, "USD", null], "blank effective_from stays NULL (= project start); label defaults from the built-in; USD has no FX");

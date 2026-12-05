@@ -40,7 +40,7 @@ const normCode = (value: string) => value.trim().toUpperCase().replace(/[^A-Z0-9
 
 // ---- exact decimals (no float arithmetic) ----
 const POW = (k: number) => 10n ** BigInt(k);
-/** A plain decimal in NORMAL form (F-M2): thousands commas removed, trailing fractional zeros dropped, so 70, 70.0 and 70.00 are one value and compare equal as text too. At most maxDp significant decimals. */
+/** A plain decimal in NORMAL form (F-M2): thousands commas removed, trailing fractional zeros dropped, so 70, 70.0 and 70.00 are one value and compare equal as text too. At most maxDp decimals AS WRITTEN (trailing zeros beyond maxDp are refused, not silently dropped). */
 export function parseDecimal(text: string, maxDp = 6): string | null {
   const t = text.trim();
   if (!t) return null;
@@ -48,8 +48,9 @@ export function parseDecimal(text: string, maxDp = 6): string | null {
   const m = /^(\d+)(?:\.(\d+))?$/.exec(clean);
   if (!m) return null;
   const whole = m[1].replace(/^0+(?=\d)/, "");
+  // The limit applies to what was TYPED: 1.1234560 has 7 decimals and is refused (the message says "up to 6"); only then are trailing zeros dropped (70.00 -> 70).
+  if ((m[2] ?? "").length > maxDp) return null;
   const frac = (m[2] ?? "").replace(/0+$/, "");
-  if (frac.length > maxDp) return null;
   return frac ? `${whole}.${frac}` : whole;
 }
 export const decEq = (a: string | number, b: string | number) => { const x = toDec(a), y = toDec(b); return x.n * POW(y.s) === y.n * POW(x.s); };
