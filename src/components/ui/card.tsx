@@ -42,9 +42,9 @@ export function Card({ title, subtitle, children, className, action, onClick, cl
   return (
     <section
       className={cn(
-        "min-w-0 rounded-2xl border border-slate-200/90 bg-white/95 p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_14px_28px_rgba(15,23,42,0.06)] md:p-4 lg:p-5",
+        "min-w-0 rounded-card bg-white p-4 shadow-card md:p-5 lg:p-6",
         interactive &&
-          "group cursor-pointer transition-all duration-200 ease-out hover:-translate-y-[1px] hover:border-brand-200/80 hover:shadow-[0_4px_14px_rgba(15,23,42,0.08),0_22px_36px_rgba(15,23,42,0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300",
+          "group cursor-pointer transition-shadow duration-200 ease-out hover:shadow-[0_2px_4px_rgba(0,0,0,0.06),0_14px_32px_rgba(0,0,0,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-link",
         className
       )}
       onClick={interactive ? handleClick : undefined}
@@ -54,9 +54,9 @@ export function Card({ title, subtitle, children, className, action, onClick, cl
       aria-label={interactive ? clickLabel || (title ? `${title} details` : "View details") : undefined}
     >
       {(title || compactSubtitle || action) && (
-        <div className="mb-3 flex items-start justify-between gap-3 border-b border-slate-100 pb-2.5">
+        <div className="mb-3 flex items-start justify-between gap-3">
           <div className="min-w-0">
-            {title && <h3 className="text-[14px] font-semibold tracking-tight text-ink-900 sm:text-[15px]">{title}</h3>}
+            {title && <h3 className="text-base font-semibold tracking-tight text-ink-900 sm:text-[17px]">{title}</h3>}
             {compactSubtitle ? (
               <p
                 className="mt-0.5 text-xs leading-4 text-slate-600"
@@ -100,9 +100,9 @@ interface MetricCardProps {
 
 const toneClass: Record<NonNullable<MetricCardProps["tone"]>, string> = {
   neutral: "text-ink-700",
-  good: "text-emerald-700",
-  warn: "text-amber-700",
-  danger: "text-red-700"
+  good: "text-[#248a3d]",
+  warn: "text-[#b25000]",
+  danger: "text-[#d70015]"
 };
 
 export function MetricCard({
@@ -119,7 +119,7 @@ export function MetricCard({
   const content = (
     <>
       <p className="break-words text-[13px] font-semibold uppercase tracking-wide text-slate-600 sm:text-xs">{label}</p>
-      <p className="mt-1.5 text-[1.72rem] font-semibold tracking-tight text-ink-900">{value}</p>
+      <p className="mt-1.5 text-[1.9rem] font-semibold tabular-nums tracking-tight text-ink-900">{value}</p>
       {change && <p className={cn("mt-2 text-sm font-medium", toneClass[tone])}>{change}</p>}
       {!interactive && href && (
         <p className={cn("mt-3 text-xs font-medium", interactive ? "text-brand-700" : "text-slate-400")}>
@@ -137,7 +137,7 @@ export function MetricCard({
     return (
       <Link
         href={href}
-        className="group relative block cursor-pointer rounded-xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03),0_8px_18px_rgba(15,23,42,0.05)] transition-all duration-200 ease-out hover:-translate-y-[1px] hover:border-brand-200 hover:shadow-[0_4px_14px_rgba(15,23,42,0.09)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 sm:p-5"
+        className="group relative block cursor-pointer rounded-card bg-white p-4 shadow-card transition-shadow duration-200 ease-out hover:shadow-[0_2px_4px_rgba(0,0,0,0.06),0_14px_32px_rgba(0,0,0,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-link sm:p-5"
       >
         {ctaVariant === "icon" && (
           <>
@@ -156,7 +156,7 @@ export function MetricCard({
   }
 
   return (
-    <div className={cn("rounded-xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-5", href && "opacity-75")}>
+    <div className={cn("rounded-card bg-white p-4 shadow-card sm:p-5", href && "opacity-75")}>
       {content}
     </div>
   );

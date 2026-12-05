@@ -5,23 +5,37 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        // Redesign A "Clear": the old blue brand scale is now the Gevro black accent scale, so every existing brand-* class
+        // (buttons, chips, rings) turns black/grey without a per-screen edit. 700 = the action colour #000000.
         brand: {
-          50: "#eef6ff",
-          100: "#d8eaff",
-          200: "#b8d8ff",
-          300: "#89bdff",
-          400: "#569bff",
-          500: "#347eff",
-          600: "#1e63f5",
-          700: "#184ee0",
-          800: "#1a43b5",
-          900: "#1c3d8e"
+          50: "#f5f5f7",
+          100: "#ececef",
+          200: "#d2d2d7",
+          300: "#a1a1a6",
+          400: "#6e6e73",
+          500: "#3a3a3c",
+          600: "#1d1d1f",
+          700: "#000000",
+          800: "#000000",
+          900: "#000000"
+        },
+        // System blue is for links and focus rings only.
+        link: "#0071e3",
+        clear: {
+          page: "#f5f5f7",
+          card: "#ffffff",
+          text: "#1d1d1f",
+          muted: "#6e6e73",
+          hairline: "#d2d2d7",
+          good: "#34c759",
+          warn: "#ff9f0a",
+          bad: "#ff3b30"
         },
         ink: {
-          900: "#1d222b",
-          800: "#2e3744",
-          700: "#414d5e",
-          600: "#58667a"
+          900: "#1d1d1f",
+          800: "#2c2c2e",
+          700: "#48484a",
+          600: "#6e6e73"
         },
         accent: {
           sand: "#f5f1e7",
@@ -31,18 +45,19 @@ const config: Config = {
         }
       },
       boxShadow: {
-        card: "0 6px 20px rgba(29, 34, 43, 0.08)"
+        card: "0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06)"
       },
       borderRadius: {
         xl: "1rem",
-        "2xl": "1.25rem"
+        "2xl": "1.25rem",
+        card: "1.125rem"
       },
       fontFamily: {
-        sans: ["var(--font-manrope)", "sans-serif"],
-        display: ["var(--font-space-grotesk)", "sans-serif"]
+        sans: ["var(--font-outfit)", "system-ui", "sans-serif"],
+        display: ["var(--font-outfit)", "system-ui", "sans-serif"]
       },
       backgroundImage: {
-        "app-gradient": "linear-gradient(160deg, #f8fbff 0%, #e9f0ff 42%, #f7f4ec 100%)"
+        "app-gradient": "linear-gradient(#f5f5f7, #f5f5f7)"
       }
     }
   },

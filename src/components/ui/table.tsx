@@ -36,11 +36,11 @@ export function DataTable({
   return (
     <div
       className={cn(
-        "max-w-full overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03),0_6px_14px_rgba(15,23,42,0.04)]",
+        "max-w-full overflow-hidden rounded-card bg-white shadow-card",
         className
       )}
     >
-      <div className="space-y-2 p-2 md:hidden">
+      <div className="space-y-2 p-2 lg:hidden">
         {rows.length === 0 ? (
           <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-3 text-xs text-slate-600">
             No rows available.
@@ -55,7 +55,7 @@ export function DataTable({
                 id={rowIds?.[rowIndex]}
                 onClick={onRowClick ? () => onRowClick(rowIndex) : undefined}
                 className={cn(
-                  "space-y-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]",
+                  "space-y-2 rounded-card bg-clear-page px-3.5 py-3",
                   onRowClick ? "cursor-pointer transition-colors hover:bg-brand-50/35" : "",
                   rowClassName,
                   rowClassNames?.[rowIndex]
@@ -83,9 +83,9 @@ export function DataTable({
         )}
       </div>
 
-      <div className="hidden overflow-x-auto md:block">
+      <div className="hidden overflow-x-auto lg:block">
         <table className="min-w-full text-left">
-          <thead className={cn("border-b border-slate-200/85 bg-slate-50/90", stickyHeader && "sticky top-0 z-10")}>
+          <thead className={cn("border-b border-clear-hairline bg-clear-page", stickyHeader && "sticky top-0 z-10")}>
             <tr>
               {columns.map((column, columnIndex) => (
                 <th key={`column-${columnIndex}`} className={headerCellClassName}>

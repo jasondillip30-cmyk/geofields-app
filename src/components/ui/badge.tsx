@@ -6,11 +6,12 @@ interface BadgeProps {
 }
 
 const toneStyles: Record<NonNullable<BadgeProps["tone"]>, string> = {
-  blue: "border border-brand-200 bg-brand-50 text-brand-800",
-  green: "border border-emerald-200 bg-emerald-50 text-emerald-800",
-  amber: "border border-amber-200 bg-amber-50 text-amber-800",
-  red: "border border-red-200 bg-red-50 text-red-800",
-  slate: "border border-slate-200 bg-slate-100 text-slate-700"
+  // status pills: soft fill, no border; status colours are functional (green / amber / red), the neutral pills are grey.
+  blue: "bg-clear-page text-clear-text",
+  green: "bg-[#34c759]/15 text-[#248a3d]",
+  amber: "bg-[#ff9f0a]/15 text-[#b25000]",
+  red: "bg-[#ff3b30]/12 text-[#d70015]",
+  slate: "bg-clear-page text-clear-muted"
 };
 
 export function Badge({ children, tone = "slate" }: BadgeProps) {

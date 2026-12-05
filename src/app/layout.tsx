@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Manrope, Space_Grotesk } from "next/font/google";
+import { Outfit } from "next/font/google";
 import type { ReactNode } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -14,15 +14,10 @@ import { resolveActiveSessionToken } from "@/lib/auth/active-session";
 import { BRAND } from "@/lib/brand";
 import type { UserRole } from "@/lib/types";
 
-const manrope = Manrope({
+// Redesign A: Outfit is the one UI font (brand guide; replaces the earlier two-font pairing). Loaded with next/font/google, as before.
+const outfit = Outfit({
   subsets: ["latin"],
-  variable: "--font-manrope",
-  display: "swap"
-});
-
-const spaceGrotesk = Space_Grotesk({
-  subsets: ["latin"],
-  variable: "--font-space-grotesk",
+  variable: "--font-outfit",
   display: "swap"
 });
 
@@ -46,7 +41,7 @@ export default async function RootLayout({
   const initialUser = await resolveInitialRoleUser();
 
   return (
-    <html lang="en" className={`${manrope.variable} ${spaceGrotesk.variable}`}>
+    <html lang="en" className={outfit.variable}>
       {/* Scout F1: Next 15.5 streams metadata tags into <body> on these dynamic pages, where Chrome ignores a
           manifest link, so the main app was not installable. The manifest link is placed in <head> here (same
           /manifest.webmanifest from src/app/manifest.ts; its id and start_url are unchanged). */}
