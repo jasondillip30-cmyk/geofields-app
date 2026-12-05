@@ -1,5 +1,6 @@
 // Safety hours and rates screen: formatting, permission gating, and nav placement. Pure (no DB).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   canManageSafetyHours,
@@ -10,6 +11,7 @@ import {
   hoursMutationError,
   hoursScopeLabel,
   hoursSourceLabel,
+  shouldScrollHoursBanner,
   showHoursEditor,
   utcMonthPeriod
 } from "../src/lib/safety/hours-screen";
@@ -71,5 +73,13 @@ assert.equal(core[core.indexOf("Safety Incidents") + 1], "Hours and rates", "nav
 for (const [mode, labels] of Object.entries(MODE_VISIBLE_NAV_LABELS)) {
   assert.equal(labels.includes("Hours and rates"), labels.includes("Safety Incidents"), `${mode}: hours nav only where safety nav already exists`);
 }
+
+assert.equal(shouldScrollHoursBanner("Enter hours worked", ""), true, "an error is scrolled into view");
+assert.equal(shouldScrollHoursBanner("", "Hours worked saved."), true, "a success notice is scrolled into view");
+assert.equal(shouldScrollHoursBanner("", ""), false);
+assert.equal(shouldScrollHoursBanner(null, undefined), false);
+const pageSource = readFileSync(new URL("../src/app/safety-incidents/hours/page.tsx", import.meta.url), "utf8");
+assert.match(pageSource, /scrollIntoView/, "the page scrolls the banners into view");
+assert.match(pageSource, /shouldScrollHoursBanner\(error, notice\)/);
 
 console.log("safety hours screen passed: n/a formatting, Admin/reviewer gate, 403/409 messages, nav only next to Safety Incidents");

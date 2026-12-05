@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { DataTable } from "@/components/ui/table";
 import {
@@ -10,6 +10,7 @@ import {
   hoursMutationError,
   hoursScopeLabel,
   hoursSourceLabel,
+  shouldScrollHoursBanner,
   showHoursEditor,
   utcMonthPeriod
 } from "@/lib/safety/hours-screen";
@@ -58,6 +59,12 @@ export default function SafetyHoursPage() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const banners = useRef<HTMLDivElement>(null);
+
+  // F-L7: at phone width the form is far below the banners, so bring a new message into view.
+  useEffect(() => {
+    if (shouldScrollHoursBanner(error, notice)) banners.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [error, notice]);
 
   const projectName = useCallback(
     (id: string | null) => (id ? projects.find((project) => project.id === id)?.name : null) ?? null,
@@ -255,16 +262,18 @@ export default function SafetyHoursPage() {
         </p>
       </header>
 
-      {error && (
-        <div role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-900">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm text-ink-800">
-          {notice}
-        </p>
-      )}
+      <div ref={banners} className="scroll-mt-28 space-y-2">
+        {error && (
+          <div role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-900">
+            {error}
+          </div>
+        )}
+        {notice && (
+          <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm text-ink-800">
+            {notice}
+          </p>
+        )}
+      </div>
       {loading && <p role="status">Loading rates...</p>}
 
       <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">

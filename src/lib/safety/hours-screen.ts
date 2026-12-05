@@ -57,3 +57,8 @@ export function showHoursEditor(role: UserRole | string | null | undefined, canM
   void role;
   return canManageHours === true;
 }
+
+/** F-L7: scroll the banner area into view whenever there is an error or a notice to read. */
+export function shouldScrollHoursBanner(error: string | null | undefined, notice: string | null | undefined) {
+  return Boolean(error?.trim() || notice?.trim());
+}
