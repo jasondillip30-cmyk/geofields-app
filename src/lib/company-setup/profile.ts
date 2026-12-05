@@ -3,7 +3,6 @@
 // read-only on the scoped client, written once at creation by src/lib/auth/accounts/company-create.ts).
 import type { CompanyStatus } from "@prisma/client";
 
-import { SINGLE_COMPANY_ID } from "@/lib/db/company-context";
 import { isIso3166Alpha2 } from "@/lib/company-setup/iso-3166-1-alpha-2";
 
 /**
@@ -67,7 +66,8 @@ export function companyNameKey(name: string) {
 }
 
 /** Reserved exact names (F-CC6): company #1's login code, the product name, and operator words. Compared after NFKC, trim, and spacing/case fold. */
-const RESERVED_COMPANY_NAME_KEYS = new Set([SINGLE_COMPANY_ID.replace(/^cmp_/, ""), "gevro", "admin", "support"]);
+const COMPANY_ONE_CODE = "geofields";
+const RESERVED_COMPANY_NAME_KEYS = new Set([COMPANY_ONE_CODE, "gevro", "admin", "support"]);
 
 export function reservedNameKey(name: string) {
   return name.normalize("NFKC").replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "").trim().replace(/\s+/g, " ").toLowerCase();
