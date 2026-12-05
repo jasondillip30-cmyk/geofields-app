@@ -35,6 +35,13 @@ export type CompanyDetailsInput = CompanyProfile & { name: string };
 const NAME_MAX = 120;
 const OPTIONAL_MAX = 64;
 
+/** C0 (including TAB/CR/LF), DEL, C1, and bidirectional format controls. Rejected in company names (F-CC2). */
+const CONTROL_AND_BIDI = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
+
+export function companyNameHasControlOrBidi(value: string) {
+  return CONTROL_AND_BIDI.test(value);
+}
+
 function text(value: unknown, max: number) {
   if (typeof value !== "string") return null;
   const trimmed = value.trim().replace(/\s+/g, " ");
@@ -60,8 +67,12 @@ export function companyNameKey(name: string) {
 export function parseCompanyDetails(body: unknown): { ok: true; value: CompanyDetailsInput } | { ok: false; errors: Record<string, string> } {
   const record = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
   const errors: Record<string, string> = {};
-  const name = text(record.name, NAME_MAX);
-  if (!name || name.length < 2) errors.name = "Enter the company name (2 to 120 characters).";
+  const nameRaw = typeof record.name === "string" ? record.name : "";
+  if (companyNameHasControlOrBidi(nameRaw)) {
+    errors.name = "Enter the company name without control or hidden formatting characters.";
+  }
+  const name = errors.name ? null : text(record.name, NAME_MAX);
+  if (!errors.name && (!name || name.length < 2)) errors.name = "Enter the company name (2 to 120 characters).";
   const countryRaw = typeof record.country === "string" ? record.country.trim().toUpperCase() : "";
   if (!/^[A-Z]{2}$/.test(countryRaw)) errors.country = "Choose the country.";
   const currency = typeof record.defaultCurrency === "string" ? record.defaultCurrency.trim().toUpperCase() : "";

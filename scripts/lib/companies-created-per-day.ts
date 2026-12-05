@@ -1,5 +1,17 @@
 // Read-only listing of companies whose createdAt falls in the last N days. SELECT / findMany only.
+// CLI output escapes C0/C1/bidi so a company name cannot hijack the operator terminal (F-CC2).
 import type { PrismaClient } from "@prisma/client";
+
+const CONTROL_AND_BIDI = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+
+/** Visible escapes for control and bidi characters in CLI output (never print them raw). */
+export function escapeCliText(value: string) {
+  return value.replace(CONTROL_AND_BIDI, (ch) => {
+    const code = ch.charCodeAt(0);
+    return code <= 0xff ? `\\x${code.toString(16).padStart(2, "0")}` : `\\u${code.toString(16).padStart(4, "0")}`;
+  });
+}
+
 
 export type CreatedCompanyRow = {
   id: string;
