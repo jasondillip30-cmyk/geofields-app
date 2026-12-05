@@ -51,9 +51,9 @@ async function main() {
   assert.deepEqual([projectPageMoney(pj, true).visible, projectPageMoney(pj, true).primaryContractRate, projectPageMoney(pj, true).rateOf(pj.billingRateItems[0])], [true, 120, 120]);
   assert.deepEqual([projectPageMoney(pj, false).visible, projectPageMoney(pj, false).primaryContractRate, projectPageMoney(pj, false).rateOf(pj.billingRateItems[0])], [false, null, null], "hidden: no rate reaches the page");
   assert.deepEqual(["ADMIN", "MANAGER", "OFFICE", "STAFF"].map((r) => rigFinancialsVisible(r, false)), [false, false, false, false], "a forced-OFF Admin gets no rig revenue/expenses/profit");
-  assert.deepEqual(["ADMIN", "STAFF", "MECHANIC", "FIELD"].map((r) => rigFinancialsVisible(r, true)), [true, true, false, false], "Mechanic/Field rule unchanged");
+  assert.deepEqual(["ADMIN", "MANAGER", "OFFICE", "STAFF", "MECHANIC", "FIELD"].map((r) => rigFinancialsVisible(r, true)), [true, true, true, false, false, false], "Mechanic/Field rule unchanged; F-ST1: STAFF has no finance:view, so costs ON still shows no money");
   const projectPage = fs.readFileSync("src/app/projects/[projectId]/page.tsx", "utf8");
-  assert.match(projectPage, /costsVisible = await canSeeCosts\(session\.role\)/, "project page decides on the server");
+  assert.match(projectPage, /costsVisible = pageMoneyVisible\(session\.role, await canSeeCosts\(session\.role\)\)/, "project page decides on the server (finance:view and the toggle)");
   assert.match(projectPage, /projectPageMoney\(project, costsVisible\)/);
   // cleanup: the money is not READ when costs are OFF (the query shape comes from one helper; the page must use it, decide BEFORE the query, and not select a rate itself)
   assert.ok(projectPage.indexOf("canSeeCosts(session.role)") < projectPage.indexOf("prisma.project.findUnique"), "project page: the cost decision comes BEFORE the project query");
