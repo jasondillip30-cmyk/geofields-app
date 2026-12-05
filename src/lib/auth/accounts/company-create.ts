@@ -14,16 +14,16 @@
 // account belongs to, and the creation throttle (cc:/cci:, 1 day). The caller then switches the session in through
 // the normal switchCompany (new LoginSession, current counters).
 import { randomBytes } from "node:crypto";
-import { Prisma } from "@prisma/client";
+import { Prisma, type UserRole } from "@prisma/client";
 
 import { MEMBERSHIP_NO_PASSWORD } from "@/lib/auth/accounts/joining";
 import { recordAccountEvent } from "@/lib/auth/accounts/events";
 import {
   companyCodeFromName, companyNameKey, companySettingsJsonWithProfile, NEW_COMPANY_INITIAL_STATUS, parseCompanyDetails,
-  type CompanyDetailsInput
+  readCompanyProfile, type CompanyDetailsInput, type CompanyProfile
 } from "@/lib/company-setup/profile";
 import { EMPTY_SETUP_WIZARD_STATE, SETUP_WIZARD_SETTING_KEY } from "@/lib/company-setup/wizard";
-import { runAsNewCompany } from "@/lib/db/company-context";
+import { requireCompanyId, runAsNewCompany } from "@/lib/db/company-context";
 import { COMPANY_CREATE_THROTTLED_MESSAGE, companyCreateThrottleKeys, reserveCompanyCreate } from "@/lib/db/login-throttle";
 import { unscopedPrisma } from "@/lib/db/unscoped";
 
@@ -31,7 +31,7 @@ export type CreateCompanyResult =
   | { ok: true; companyId: string; membershipId: string; companyName: string }
   | { ok: false; status: 400 | 401 | 403 | 409 | 429; message: string; code?: string; errors?: Record<string, string> };
 
-const DUPLICATE_NAME_MESSAGE = "You already belong to a company with this name. Choose another name.";
+export const DUPLICATE_NAME_MESSAGE = "You already belong to a company with this name. Choose another name.";
 
 class DuplicateNameError extends Error {}
 
@@ -103,5 +103,65 @@ export async function createCompanyForAccount(input: { accountId: string; body: 
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" && attempt < 3) continue;
       throw error;
     }
+  }
+}
+
+
+/**
+ * An Admin of the current company edits its details (Frankie, Dec 5). The company id comes only from the session
+ * context (requireCompanyId), never from the body, so this cannot write another company. Company is a read-only
+ * global model on the scoped client, so the write uses the unscoped client with `where: { id: companyId }`.
+ * Name uniqueness: the create rule applied to every current ACTIVE Admin of this company (including the actor) —
+ * the new name must not match another company any of those accounts still belongs to. The company code is not
+ * changed. settingsJson is merged so other keys are kept. AuditLog company_profile_updated holds before/after
+ * details only (no secrets).
+ */
+export type UpdateCompanyProfileResult =
+  | { ok: true; name: string; code: string; profile: CompanyProfile }
+  | { ok: false; status: 400 | 409; message: string; errors?: Record<string, string> };
+
+async function nameTakenForCompanyAdmins(db: Pick<Prisma.TransactionClient, "user">, companyId: string, name: string) {
+  const key = companyNameKey(name);
+  const admins = await db.user.findMany({
+    where: { companyId, role: "ADMIN", status: "ACTIVE", isActive: true, accountId: { not: null } },
+    select: { accountId: true }
+  });
+  const accountIds = [...new Set(admins.map((row) => row.accountId).filter((id): id is string => Boolean(id)))];
+  if (accountIds.length === 0) return false;
+  const rows = await db.user.findMany({
+    where: { accountId: { in: accountIds }, status: { not: "REMOVED" }, companyId: { not: companyId } },
+    select: { company: { select: { id: true, name: true } } }
+  });
+  return rows.some((row) => row.company.id !== companyId && companyNameKey(row.company.name) === key);
+}
+
+export async function updateCompanyProfile(input: { actor: { id: string; name: string; role: UserRole }; body: unknown }): Promise<UpdateCompanyProfileResult> {
+  const parsed = parseCompanyDetails(input.body);
+  if (!parsed.ok) return { ok: false, status: 400, message: "Check the highlighted company details.", errors: parsed.errors };
+  const companyId = requireCompanyId("update company profile");
+  try {
+    return await unscopedPrisma.$transaction(async (tx) => {
+      const current = await tx.company.findUnique({ where: { id: companyId }, select: { id: true, name: true, code: true, settingsJson: true } });
+      if (!current || current.id !== companyId) throw new Error("Company not found in this session.");
+      if (await nameTakenForCompanyAdmins(tx, companyId, parsed.value.name)) throw new DuplicateNameError();
+      const { name, ...profile } = parsed.value;
+      const before = { name: current.name, ...(readCompanyProfile(current.settingsJson) ?? {}) };
+      await tx.company.update({
+        where: { id: companyId },
+        data: { name, settingsJson: companySettingsJsonWithProfile(profile, current.settingsJson) }
+      });
+      await tx.auditLog.create({
+        data: {
+          companyId, module: "company", entityType: "company", entityId: companyId, action: "company_profile_updated",
+          description: `${input.actor.name} updated the company details.`,
+          beforeValueJson: JSON.stringify(before), afterValueJson: JSON.stringify({ name, ...profile }),
+          actorId: input.actor.id, actorName: input.actor.name, actorRole: input.actor.role
+        }
+      });
+      return { ok: true as const, name, code: current.code, profile };
+    });
+  } catch (error) {
+    if (error instanceof DuplicateNameError) return { ok: false, status: 409, message: DUPLICATE_NAME_MESSAGE, errors: { name: DUPLICATE_NAME_MESSAGE } };
+    throw error;
   }
 }

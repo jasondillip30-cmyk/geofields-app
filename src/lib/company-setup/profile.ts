@@ -93,8 +93,15 @@ export function readCompanyProfile(settingsJson: string | null | undefined): Com
   }
 }
 
-export function companySettingsJsonWithProfile(profile: CompanyProfile) {
-  return JSON.stringify({ profile });
+export function companySettingsJsonWithProfile(profile: CompanyProfile, existingJson?: string | null) {
+  let existing: Record<string, unknown> = {};
+  if (existingJson) {
+    try {
+      const parsed = JSON.parse(existingJson) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) existing = parsed as Record<string, unknown>;
+    } catch { /* start from a bare profile if the stored JSON is not an object */ }
+  }
+  return JSON.stringify({ ...existing, profile });
 }
 
 /**

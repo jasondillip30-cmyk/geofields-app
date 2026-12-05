@@ -30,7 +30,7 @@ const ROUTES: Array<[string, string]> = [
   ["POST", "/api/clients"], ["POST", "/api/expenses"], ["PATCH", "/api/expenses/x1/status"], ["POST", "/api/inventory/movements"],
   ["PUT", "/api/admin/settings"], ["DELETE", "/api/projects/p1"], ["POST", "/API/clients"],
   // Post-launch item 3: create a company, the setup wizard, Admin step-down.
-  ["POST", "/api/companies"], ["POST", "/api/company-setup"], ["POST", "/api/members/step-down"]
+  ["POST", "/api/companies"], ["POST", "/api/company-setup"], ["PATCH", "/api/company-setup/profile"], ["POST", "/api/members/step-down"]
 ];
 
 async function mw(method: string, path: string, headers: Record<string, string>) {

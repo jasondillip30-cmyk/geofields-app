@@ -106,6 +106,7 @@
     "scripts/test-mc-safety-hours.ts": "multi-company test (dec4 §4 LTIFR/TRIFR hours): base client seeds two companies, members, projects and safety incidents and reads SafetyHoursWorked / AuditLog back",
     "scripts/test-mc-drilling-summaries-screen.ts": "multi-company test: base client seeds two companies, projects, a rig and synthetic DrillingSummary rows for the read-only screen API",
     "scripts/test-mc-create-company.ts": "multi-company test (post-launch item 3): base client seeds accounts and a GeoFields client, reads Company, User, LoginSession, AuditLog, AppSetting, AccountEvent and LoginThrottle rows of the created companies",
-    "scripts/test-mc-admin-step-down.ts": "multi-company test (Admin step-down): base client seeds companies and memberships, reads User and AuditLog rows and counts Admins"
+    "scripts/test-mc-admin-step-down.ts": "multi-company test (Admin step-down): base client seeds companies and memberships, reads User and AuditLog rows and counts Admins",
+    "scripts/test-mc-company-profile-edit.ts": "multi-company test (company profile edit): base client seeds companies and memberships, reads Company and AuditLog rows"
   }
 }
