@@ -163,7 +163,7 @@ const cli = spawnSync(
   process.execPath,
   ["--import", "tsx", resolve("scripts/lib/assert-local-db.ts")],
   {
-    env: { PATH: process.env.PATH, DATABASE_URL: remoteUrl },
+    env: { PATH: process.env.PATH, NODE_ENV: "test", DATABASE_URL: remoteUrl },
     encoding: "utf8"
   }
 );
@@ -180,7 +180,7 @@ const cliOk = spawnSync(
   process.execPath,
   ["--import", "tsx", resolve("scripts/lib/assert-local-db.ts")],
   {
-    env: { PATH: process.env.PATH, DATABASE_URL: localUrl },
+    env: { PATH: process.env.PATH, NODE_ENV: "test", DATABASE_URL: localUrl },
     encoding: "utf8"
   }
 );
