@@ -104,6 +104,8 @@
     "scripts/test-mc-cost-audit-redaction-db.ts": "multi-company test: base client seeds receipt, movement and requisition audit rows, then reads /api/audit-logs with costs OFF",
     "scripts/test-mc-cost-visibility.ts": "multi-company test (dec4 §1 cost toggle): base client seeds two companies, members of every role, a drilling report and audit rows, and reads CostVisibilitySetting / AuditLog to check the audited change",
     "scripts/test-mc-safety-hours.ts": "multi-company test (dec4 §4 LTIFR/TRIFR hours): base client seeds two companies, members, projects and safety incidents and reads SafetyHoursWorked / AuditLog back",
-    "scripts/test-mc-drilling-summaries-screen.ts": "multi-company test: base client seeds two companies, projects, a rig and synthetic DrillingSummary rows for the read-only screen API"
+    "scripts/test-mc-drilling-summaries-screen.ts": "multi-company test: base client seeds two companies, projects, a rig and synthetic DrillingSummary rows for the read-only screen API",
+    "scripts/test-mc-create-company.ts": "multi-company test (post-launch item 3): base client seeds accounts and a GeoFields client, reads Company, User, LoginSession, AuditLog, AppSetting, AccountEvent and LoginThrottle rows of the created companies",
+    "scripts/test-mc-admin-step-down.ts": "multi-company test (Admin step-down): base client seeds companies and memberships, reads User and AuditLog rows and counts Admins"
   }
 }
