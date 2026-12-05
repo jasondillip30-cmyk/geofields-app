@@ -4,13 +4,14 @@
 // LoginThrottle and src/lib/db/login-throttle.ts leaves this working. Keys are SHA-256 hashes, prefixed by type; no
 // raw account id, IP or challenge id is stored. Rolling 15-minute windows, a 15-minute lock when a cap is reached.
 // - t:  `v2|2fa|accountId`, 5 wrong codes (TOTP and recovery codes share it), across IPs;
-// - ti: `v2|2fa|accountId|ip`, 5 (skipped when the IP is unknown);
+// - ti: `v2|2fa|accountId|ip`, 5 (skipped when the IP is unknown; IPv6 is keyed by /64 via throttleIpBucket, F-CC8);
 // - tc: the login challenge (`cid`), 5 attempts (login step 2 only);
 // - tu: a login challenge that has been used once successfully (single use, Sentinel finding 6).
 // Every check reserves its slot first (one locked step), so a parallel burst gets exactly `cap` tries; a correct
 // code clears t: and ti:. Callers answer a locked key with the same 429 whatever the account.
 import { createHash } from "node:crypto";
 
+import { throttleIpBucket } from "@/lib/db/login-throttle";
 import { unscopedPrisma } from "@/lib/db/unscoped";
 
 export const AUTH_THROTTLE = {
@@ -37,7 +38,6 @@ export function attemptClientIp(request: Request) {
   return forwarded || UNKNOWN_IP;
 }
 
-const knownIp = (ip: string) => (ip && ip !== UNKNOWN_IP && ip !== "-" ? ip : null);
 
 type ThrottleRow = { keyHash: string; failures: number; expired: boolean; locked: boolean };
 
@@ -103,7 +103,7 @@ export type TwoFactorThrottleKeys = { account: string; accountIp: string | null;
 
 /** Keys for one second-factor check (spec 3.1 `t:` / `ti:`; `tc:` is the per-challenge attempt cap). */
 export function twoFactorThrottleKeys(input: { accountId: string; ip: string; challengeId?: string | null }): TwoFactorThrottleKeys {
-  const ip = knownIp(input.ip.trim());
+  const ip = throttleIpBucket(input.ip);
   return {
     account: "t:" + sha256(`v2|2fa|${input.accountId}`),
     accountIp: ip ? "ti:" + sha256(`v2|2fa|${input.accountId}|${ip}`) : null,
