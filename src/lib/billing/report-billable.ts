@@ -10,6 +10,8 @@
 // - A line whose rate in force is HELD (non-USD with no booked fxRate) leaves the whole report unpriced (amount 0, basis NONE), exactly like the drilling summaries:
 //   it is never priced as USD, never falls back, and the other lines are not billed alone.
 // - The report has NO billable lines: the legacy contract fallback, which is the old behaviour: metres x Project.contractRatePerM (whatever the contract type).
+// - A report dated BEFORE the project start stays unpriced (amount 0, basis NONE), including when it would otherwise have used the contract fallback, and is
+//   flagged beforeProjectStart so it is not a silent 0. The flag is carried next to the other review flags (noRate, unitMismatch, held).
 import { addDec, canonicalUnit, decToCents, mulDec, normalizeItemCode, ratesInForce, toDec, type RateLine } from "./summary-billable";
 
 export type ReportRateRow = { itemCode: string; unit: string; unitRate: number; effectiveFrom: Date | string | null; effectiveTo: Date | string | null; originalCurrency?: string | null; fxRate?: unknown | null };
@@ -24,9 +26,30 @@ export type ReportBillable = {
   unitMismatch: string[];
   /** Line item codes whose rate in force is held (non-USD, no booked FX rate): the report is left unpriced. */
   held: string[];
+  /** Set when the report date is before the project start: unpriced and flagged for review (not a silent 0). */
+  beforeProjectStart?: boolean;
 };
 
-const isoDay = (d: Date | string) => (typeof d === "string" ? d.slice(0, 10) : d.toISOString().slice(0, 10));
+export const isoDay = (d: Date | string) => (typeof d === "string" ? d.slice(0, 10) : d.toISOString().slice(0, 10));
+
+/** A stored amount (including a priced 0) is shown as-is. Only a missing amount (legacy rows that were never priced) is recomputed at list time. */
+export function hasStoredBillableAmount(value: unknown): value is number {
+  return value != null && value !== "" && Number.isFinite(Number(value));
+}
+
+export function isBeforeProjectStart(reportDate: Date | string, projectStart: Date | string | null | undefined): boolean {
+  return Boolean(projectStart) && isoDay(reportDate) < isoDay(projectStart as Date | string);
+}
+
+/** The review-flag payload already used on the audit row (noRate / unitMismatch / held); beforeProjectStart is included when set. */
+export function unpricedFlags(pricing: Pick<ReportBillable, "noRate" | "unitMismatch" | "held" | "beforeProjectStart">) {
+  return {
+    noRate: pricing.noRate,
+    unitMismatch: pricing.unitMismatch,
+    held: pricing.held,
+    ...(pricing.beforeProjectStart ? { beforeProjectStart: true as const } : {})
+  };
+}
 
 export function priceReportBillable(input: {
   reportDate: Date | string;
@@ -36,6 +59,9 @@ export function priceReportBillable(input: {
   metres: number;
   contractRatePerM: number;
 }): ReportBillable {
+  if (isBeforeProjectStart(input.reportDate, input.projectStart)) {
+    return { amount: "0.00", basis: "NONE", noRate: [], unitMismatch: [], held: [], beforeProjectStart: true };
+  }
   const lines = Array.isArray(input.lines) ? input.lines : [];
   if (lines.length === 0) {
     // Legacy contract fallback (the old calculator's behaviour, kept): metres x contractRatePerM; a bad value is 0.

@@ -156,6 +156,7 @@ async function getHandler(request: NextRequest) {
       ? prisma.project.findUnique({
           where: { id: projectId },
           select: {
+            startDate: true,
             contractType: true,
             contractRatePerM: true,
             contractDayRate: true,
@@ -169,6 +170,10 @@ async function getHandler(request: NextRequest) {
                 label: true,
                 unit: true,
                 unitRate: true,
+                effectiveFrom: true,
+                effectiveTo: true,
+                originalCurrency: true,
+                fxRate: true,
                 drillingStageLabel: true,
                 depthBandStartM: true,
                 depthBandEndM: true,
@@ -285,7 +290,8 @@ async function getHandler(request: NextRequest) {
   const revenueBreakdown = projectRateCard
     ? calculateProjectRevenueFromBillableLines({
         approvedReports: reports,
-        activeRateItems: projectRateCard.billingRateItems
+        activeRateItems: projectRateCard.billingRateItems,
+        projectStart: projectRateCard.startDate
       }).lineItems
     : [];
 

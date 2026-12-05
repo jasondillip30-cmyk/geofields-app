@@ -6,7 +6,7 @@ import { redactCostFields } from "@/lib/cost-visibility";
 import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { canUseElevatedDrillingEdit } from "@/lib/auth/approval-policy";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
-import { priceReportBillable, reportRateSelect } from "@/lib/billing/report-billable";
+import { priceReportBillable, reportRateSelect, unpricedFlags } from "@/lib/billing/report-billable";
 import {
   parseDrillReportBillableLinesInput,
   replaceDrillReportBillableLines,
@@ -267,7 +267,7 @@ async function handlePATCH(
         fromMeter,
         toMeter
       })
-    : { lines: [], error: null };
+    : { lines: existing.billableLines, error: null };
   if (validatedBillableLinesResult.error) {
     return NextResponse.json({ message: validatedBillableLinesResult.error }, { status: 400 });
   }
@@ -275,7 +275,8 @@ async function handlePATCH(
   const totalMetersFromInput = toNumber(body?.totalMetersDrilled);
   const totalMetersDrilled = totalMetersFromInput > 0 ? totalMetersFromInput : Math.max(0, toMeter - fromMeter);
   const reportDate = new Date(date);
-  // Wave 2 live pricing: the rate lines in force on the (new) report date, recomputed because the report itself is being edited. See docs/billing-live-pricing.md.
+  // Wave 2 live pricing: the rate lines in force on the (new) report date, recomputed because the report itself is being edited.
+  // A PATCH that omits billableLines keeps the stored lines and prices those (it no longer falls back to the contract rate).
   const pricing = priceReportBillable({
     reportDate, projectStart: project.startDate, lines: validatedBillableLinesResult.lines, rates: activeRateItems,
     metres: totalMetersDrilled, contractRatePerM: project.contractRatePerM
@@ -338,7 +339,7 @@ async function handlePATCH(
         action: "edit",
         description: `${auth.session.name} edited Drilling Report ${reportId}.`,
         before: reportAuditSnapshot(existing),
-        after: { ...reportAuditSnapshot(next), billableBasis: pricing.basis, unpriced: { noRate: pricing.noRate, unitMismatch: pricing.unitMismatch, held: pricing.held } },
+        after: { ...reportAuditSnapshot(next), billableBasis: pricing.basis, unpriced: unpricedFlags(pricing) },
         actor: auditActorFromSession(auth.session)
       });
 
@@ -354,7 +355,7 @@ async function handlePATCH(
     throw error;
   }
 
-  return NextResponse.json(redactCostFields({ data: updated }, await canSeeCosts(auth.session.role))); // dec4 §1 cost toggle
+  return NextResponse.json(redactCostFields({ data: { ...updated, unpriced: unpricedFlags(pricing) } }, await canSeeCosts(auth.session.role))); // dec4 §1 cost toggle
 }
 
 function toNumber(value: unknown) {

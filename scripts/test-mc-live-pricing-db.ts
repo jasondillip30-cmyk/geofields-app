@@ -9,6 +9,7 @@ import * as costRoute from "../src/app/api/admin/cost-visibility/route";
 import * as auditLogs from "../src/app/api/audit-logs/route";
 import * as reports from "../src/app/api/drilling-reports/route";
 import * as reportById from "../src/app/api/drilling-reports/[reportId]/route";
+import * as spendingSummary from "../src/app/api/spending/summary/route";
 import { redactCostFields } from "../src/lib/cost-visibility";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
@@ -93,23 +94,59 @@ async function main() {
     const editAudit = await base.auditLog.findFirstOrThrow({ where: { entityId: r1, action: "edit" }, orderBy: { createdAt: "desc" } });
     assert.equal(JSON.parse(editAudit.afterValueJson!).billableBasis, "LINES");
 
-    // ---- a rate-card edit does NOT touch a stored price; the list recomputes from the rate in force on each report's date ----
+    // ---- a rate-card edit does NOT touch a stored price; the list shows the STORED amount (it only recomputes when nothing is stored) ----
     await base.projectBillingRateItem.update({ where: { id: meterLine.id }, data: { unitRate: 150 } });
     assert.equal(await stored(r1), 493.8, "stored price unchanged by the rate edit");
     assert.equal(await stored(mixed), 1234.5);
     const listed = await call(admin.id, "/api/drilling-reports", reports.GET as never);
     const amountOf = (id: string) => (listed.body!.data as Json[]).find((r) => r.id === id)!.billableAmount;
-    assert.equal(amountOf(r1), 600, "list (read-time, as before): the current rate line value on the report date, 4 m x 150");
+    assert.equal(amountOf(r1), 493.8, "list shows the stored amount, not 4 m x the edited 150 (the old list showed 600)");
     await base.projectBillingRateItem.update({ where: { id: meterLine.id }, data: { unitRate: 123.45 } });
     const listed2 = await call(admin.id, "/api/drilling-reports", reports.GET as never);
     const dated = (id: string) => (listed2.body!.data as Json[]).find((r) => r.id === id)!.billableAmount;
-    assert.deepEqual([dated(r1), dated(w1), dated(legacy), dated(lateStandby)], [493.8, 203.75, 77.7, 60.5], "list prices each report with the rate in force on its own date");
+    assert.deepEqual([dated(r1), dated(w1), dated(legacy), dated(lateStandby)], [493.8, 203.75, 77.7, 60.5], "list shows each report's stored amount");
     const outOfWindow = await create({ date: "2026-06-01", billableLines: [M(10)] });
     assert.equal(await stored(outOfWindow), 0);
     const listed3 = await call(admin.id, "/api/drilling-reports", reports.GET as never);
-    assert.equal((listed3.body!.data as Json[]).find((r) => r.id === outOfWindow)!.billableAmount, 0, "list: a report outside every rate window is unpriced, not priced at today's rate (the old list repriced it at 123.45 x 10)");
+    assert.equal((listed3.body!.data as Json[]).find((r) => r.id === outOfWindow)!.billableAmount, 0, "list: a report outside every rate window stays at its stored 0");
     const sbListed = (listed3.body!.data as Json[]).find((r) => r.id === sb)!.billableAmount;
     assert.equal(sbListed, 0, "list: STANDBY (starts April) does not price a March report");
+
+    // ---- a report dated before the project start stays unpriced and is flagged for review (same unpriced object as the other review flags) ----
+    const early = await create({ date: "2019-12-31", billableLines: [M(10)] });
+    assert.equal(await stored(early), 0, "before the project start: unpriced");
+    const earlyAudit = JSON.parse((await base.auditLog.findFirstOrThrow({ where: { entityId: early, action: "create" } })).afterValueJson!);
+    assert.deepEqual([earlyAudit.billableBasis, earlyAudit.unpriced], ["NONE", { noRate: [], unitMismatch: [], held: [], beforeProjectStart: true }]);
+    const earlyList = ((await call(admin.id, "/api/drilling-reports", reports.GET as never)).body!.data as Json[]).find((r) => r.id === early)!;
+    assert.equal(earlyList.billableAmount, 0);
+    assert.equal(earlyList.unpriced.beforeProjectStart, true, "the list exposes the flag the same way as the audit review flags");
+    const earlyLegacy = await create({ date: "2019-12-31" });
+    assert.equal(await stored(earlyLegacy), 0, "before the project start: no contract fallback either (the old code stored 77.70)");
+    assert.equal(JSON.parse((await base.auditLog.findFirstOrThrow({ where: { entityId: earlyLegacy, action: "create" } })).afterValueJson!).unpriced.beforeProjectStart, true);
+
+    // ---- a PATCH that omits billableLines keeps the stored lines and prices them (it does not fall back to the contract rate) ----
+    const keep = await create({ billableLines: [M(4)] });
+    assert.equal(await stored(keep), 493.8);
+    const keepPatch = await patch(keep, body({ holeNumber: "LP-KEEP", comments: "lines omitted on purpose" }));
+    assert.equal(keepPatch.status, 200, JSON.stringify(keepPatch.body).slice(0, 300));
+    assert.equal(await stored(keep), 493.8, "omitting billableLines keeps 4 m x 123.45 (the old code stored the 77.70 contract fallback)");
+    const keepLines = await base.drillReportBillableLine.findMany({ where: { drillReportId: keep } });
+    assert.deepEqual(keepLines.map((l) => [l.itemCode, l.quantity]), [["METER_DRILLED", 4]]);
+    assert.equal(keepPatch.body!.data.billableAmount, 493.8);
+
+    // ---- spending summary revenue breakdown uses the rate in force on each report's date ----
+    // The card still has one METER_DRILLED line (March only; the old unique is one line per code). An April report with the
+    // same code must not be billed at that March rate: the old breakdown summed every report's quantity x the current rate.
+    const marchRep = await create({ date: "2026-03-15", billableLines: [M(10)] });
+    const aprilRep = await create({ date: "2026-04-01", billableLines: [M(10)] });
+    assert.equal(await stored(marchRep), 1234.5);
+    assert.equal(await stored(aprilRep), 0, "no METER_DRILLED rate in force in April");
+    await base.drillReport.updateMany({ where: { id: { in: [marchRep, aprilRep] } }, data: { approvalStatus: "APPROVED", approvedAt: new Date(), approvedById: admin.id } });
+    const summary = await call(admin.id, `/api/spending/summary?projectId=${project.id}`, spendingSummary.GET as never);
+    assert.equal(summary.status, 200, JSON.stringify(summary.body).slice(0, 300));
+    const meterRows = (summary.body!.revenueBreakdown as Json[]).filter((row) => row.itemCode === "METER_DRILLED");
+    assert.equal(meterRows.length, 1, "April metres are not folded into the March rate");
+    assert.deepEqual([meterRows[0].unitRate, meterRows[0].quantity, meterRows[0].revenue], [123.45, 10, 1234.5], "only the March report (rate in force on its date) is billed; the old breakdown was 20 x 123.45 = 2469");
 
     // ---- tenant isolation ----
     const rB = await create({ projectId: projectB.id, rigId: rigB.id, billableLines: [M(10)] }, adminB.id);
@@ -134,6 +171,9 @@ async function main() {
     assert.deepEqual(mgrList.body!.counts, adminList.body!.counts, "counts untouched");
     assert.ok((mgrList.body!.data as Json[]).every((r) => r.billableAmount === "hidden" && r.project.contractRatePerM === "hidden"), "every row hidden");
     assert.equal(mgrList.body!.stats.billableActivity, "hidden");
+    const earlyMgr = (mgrList.body!.data as Json[]).find((r) => r.id === early)!;
+    assert.equal(earlyMgr.unpriced.beforeProjectStart, true, "the before-start review flag stays visible with costs OFF");
+    assert.equal(earlyMgr.billableAmount, "hidden");
     const money = /1234\.5|493\.8|203\.75|77\.7|60\.5|123\.45|40\.75|30\.25|7\.77|9999|999\.99|"billableAmount":\d/;
     assert.doesNotMatch(JSON.stringify(mgrList.body), money, "no amount or rate reaches a role with costs OFF");
     const mPost = await call(manager.id, "/api/drilling-reports", reports.POST as never, {}, "POST", body({ billableLines: [M(10)] }));
@@ -154,7 +194,7 @@ async function main() {
     const adminAudit = await call(admin.id, `/api/audit-logs?entityType=drilling_report`, auditLogs.GET as never);
     assert.ok((adminAudit.body!.data as Json[]).some((a) => a.afterValue?.billableBasis === "LINES"), "costs ON: the Admin sees the basis");
 
-    console.log("live pricing db passed: priced on the report date (boundaries inclusive, NULL from = project start); no rate = unpriced and audited (never a guess); legacy fallback only without lines; unit mismatch refused; an edit re-prices, a rate edit never changes the stored price; list prices per report date; tenant isolation; costs OFF redacts exactly as before (list, POST, PATCH, audit)");
+    console.log("live pricing db passed: priced on the report date; list shows the stored amount; before-start unpriced and flagged; PATCH without lines keeps stored lines; spending breakdown uses the rate on each report date; tenant isolation; costs OFF redacts exactly as before");
   } finally {
     await base.$disconnect();
   }

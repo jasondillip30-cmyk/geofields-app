@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-import { priceReportBillable, type ReportRateRow } from "../src/lib/billing/report-billable";
+import { hasStoredBillableAmount, priceReportBillable, type ReportRateRow } from "../src/lib/billing/report-billable";
+import { calculateProjectRevenueFromBillableLines } from "../src/lib/project-revenue-calculator";
 
 const rate = (o: Partial<ReportRateRow> = {}): ReportRateRow => ({ itemCode: "METER_DRILLED", unit: "meter", unitRate: 100, effectiveFrom: null, effectiveTo: null, originalCurrency: null, fxRate: null, ...o });
 const price = (o: Partial<Parameters<typeof priceReportBillable>[0]> = {}) => priceReportBillable({
@@ -13,7 +14,10 @@ const price = (o: Partial<Parameters<typeof priceReportBillable>[0]> = {}) => pr
 // rate on the date; NULL from = project start
 assert.deepEqual(price(), { amount: "1000.00", basis: "LINES", noRate: [], unitMismatch: [], held: [] });
 assert.equal(price({ reportDate: "2020-01-01" }).amount, "1000.00", "NULL from: in force from the project start day");
-assert.deepEqual([price({ reportDate: "2019-12-31" }).amount, price({ reportDate: "2019-12-31" }).noRate], ["0.00", ["METER_DRILLED"]], "before the project start: no rate in force, no guess");
+const beforeStart = price({ reportDate: "2019-12-31" });
+assert.deepEqual(beforeStart, { amount: "0.00", basis: "NONE", noRate: [], unitMismatch: [], held: [], beforeProjectStart: true }, "before the project start: unpriced and flagged, not a silent 0");
+assert.deepEqual(price({ reportDate: "2019-12-31", lines: [], metres: 10, contractRatePerM: 7.77 }), { amount: "0.00", basis: "NONE", noRate: [], unitMismatch: [], held: [], beforeProjectStart: true }, "before the project start: no contract fallback either");
+assert.equal(price({ reportDate: "2020-01-01", lines: [], metres: 10, contractRatePerM: 7.77 }).amount, "77.70", "on the start day the contract fallback still applies when there are no lines");
 // dated lines and boundaries (from and to are inclusive)
 const dated = [rate({ unitRate: 100, effectiveFrom: "2026-03-01", effectiveTo: "2026-03-31" }), rate({ unitRate: 120, effectiveFrom: "2026-04-01" })];
 for (const [d, want] of [["2026-02-28", "0.00"], ["2026-03-01", "1000.00"], ["2026-03-31", "1000.00"], ["2026-04-01", "1200.00"], ["2027-01-01", "1200.00"]] as const) {
@@ -59,5 +63,44 @@ for (const [name, src] of [["POST/GET list", post], ["PATCH", patch]] as const) 
   assert.doesNotMatch(src, /calculateDrillReportBillableAmount/, `${name} no longer uses the undated calculator`);
   assert.match(src, /reportRateSelect/, `${name} reads the effective dates`);
 }
-assert.match(post, /ratesByProject/, "the list recomputes per report date");
-console.log("billing live pricing lib passed: rate in force on the date and boundaries; NULL from = project start; no rate and unit mismatch unpriced (never a guess); held lines never USD; exact half-up; legacy fallback only without lines; routes use the helper");
+assert.match(post, /hasStoredBillableAmount/, "the list uses the stored amount");
+assert.match(post, /isBeforeProjectStart/, "the list flags a report dated before the project start");
+assert.match(patch, /existing\.billableLines/, "a PATCH that omits billableLines keeps the stored lines");
+assert.match(fs.readFileSync("src/app/api/spending/summary/route.ts", "utf8"), /projectStart: projectRateCard\.startDate/, "the spending summary prices each report on its date");
+
+// list: a finite stored amount (including 0) is kept; only a missing amount is recomputed
+assert.equal(hasStoredBillableAmount(493.8), true);
+assert.equal(hasStoredBillableAmount(0), true, "a priced 0 is still stored");
+assert.equal(hasStoredBillableAmount(null), false);
+assert.equal(hasStoredBillableAmount(undefined), false);
+assert.equal(hasStoredBillableAmount(Number.NaN), false);
+
+// spending summary revenue breakdown: rate in force on each report's date (not one current rate for every report)
+const march = { itemCode: "METER_DRILLED", label: "Meters", unit: "meter", unitRate: 100, effectiveFrom: "2026-03-01", effectiveTo: "2026-03-31" };
+const april = { itemCode: "METER_DRILLED", label: "Meters", unit: "meter", unitRate: 150, effectiveFrom: "2026-04-01", effectiveTo: null };
+const datedRevenue = calculateProjectRevenueFromBillableLines({
+  projectStart: "2020-01-01",
+  activeRateItems: [march, april],
+  approvedReports: [
+    { date: "2026-03-15", billableLines: [{ itemCode: "METER_DRILLED", unit: "meter", quantity: 10 }] },
+    { date: "2026-04-15", billableLines: [{ itemCode: "METER_DRILLED", unit: "meter", quantity: 10 }] }
+  ]
+});
+assert.deepEqual(datedRevenue.lineItems.map((row) => [row.unitRate, row.quantity, row.revenue]).sort((a, b) => Number(a[0]) - Number(b[0])), [[100, 10, 1000], [150, 10, 1500]], "each report uses the rate in force on its date");
+assert.equal(datedRevenue.totalRevenue, 2500);
+const oldCurrentRate = calculateProjectRevenueFromBillableLines({
+  activeRateItems: [april],
+  approvedReports: [
+    { date: "2026-03-15", billableLines: [{ itemCode: "METER_DRILLED", unit: "meter", quantity: 10 }] },
+    { date: "2026-04-15", billableLines: [{ itemCode: "METER_DRILLED", unit: "meter", quantity: 10 }] }
+  ]
+});
+assert.equal(oldCurrentRate.totalRevenue, 3000, "without projectStart the undated path still uses one current rate (the old behaviour, so this test would not catch a missing wiring)");
+const beforeStartRevenue = calculateProjectRevenueFromBillableLines({
+  projectStart: "2020-01-01",
+  activeRateItems: [march],
+  approvedReports: [{ date: "2019-12-31", billableLines: [{ itemCode: "METER_DRILLED", unit: "meter", quantity: 10 }] }]
+});
+assert.deepEqual([beforeStartRevenue.totalRevenue, beforeStartRevenue.lineItems], [0, []], "a report dated before the project start is not billed in the breakdown");
+
+console.log("billing live pricing lib passed: rate in force on the date and boundaries; NULL from = project start; before-start unpriced and flagged; no rate and unit mismatch unpriced (never a guess); held lines never USD; exact half-up; legacy fallback only without lines; list shows stored amount; PATCH keeps stored lines; spending breakdown uses the rate on each report date; routes use the helper");

@@ -5,7 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
-import { priceReportBillable, reportRateSelect } from "@/lib/billing/report-billable";
+import { hasStoredBillableAmount, isBeforeProjectStart, priceReportBillable, reportRateSelect, unpricedFlags } from "@/lib/billing/report-billable";
 import {
   parseDrillReportBillableLinesInput,
   replaceDrillReportBillableLines,
@@ -434,7 +434,7 @@ async function handlePOST(request: NextRequest) {
         entityId: inserted.id,
         action: "create",
         description: `${auth.session.name} created Drilling Report ${inserted.id}.`,
-        after: { ...reportAuditSnapshot(inserted), billableBasis: pricing.basis, unpriced: { noRate: pricing.noRate, unitMismatch: pricing.unitMismatch, held: pricing.held } },
+        after: { ...reportAuditSnapshot(inserted), billableBasis: pricing.basis, unpriced: unpricedFlags(pricing) },
         actor: auditActorFromSession(auth.session)
       });
 
@@ -463,7 +463,7 @@ async function handlePOST(request: NextRequest) {
   // dec4 §1 cost toggle: the echo carries the same money as the list, so it is redacted the same way.
   return NextResponse.json(
     redactCostFields({
-      data: created,
+      data: { ...created, unpriced: unpricedFlags(pricing) },
       calculatedBillableAmount: billableAmount,
       stats: calculateStats(reportsWithEffectiveBillable)
     }, await canSeeCosts(auth.session.role)),
@@ -552,24 +552,35 @@ async function enrichReportsWithEffectiveBillableAmount<
     return reports;
   }
 
-  // The list shows the amount recomputed at read time (as before), now from the rate lines in force on EACH report's date (a later dated rate does not
-  // re-price an earlier report). The stored DrillReport.billableAmount is only written by create and edit.
+  // The list shows the STORED amount. It recomputes only when nothing is stored (legacy rows that were never priced). A report dated before the
+  // project start stays unpriced and carries the same review-flag object used on the audit row, so it is not a silent 0.
   const projectIds = Array.from(new Set(reports.map((report) => report.projectId)));
-  const [activeRateItems, projects] = await Promise.all([
-    prisma.projectBillingRateItem.findMany({ where: { projectId: { in: projectIds }, isActive: true }, select: reportRateSelect }),
-    prisma.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, startDate: true } })
+  const needRates = reports.some((report) => !hasStoredBillableAmount(report.billableAmount));
+  const [projects, activeRateItems] = await Promise.all([
+    prisma.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, startDate: true } }),
+    needRates
+      ? prisma.projectBillingRateItem.findMany({ where: { projectId: { in: projectIds }, isActive: true }, select: reportRateSelect })
+      : Promise.resolve([] as Array<never>)
   ]);
   const startByProject = new Map(projects.map((project) => [project.id, project.startDate]));
   const ratesByProject = new Map<string, typeof activeRateItems>();
   for (const item of activeRateItems) ratesByProject.set(item.projectId, [...(ratesByProject.get(item.projectId) ?? []), item]);
 
-  return reports.map((report) => ({
-    ...report,
-    billableAmount: Number(priceReportBillable({
-      reportDate: report.date, projectStart: startByProject.get(report.projectId) ?? report.date, lines: report.billableLines,
-      rates: ratesByProject.get(report.projectId) ?? [], metres: report.totalMetersDrilled, contractRatePerM: report.project.contractRatePerM
-    }).amount)
-  })) as T[];
+  return reports.map((report) => {
+    const projectStart = startByProject.get(report.projectId) ?? report.date;
+    const before = isBeforeProjectStart(report.date, projectStart);
+    const amount = hasStoredBillableAmount(report.billableAmount)
+      ? Number(report.billableAmount)
+      : Number(priceReportBillable({
+          reportDate: report.date, projectStart, lines: report.billableLines,
+          rates: ratesByProject.get(report.projectId) ?? [], metres: report.totalMetersDrilled, contractRatePerM: report.project.contractRatePerM
+        }).amount);
+    return {
+      ...report,
+      billableAmount: amount,
+      ...(before ? { unpriced: { noRate: [] as string[], unitMismatch: [] as string[], held: [] as string[], beforeProjectStart: true as const } } : {})
+    };
+  }) as T[];
 }
 
 function roundCurrency(value: number) {
