@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- CommonJS QA scripts must use require. */
 require("./lib/run-assert-local-db.cjs");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");

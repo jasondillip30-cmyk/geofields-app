@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- CommonJS QA scripts must use require. */
 // CommonJS entry used by .cjs QA scripts. Delegates to the shared TypeScript guard.
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
