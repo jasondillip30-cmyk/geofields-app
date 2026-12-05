@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { withCompanyRequest } from "@/lib/db/company-context";
 import { requireSignedInAccount } from "@/lib/auth/api-guard";
 import { setBillingProvider } from "@/lib/billing/provider";
 import { isCompanyPlansEnabled } from "@/lib/feature-flags";
@@ -8,7 +9,7 @@ import { isPlatformAdmin } from "@/lib/plans/platform-admin";
 
 setBillingProvider(manualBillingProvider);
 
-export const POST = async (request: NextRequest, context: { params: Promise<{ companyId: string }> }) => {
+async function handlePOST(request: NextRequest, context: { params: Promise<{ companyId: string }> }) {
   if (!isCompanyPlansEnabled()) return NextResponse.json({ message: "Not found." }, { status: 404 });
   const auth = await requireSignedInAccount(request, { verifiedEmail: true });
   if (!auth.ok) return auth.response;
@@ -26,4 +27,6 @@ export const POST = async (request: NextRequest, context: { params: Promise<{ co
     const message = error instanceof Error ? error.message : "Could not update billing state.";
     return NextResponse.json({ message }, { status: 400 });
   }
-};
+}
+
+export const POST = withCompanyRequest(handlePOST);

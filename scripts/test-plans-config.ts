@@ -43,9 +43,10 @@ assert.equal(enterprise.contactUs, true);
 assert.equal(annualPriceUsd(500), 5100); // 500 * 12 * 0.85
 assert.equal(annualPriceUsd(1750), 17850);
 assert.deepEqual(selfServeTrialCodes(), ["starter", "professional"]);
-assert.ok(!selfServeTrialCodes().includes("business"));
-assert.ok(!selfServeTrialCodes().includes("enterprise"));
-assert.ok(!selfServeTrialCodes().includes("pilot"));
+const selfServe = selfServeTrialCodes() as readonly string[];
+assert.ok(!selfServe.includes("business"));
+assert.ok(!selfServe.includes("enterprise"));
+assert.ok(!selfServe.includes("pilot"));
 const codes = PLAN_CATALOG.map((p) => p.code) as PlanCode[];
 assert.deepEqual(codes.filter((c) => c !== "pilot").sort(), ["business", "enterprise", "professional", "starter"]);
 for (const plan of PLAN_CATALOG) assert.equal(plan.currency, "USD");
