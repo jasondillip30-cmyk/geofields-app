@@ -57,14 +57,14 @@ function staticChecks() {
   assert.equal(parseContractArgs(["--apply"]).mode, "apply");
 
   // Target guard (pure; nothing connects).
-  const prod = { DATABASE_URL: "postgresql://u:p@ep-fake-prod-00000000.c-5.us-east-1.aws.neon.tech/neondb", GEOFIELDS_PROD_DB_HOSTS: "ep-fake-prod-00000000.c-5.us-east-1.aws.neon.tech" };
+  const prod = { DATABASE_URL: "postgresql://u:p@ep-fake-prod-00000000.example.neon.tech/neondb", GEOFIELDS_PROD_DB_HOSTS: "ep-fake-prod-00000000.example.neon.tech" };
   const apply = parseContractArgs(["--apply"]);
   assert.throws(() => assertContractTarget(prod, apply), /production database host|--allow-production/, "apply on production without the flag is refused");
   assert.throws(() => assertContractTarget(prod, parseContractArgs(["--apply", "--allow-production"])), new RegExp(CONFIRM_FLAG), "apply on production without the app-live confirmation is refused");
   assert.equal(assertContractTarget(prod, parseContractArgs(["--apply", "--allow-production", CONFIRM_FLAG])).local, false);
   assert.throws(() => assertContractTarget({ ...prod, GEOFIELDS_PROD_DB_HOSTS: undefined }, parseContractArgs(["--apply", "--allow-production", CONFIRM_FLAG])), /GEOFIELDS_PROD_DB_HOSTS is not set/);
-  assert.throws(() => assertContractTarget({ ...prod, GEOFIELDS_PROD_DB_HOSTS: "ep-fake-other-11111111.c-5.us-east-1.aws.neon.tech" }, parseContractArgs(["--apply", "--allow-production", CONFIRM_FLAG])), /not listed/);
-  const pooled = { ...prod, DATABASE_URL: "postgresql://u:p@ep-fake-prod-00000000-pooler.c-5.us-east-1.aws.neon.tech/neondb" };
+  assert.throws(() => assertContractTarget({ ...prod, GEOFIELDS_PROD_DB_HOSTS: "ep-fake-other-11111111.example.neon.tech" }, parseContractArgs(["--apply", "--allow-production", CONFIRM_FLAG])), /not listed/);
+  const pooled = { ...prod, DATABASE_URL: "postgresql://u:p@ep-fake-prod-00000000-pooler.example.neon.tech/neondb" };
   assert.throws(() => assertContractTarget(pooled, parseContractArgs(["--apply", "--allow-production", CONFIRM_FLAG])), /pooled/);
   assert.equal(assertContractTarget({ DATABASE_URL: "postgresql://u@127.0.0.1:5432/geofields_mc_x" }, apply).local, true, "a local disposable DB needs no production flags");
   assert.throws(() => assertContractTarget({}, apply), /DATABASE_URL is not set/);

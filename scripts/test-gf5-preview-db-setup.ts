@@ -16,10 +16,10 @@ import {
 } from "./lib/preview-db-setup";
 import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
-const PROD_HOST = "ep-fake-alpha-00000000.c-5.us-east-1.aws.neon.tech";
-const PROD_POOLER = "ep-fake-alpha-00000000-pooler.c-5.us-east-1.aws.neon.tech";
-const PREVIEW_HOST = "ep-fake-bravo-11111111.c-5.us-east-1.aws.neon.tech";
-const PREVIEW_POOLER = "ep-fake-bravo-11111111-pooler.c-5.us-east-1.aws.neon.tech";
+const PROD_HOST = "ep-fake-alpha-00000000.example.neon.tech";
+const PROD_POOLER = "ep-fake-alpha-00000000-pooler.example.neon.tech";
+const PREVIEW_HOST = "ep-fake-bravo-11111111.example.neon.tech";
+const PREVIEW_POOLER = "ep-fake-bravo-11111111-pooler.example.neon.tech";
 const SECRET = "synthetic-preview-secret-pw";
 const SEED_PASSWORD = "synthetic-seed-password-1";
 const url = (host: string, database = "neondb") => `postgresql://preview_owner:${SECRET}@${host}/${database}?sslmode=require`;
@@ -109,14 +109,14 @@ async function unitTests() {
   await rejects({ ...goodEnv, GEOFIELDS_PROD_DB_HOSTS: undefined }, /Fail closed/, "missing list");
   await rejects({ ...goodEnv, GEOFIELDS_PROD_DB_HOSTS: "   " }, /Fail closed/, "blank list");
   // Positive match: the expected Preview host must be named and every host variable must equal it.
-  const OTHER = "ep-fake-charlie-22222222.c-5.us-east-1.aws.neon.tech";
+  const OTHER = "ep-fake-charlie-22222222.example.neon.tech";
   await rejects({ ...goodEnv, GEOFIELDS_PREVIEW_DB_HOST: undefined }, /GEOFIELDS_PREVIEW_DB_HOST is not set/, "missing expected preview host");
-  await rejects({ ...goodEnv, GEOFIELDS_PROD_DB_HOSTS: "ep-fake-typo-99999999.c-5.us-east-1.aws.neon.tech", DATABASE_URL: url(PROD_POOLER), DATABASE_URL_UNPOOLED: url(PROD_HOST) }, /does not match the expected Preview/, "prod host missing from a mistyped list");
+  await rejects({ ...goodEnv, GEOFIELDS_PROD_DB_HOSTS: "ep-fake-typo-99999999.example.neon.tech", DATABASE_URL: url(PROD_POOLER), DATABASE_URL_UNPOOLED: url(PROD_HOST) }, /does not match the expected Preview/, "prod host missing from a mistyped list");
   await rejects({ ...goodEnv, DATABASE_URL: url(OTHER), DATABASE_URL_UNPOOLED: url(OTHER) }, /does not match the expected Preview/, "unknown host");
   await rejects({ ...goodEnv, PGHOST: OTHER }, /does not match the expected Preview/, "PGHOST mismatch");
   await rejects({ ...goodEnv, POSTGRES_HOST: PROD_HOST }, /production database host/, "POSTGRES_HOST on a listed host");
   await rejects({ ...goodEnv, DATABASE_URL_UNPOOLED: undefined }, /unpooled database URL/, "missing unpooled url");
-  await rejects({ ...goodEnv, DATABASE_URL_UNPOOLED: url("ep-fake-charlie-22222222.c-5.us-east-1.aws.neon.tech") }, /does not match the expected Preview/, "two different databases (the positive match now catches it first)");
+  await rejects({ ...goodEnv, DATABASE_URL_UNPOOLED: url("ep-fake-charlie-22222222.example.neon.tech") }, /does not match the expected Preview/, "two different databases (the positive match now catches it first)");
   await rejects({ ...goodEnv, DATABASE_URL_UNPOOLED: url(PREVIEW_HOST, "other_db") }, /different databases/, "two different database names");
 
   // The fall-back unpooled name Neon also provides.
@@ -130,9 +130,9 @@ async function unitTests() {
   const scrubbed = scrubOutput(`connect ${url(PREVIEW_HOST)} as preview_owner pw ${SECRET} at ${PREVIEW_HOST}`, goodEnv);
   {
     // PGHOST*, POSTGRES_HOST and POSTGRES_URL hosts, and the listed hosts, are masked too.
-    const extra = { ...goodEnv, PGHOST: PROD_HOST, POSTGRES_HOST: PROD_POOLER, POSTGRES_URL: url("ep-fake-charlie-22222222.c-5.us-east-1.aws.neon.tech") };
-    const text = scrubOutput(`a ${PROD_HOST} b ${PROD_POOLER} c ep-fake-charlie-22222222.c-5.us-east-1.aws.neon.tech`, extra);
-    for (const host of [PROD_HOST, PROD_POOLER, "ep-fake-charlie-22222222.c-5.us-east-1.aws.neon.tech"]) assert.equal(text.includes(host), false);
+    const extra = { ...goodEnv, PGHOST: PROD_HOST, POSTGRES_HOST: PROD_POOLER, POSTGRES_URL: url("ep-fake-charlie-22222222.example.neon.tech") };
+    const text = scrubOutput(`a ${PROD_HOST} b ${PROD_POOLER} c ep-fake-charlie-22222222.example.neon.tech`, extra);
+    for (const host of [PROD_HOST, PROD_POOLER, "ep-fake-charlie-22222222.example.neon.tech"]) assert.equal(text.includes(host), false);
   }
   assert.doesNotMatch(scrubbed, /postgres(ql)?:\/\/|preview_owner|synthetic-preview-secret-pw/);
   assert.equal(scrubbed.includes(PREVIEW_HOST), false);

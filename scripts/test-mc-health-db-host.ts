@@ -6,7 +6,7 @@ import { GET } from "../src/app/api/health/db-host/route";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
 
-const HOST = "ep-fake-alpha-00000000.c-5.us-east-1.aws.neon.tech";
+const HOST = "ep-fake-alpha-00000000.example.neon.tech";
 const PASSWORD = "super-secret-preview-password";
 const DATABASE_URL = `postgresql://preview-user:${PASSWORD}@${HOST}:5432/geofields_preview`;
 

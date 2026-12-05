@@ -15,3 +15,15 @@ The guard fails closed:
 The guard reads only the process environment. It does not load `.env`, `.env.production`, or Vercel env files.
 
 Run the unit tests (no database required) with `npm run test:assert-local-db`.
+
+## Banned-host rule (no real database or storage hosts in the repo)
+
+No tracked file may name a real database or storage host. The only allowed spelling is the literal fake host `example.neon.tech` (guard tests use hosts such as `ep-fake-alpha-00000000.example.neon.tech`). Whole files are never exempt, so a real-looking host pasted into a guard test fails.
+
+- Test (runs in the normal suite): `scripts/test-banned-hosts.ts` scans `git ls-files` with the rule below and asserts 0 hits, plus a self-check of the rule.
+- The same rule as a one-off command (whole tree, expect no output and a count of 0):
+
+```
+rg -nP '(?<!example\.)neon\.tech|supabase\.co|rds\.amazonaws|vercel-storage' --glob '!node_modules/**' --glob '!.next*/**' --glob '!.git/**' --glob '!*.log' . | wc -l
+```
+

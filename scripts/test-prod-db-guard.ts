@@ -14,11 +14,11 @@ import {
 } from "../src/lib/prod-db-guard";
 import { assertBackfillTarget } from "./lib/backfill-cli";
 
-const PROD_HOST = "ep-fake-alpha-00000000.c-5.us-east-1.aws.neon.tech";
-const PROD_POOLER = "ep-fake-alpha-00000000-pooler.c-5.us-east-1.aws.neon.tech";
-const OTHER_HOST = "ep-fake-delta-33333333.c-5.us-east-1.aws.neon.tech";
-const PREVIEW_HOST = "ep-fake-bravo-11111111.c-5.us-east-1.aws.neon.tech";
-const PREVIEW_POOLER = "ep-fake-bravo-11111111-pooler.c-5.us-east-1.aws.neon.tech";
+const PROD_HOST = "ep-fake-alpha-00000000.example.neon.tech";
+const PROD_POOLER = "ep-fake-alpha-00000000-pooler.example.neon.tech";
+const OTHER_HOST = "ep-fake-delta-33333333.example.neon.tech";
+const PREVIEW_HOST = "ep-fake-bravo-11111111.example.neon.tech";
+const PREVIEW_POOLER = "ep-fake-bravo-11111111-pooler.example.neon.tech";
 const PREVIEW = { GEOFIELDS_PREVIEW_DB_HOST: PREVIEW_HOST };
 const LIST = { GEOFIELDS_PROD_DB_HOSTS: `${PROD_HOST},${PROD_POOLER}` };
 const url = (host: string, database = "geofields_preview") => `postgresql://u:p@${host}/${database}`;
@@ -75,7 +75,7 @@ refuses({ VERCEL_ENV: "development", DATABASE_URL: url(OTHER_HOST), ...LIST, ...
 // A host that is neither listed as production nor the expected preview host is refused (the deny-list gap)
 refuses({ VERCEL_ENV: "preview", DATABASE_URL: url(OTHER_HOST), ...LIST, ...PREVIEW }, /does not match the expected Preview/);
 // A production endpoint missing from a mistyped list is refused too
-refuses({ VERCEL_ENV: "preview", DATABASE_URL: url(PROD_HOST), GEOFIELDS_PROD_DB_HOSTS: "ep-fake-typo-99999999.c-5.us-east-1.aws.neon.tech", ...PREVIEW }, /does not match the expected Preview/);
+refuses({ VERCEL_ENV: "preview", DATABASE_URL: url(PROD_HOST), GEOFIELDS_PROD_DB_HOSTS: "ep-fake-typo-99999999.example.neon.tech", ...PREVIEW }, /does not match the expected Preview/);
 // Pooled and unpooled aliases of the expected host both pass
 allows({ VERCEL_ENV: "preview", DATABASE_URL: url(PREVIEW_POOLER), DATABASE_URL_UNPOOLED: url(PREVIEW_HOST), ...LIST, ...PREVIEW });
 // Every URL variable must match, not only DATABASE_URL
@@ -123,7 +123,7 @@ for (const [env, fn] of maskCases) {
     }
   );
 }
-assert.equal(maskHost(PROD_HOST), "ep-fak…neon.tech");
+assert.equal(maskHost(PROD_HOST), "ep-fak…" + PROD_HOST.split(".").slice(-2).join("."));
 assert.match(hostFingerprint(PROD_HOST), /^[0-9a-f]{12}$/);
 // The dependency-free SHA-256 equals node:crypto (and so `sha256sum`), including multi-block and non-ASCII input
 for (const text of ["", "abc", PROD_HOST, "x".repeat(55), "x".repeat(56), "x".repeat(64), "x".repeat(1000), "héllo ✓"]) {
@@ -241,7 +241,7 @@ assert.deepEqual(readProdDbHosts({ GEOFIELDS_PROD_DB_HOSTS: ` ${PROD_HOST} \n ${
   // Multi-host and encoded-host URLs.
   for (const bad of [
     `postgresql://u:p@${PROD_HOST},${OTHER_HOST}/d`, `postgresql://u:p@127.0.0.1,${PROD_HOST}/d`, `postgresql://u:p@${PROD_HOST}:5432,${OTHER_HOST}:5432/d`,
-    `postgresql://u:p@127.0.0.1:5432,127.0.0.2:5432/d`, `postgresql://u:p@%65p-fake-alpha-00000000.c-5.us-east-1.aws.neon.tech/d`
+    `postgresql://u:p@127.0.0.1:5432,127.0.0.2:5432/d`, `postgresql://u:p@%65p-fake-alpha-00000000.example.neon.tech/d`
   ]) {
     assert.throws(() => assertCliNotOnProdDatabase({ DATABASE_URL: bad, ...LIST }), (e: Error) => /Database guard refused/.test(e.message) && !e.message.includes("fake-alpha"), bad);
     assert.throws(() => assertPreviewNotOnProdDatabase({ VERCEL_ENV: "preview", DATABASE_URL: bad, ...LIST, ...PREVIEW }), /Database guard refused/, bad);
