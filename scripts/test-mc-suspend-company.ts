@@ -12,6 +12,7 @@ import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 import { memberFixtures } from "./lib/mc-member-fixtures";
 import { listCompaniesCreatedSince, parseCreatedPerDayArgs } from "./lib/companies-created-per-day";
 import { parseSuspendArgs, suspendCompany } from "./lib/suspend-company";
+import { unsuspendCompany } from "./lib/unsuspend-company";
 
 function parseGuard() {
   assert.deepEqual(parseSuspendArgs([]), { company: null, reason: null, apply: false, force: false });
@@ -44,6 +45,7 @@ async function main() {
   sourceIsReadOnly("scripts/lib/companies-created-per-day.ts");
   sourceIsReadOnly("scripts/companies-created-per-day.ts");
   assert.match(fs.readFileSync("scripts/suspend-company.ts", "utf8"), /assertLocalDb\s*\(/);
+  assert.match(fs.readFileSync("scripts/unsuspend-company.ts", "utf8"), /assertLocalDb\s*\(/);
   assert.match(fs.readFileSync("scripts/companies-created-per-day.ts", "utf8"), /assertLocalDb\s*\(/);
 
   assertMcTestDatabaseUrl();
@@ -84,6 +86,26 @@ async function main() {
 
     await assert.rejects(suspendCompany(base, { company: acme, reason: "again", apply: true, force: false }), /already SUSPENDED/);
 
+    await assert.rejects(unsuspendCompany(base, { company: "", reason: "restore", apply: true, force: false }), /--company/);
+    await assert.rejects(unsuspendCompany(base, { company: acme, reason: "  ", apply: true, force: false }), /--reason/);
+    const unsuspendDry = await unsuspendCompany(base, { company: acme, reason: "reviewed, restore access", apply: false, force: false });
+    assert.equal(unsuspendDry.dryRun, true);
+    assert.equal(unsuspendDry.toStatus, "ACTIVE");
+    assert.equal((await base.company.findUniqueOrThrow({ where: { id: acme } })).status, "SUSPENDED", "dry run must not unsuspend");
+    assert.equal((await resolveActiveSessionToken(token)).status, "company_inactive", "dry run leaves sessions refused");
+    const unsuspended = await unsuspendCompany(base, { company: acme, reason: "reviewed, restore access", apply: true, force: false });
+    assert.equal(unsuspended.dryRun, false);
+    const afterUnsuspend = await base.company.findUniqueOrThrow({ where: { id: acme } });
+    assert.equal(afterUnsuspend.status, "ACTIVE");
+    assert.equal(afterUnsuspend.lockedAt, null);
+    assert.equal(afterUnsuspend.lockedReason, null);
+    const unsuspendAudits = await base.auditLog.findMany({ where: { companyId: acme, action: "company_unsuspended" } });
+    assert.equal(unsuspendAudits.length, 1);
+    assert.match(String(unsuspendAudits[0].description), /reviewed, restore access/);
+    assert.equal(unsuspendAudits[0].actorName, "unsuspend-company script");
+    assert.equal((await resolveActiveSessionToken(token)).status, "active", "unsuspend keeps sessions and restores them");
+    await assert.rejects(unsuspendCompany(base, { company: acme, reason: "again", apply: true, force: false }), /already ACTIVE|not SUSPENDED/);
+
     const geofields = await base.company.findUnique({ where: { id: "cmp_geofields" } });
     if (!geofields) {
       await base.$executeRawUnsafe(
@@ -123,7 +145,7 @@ async function main() {
   } finally {
     await base.$disconnect();
   }
-  console.log("suspend-company + companies-created-per-day passed: dry-run default, apply writes audit+SUSPENDED, members company_inactive, GeoFields needs --force, query is read-only");
+  console.log("suspend-company + unsuspend-company + companies-created-per-day passed: dry-run default, apply writes audit+SUSPENDED, unsuspend restores ACTIVE and sessions, GeoFields needs --force, query is read-only");
 }
 
 main().catch((err) => {
