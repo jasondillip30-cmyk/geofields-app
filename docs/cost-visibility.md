@@ -14,5 +14,7 @@ Per company and per role, an Admin decides who sees costs: project money, expens
   amounts, rates, contract values, approved-billable stats show "hidden"), the drilling summaries API and screen (billable amount and basis only
   when allowed), the spending drilling-report routes and project operating costs. The session returns `costsVisible`; `AccessGate` and the
   drilling report screen use it, so money pages and figures disappear for a hidden role.
+- Server pages do not read money when costs are OFF: the project page does not select the contract fields or the rate-line rates (`projectPageQuery` in `src/lib/cost-visibility-pages.ts`), and the rig page does not select report amounts or carry requisition estimates. The decision is made before the query.
+- List counts: the expenses list's `meta.counts.totalCount` is a record count (renamed from `counts.total`, which the redaction treated as money and returned as "hidden"); it stays a number when costs are OFF.
 - Not yet: the per-person override on the membership (spec §1, Employees screen); nav items for money pages still follow the role matrix
   (the pages and APIs deny); receipt file access is unchanged.
