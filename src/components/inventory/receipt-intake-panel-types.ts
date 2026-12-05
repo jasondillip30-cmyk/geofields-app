@@ -1,3 +1,4 @@
+import type { MaybeHiddenMoney } from "@/lib/cost-visibility";
 import type { RequisitionType } from "@/lib/requisition-workflow";
 import type { FocusedLinkedRecord } from "@/components/inventory/receipt-intake-panel-fields";
 
@@ -100,14 +101,14 @@ export interface ReceiptIntakePanelProps {
       id: string;
       description: string;
       quantity: number;
-      estimatedUnitCost: number;
-      estimatedTotalCost: number;
+      estimatedUnitCost: MaybeHiddenMoney;
+      estimatedTotalCost: MaybeHiddenMoney;
       notes: string | null;
     }>;
     totals?: {
-      estimatedTotalCost?: number;
-      approvedTotalCost?: number;
-      actualPostedCost?: number;
+      estimatedTotalCost?: MaybeHiddenMoney;
+      approvedTotalCost?: MaybeHiddenMoney;
+      actualPostedCost?: MaybeHiddenMoney;
     };
   } | null;
   activeSubmission?: {

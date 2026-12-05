@@ -12,6 +12,7 @@ import {
 } from "@/lib/inventory-server";
 import { prisma } from "@/lib/prisma";
 import { buildProjectConsumablesPool } from "@/lib/project-consumables-pool";
+import { invalidCostInputMessage } from "@/lib/cost-input-validation";
 import { requireCompanyId, withCompanyRequest } from "@/lib/db/company-context";
 
 const itemInclude = {
@@ -200,6 +201,10 @@ async function handlePOST(request: NextRequest) {
   const category = parseInventoryCategory(body?.category);
   const quantityInStock = parseNumeric(body?.quantityInStock);
   const minimumStockLevel = parseNumeric(body?.minimumStockLevel);
+  const unitCostInputError = invalidCostInputMessage([{ label: "unitCost", value: body?.unitCost }]);
+  if (unitCostInputError) {
+    return NextResponse.json({ message: unitCostInputError }, { status: 400 });
+  }
   const unitCost = parseNumeric(body?.unitCost);
 
   if (!name || !sku || !category) {

@@ -11,6 +11,7 @@ import type { CopilotPageContext } from "@/lib/ai/contextual-copilot";
 import { canAccess } from "@/lib/auth/permissions";
 import { REQUISITION_RECEIPT_ELIGIBLE_STATUS } from "@/lib/requisition-lifecycle";
 import { MetricCard } from "@/components/ui/card";
+import { keepHiddenMoney } from "@/lib/cost-visibility";
 import { formatCurrency } from "@/lib/utils";
 import { resolveRequisitionStockLocation } from "@/components/inventory/receipt-intake-review-state-domain";
 import { ReceiptIntakeHistorySection } from "./receipt-intake-history-section";
@@ -313,16 +314,16 @@ function InventoryReceiptIntakePageContent() {
                     id: String(line?.id || ""),
                     description: String(line?.description || "").trim(),
                     quantity: Number(line?.quantity || 0),
-                    estimatedUnitCost: Number(line?.estimatedUnitCost || 0),
-                    estimatedTotalCost: Number(line?.estimatedTotalCost || 0),
+                    estimatedUnitCost: keepHiddenMoney(line?.estimatedUnitCost),
+                    estimatedTotalCost: keepHiddenMoney(line?.estimatedTotalCost),
                     notes: typeof line?.notes === "string" ? line.notes : null
                   }))
                   .filter((line) => line.description.length > 0)
               : [],
             totals: {
-              estimatedTotalCost: Number(entry.totals?.estimatedTotalCost || 0),
-              approvedTotalCost: Number(entry.totals?.approvedTotalCost || 0),
-              actualPostedCost: Number(entry.totals?.actualPostedCost || 0)
+              estimatedTotalCost: keepHiddenMoney(entry.totals?.estimatedTotalCost),
+              approvedTotalCost: keepHiddenMoney(entry.totals?.approvedTotalCost),
+              actualPostedCost: keepHiddenMoney(entry.totals?.actualPostedCost)
             }
           }))
       );

@@ -1,3 +1,4 @@
+import { invalidCostInputMessage } from "@/lib/cost-input-validation";
 import type { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -227,6 +228,10 @@ async function handlePATCH(
   const category = body?.category !== undefined ? parseInventoryCategory(body.category) : null;
   const status = body?.status !== undefined ? parseInventoryStatus(body.status) : null;
   const minimumStockLevel = body?.minimumStockLevel !== undefined ? parseNumeric(body.minimumStockLevel) : undefined;
+  const unitCostInputError = invalidCostInputMessage([{ label: "unitCost", value: body?.unitCost }]);
+  if (unitCostInputError) {
+    return NextResponse.json({ message: unitCostInputError }, { status: 400 });
+  }
   const unitCost = body?.unitCost !== undefined ? parseNumeric(body.unitCost) : undefined;
 
   if (body?.category !== undefined && !category) {

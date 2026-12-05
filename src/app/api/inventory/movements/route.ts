@@ -18,6 +18,7 @@ import { postStockCorrection } from "@/lib/inventory-stock-corrections";
 import { lockInventoryStock } from "@/lib/inventory-stock-lock";
 import { ReceiptUploadRejected, savePrivateReceiptUpload } from "@/lib/private-receipt-storage";
 import { readReceiptFormData } from "@/lib/receipt-upload-request";
+import { invalidCostInputMessage } from "@/lib/cost-input-validation";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
 export const runtime = "nodejs";
@@ -488,6 +489,16 @@ async function parseMovementInput(request: NextRequest, owner: string) {
     const movementType = parseMovementType(asString(formData.get("movementType")));
     const quantity = parseNumeric(asString(formData.get("quantity")));
     const date = parseDateOrNull(asString(formData.get("date"))) || new Date();
+    const formCostError = invalidCostInputMessage(
+      [
+        { label: "Unit cost", value: asString(formData.get("unitCost")) },
+        { label: "Total cost", value: asString(formData.get("totalCost")) }
+      ],
+      { allowBlank: true }
+    );
+    if (formCostError) {
+      return { ok: false as const, response: NextResponse.json({ message: formCostError }, { status: 400 }) };
+    }
     const unitCost = nullableNumber(asString(formData.get("unitCost")));
     const totalCost = nullableNumber(asString(formData.get("totalCost")));
     const itemId = asString(formData.get("itemId"));
@@ -562,6 +573,13 @@ async function parseMovementInput(request: NextRequest, owner: string) {
     };
   }
 
+  const jsonCostError = invalidCostInputMessage([
+    { label: "Unit cost", value: body?.unitCost },
+    { label: "Total cost", value: body?.totalCost }
+  ]);
+  if (jsonCostError) {
+    return { ok: false as const, response: NextResponse.json({ message: jsonCostError }, { status: 400 }) };
+  }
   const date = parseDateOrNull(typeof body?.date === "string" ? body.date : null) || new Date();
   const unitCost = body?.unitCost === undefined || body?.unitCost === null ? null : parseNumeric(body.unitCost);
   const totalCost = body?.totalCost === undefined || body?.totalCost === null ? null : parseNumeric(body.totalCost);

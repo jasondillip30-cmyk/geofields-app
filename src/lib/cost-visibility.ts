@@ -29,6 +29,8 @@ export const HIDDEN_COST = "hidden" as const;
 /** A money value as the client receives it: a number, or "hidden" when costs are off for the viewer. */
 export type MaybeHiddenMoney = number | typeof HIDDEN_COST;
 export const isHiddenMoney = (value: unknown): value is typeof HIDDEN_COST => value === HIDDEN_COST;
+/** Keeps a redacted value as "hidden" and turns anything else into a number (missing = 0). Never turns "hidden" into 0. */
+export const keepHiddenMoney = (value: unknown): MaybeHiddenMoney => (isHiddenMoney(value) ? HIDDEN_COST : Number(value || 0));
 /** Safe number for client maths (sorting, severity scores): "hidden" and non-numbers count as 0, never NaN. */
 export const moneyNumber = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
 /** Display text for a money value: "Hidden" for a redacted one, otherwise `format(value)`. */

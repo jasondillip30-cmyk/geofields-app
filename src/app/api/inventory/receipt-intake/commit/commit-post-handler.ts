@@ -52,6 +52,7 @@ import {
   parseLinkContext,
   parseReceiptSnapshot
 } from "./commit-request-parsing";
+import { invalidCostInputMessage } from "@/lib/cost-input-validation";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
 async function handlePOST(request: NextRequest) {
@@ -62,6 +63,20 @@ async function handlePOST(request: NextRequest) {
   const canManage = canAccess(auth.session.role, "inventory:manage");
 
   const body = (await request.json().catch(() => null)) as IntakeCommitPayload | null;
+  const costInputError = invalidCostInputMessage([
+    { label: "Receipt subtotal", value: body?.receipt?.subtotal },
+    { label: "Receipt tax", value: body?.receipt?.tax },
+    { label: "Receipt total", value: body?.receipt?.total },
+    ...(Array.isArray(body?.lines)
+      ? body.lines.flatMap((line, index) => [
+          { label: `Line ${index + 1} unit price`, value: line?.unitPrice },
+          { label: `Line ${index + 1} line total`, value: line?.lineTotal }
+        ])
+      : [])
+  ]);
+  if (costInputError) {
+    return NextResponse.json({ message: costInputError }, { status: 400 });
+  }
   const { requisitionId, submissionId } = parseEntityIdentifiers(body);
   const lines = Array.isArray(body?.lines) ? body.lines : [];
   const receiptType = resolveReceiptType(body?.receiptType);

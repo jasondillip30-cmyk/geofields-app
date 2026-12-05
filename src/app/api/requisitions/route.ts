@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { canAccess } from "@/lib/auth/permissions";
+import { requisitionCostInputMessage } from "@/lib/cost-input-validation";
 import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { redactRequisitionMoney, type RequisitionViewer } from "@/lib/cost-visibility-requisitions";
 import {
@@ -356,6 +357,10 @@ async function handlePOST(request: NextRequest) {
   const costsVisible = await canSeeCosts(auth.session.role);
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  const costInputError = requisitionCostInputMessage(body);
+  if (costInputError) {
+    return NextResponse.json({ message: costInputError }, { status: 400 });
+  }
   const type = parseRequisitionType(body?.type);
   if (!type) {
     return NextResponse.json(

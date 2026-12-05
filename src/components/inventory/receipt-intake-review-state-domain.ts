@@ -1,5 +1,6 @@
 import type { RequisitionType } from "@/lib/requisition-workflow";
 import { inventoryCategoryOptions } from "@/lib/inventory";
+import { isHiddenMoney } from "@/lib/cost-visibility";
 import type {
   ReceiptClassification,
   ReceiptIntakePanelProps,
@@ -61,9 +62,29 @@ export function mapRequisitionCategoryToInventoryCategory(value: string | null |
   return "OTHER";
 }
 
+/**
+ * F-CT7b: with costs OFF the requisition's estimates arrive as "hidden". They are never prefilled (not even as 0): money fields stay blank
+ * so the user types the actual receipt amount, and cost comparisons against the requisition are skipped (UNAVAILABLE, not MISMATCH).
+ */
+export function isRequisitionCostHidden(initialRequisition: ReceiptIntakePanelProps["initialRequisition"]) {
+  if (!initialRequisition) {
+    return false;
+  }
+  const totals = initialRequisition.totals;
+  return (
+    isHiddenMoney(totals?.estimatedTotalCost) ||
+    isHiddenMoney(totals?.approvedTotalCost) ||
+    (Array.isArray(initialRequisition.lineItems) &&
+      initialRequisition.lineItems.some((line) => isHiddenMoney(line.estimatedUnitCost) || isHiddenMoney(line.estimatedTotalCost)))
+  );
+}
+
 export function resolveRequisitionEstimatedTotal(initialRequisition: ReceiptIntakePanelProps["initialRequisition"]) {
   if (!initialRequisition?.totals) {
     return 0;
+  }
+  if (isRequisitionCostHidden(initialRequisition)) {
+    return 0; // no prefill; callers treat 0 as "no requisition total"
   }
   const approvedTotal = Number(initialRequisition.totals.approvedTotalCost || 0);
   if (Number.isFinite(approvedTotal) && approvedTotal > 0) {
@@ -102,6 +123,7 @@ export function mapRequisitionLineItems(
         : [];
       const matchedItem = matches.length === 1 ? matches[0] : null;
       const quantity = Number(line.quantity || 0);
+      const costHidden = isHiddenMoney(line.estimatedUnitCost) || isHiddenMoney(line.estimatedTotalCost);
       const unitPrice = Number(line.estimatedUnitCost || 0);
       const total = Number(line.estimatedTotalCost || 0);
       const safeQuantity = Number.isFinite(quantity) && quantity > 0 ? quantity : 1;
@@ -112,8 +134,8 @@ export function mapRequisitionLineItems(
         id: `req-${line.id || index + 1}`,
         description,
         quantity: String(safeQuantity),
-        unitPrice: String(safeUnitPrice),
-        lineTotal: String(safeTotal),
+        unitPrice: costHidden ? "" : String(safeUnitPrice),
+        lineTotal: costHidden ? "" : String(safeTotal),
         extractionConfidence: "MEDIUM",
         selectedCategory: matchedItem?.category || selectedCategory,
         suggestedCategory: selectedCategory === "OTHER" ? null : selectedCategory,

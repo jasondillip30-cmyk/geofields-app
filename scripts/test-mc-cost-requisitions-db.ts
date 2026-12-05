@@ -56,11 +56,14 @@ async function main() {
       purchase: { receiptSubmissionId: null, receiptNumber: null, supplierName: null, expenseId: null, movementCount: 0, postedAt: null }, ...extra
     });
     const seed = async (p: Json) => (await base.summaryReport.create({ data: { companyId: COMPANY_A, reportDate: new Date(), reportType: "PURCHASE_REQUISITION", payloadJson: JSON.stringify(p) } })).id;
-    const E = { officeSub: 1111.22, mgrSub: 2222.44, officeApproved: 3333.66, officeSvc: 4444.88, mgrSvc: 5555.10, toApprove: 6666.32 };
+    const E = { officeSub: 1111.22, mgrSub: 2222.44, officeApproved: 3333.66, officeSvc: 4444.88, mgrSvc: 5555.10, toApprove: 6666.32, officeRejected: 7777.54, mgrRejected: 8888.76, officePosted: 9999.98 };
     const ids = {
       officeSub: await seed(payload("CT7-OFFICE-SUB", "SUBMITTED", office.id, E.officeSub)),
       mgrSub: await seed(payload("CT7-MGR-SUB", "SUBMITTED", manager.id, E.mgrSub)),
       officeApproved: await seed(payload("CT7-OFFICE-APPR", "APPROVED", office.id, E.officeApproved)),
+      officeRejected: await seed(payload("CT7-OFFICE-REJ", "REJECTED", office.id, E.officeRejected)),
+      mgrRejected: await seed(payload("CT7-MGR-REJ", "REJECTED", manager.id, E.mgrRejected)),
+      officePosted: await seed(payload("CT7-OFFICE-POSTED", "PURCHASE_COMPLETED", office.id, E.officePosted)),
       toApprove: await seed(payload("CT7-TO-APPROVE", "SUBMITTED", office.id, E.toApprove)),
       officeSvc: await seed(payload("CT7-OFFICE-SVC", "SUBMITTED", office.id, E.officeSvc, { type: "PROJECT_SERVICE", service: { serviceType: "TRUCK_HIRE", serviceDate: "2026-03-01", estimatedAmount: E.officeSvc, estimateCurrency: "USD", litres: null } })),
       mgrSvc: await seed(payload("CT7-MGR-SVC", "SUBMITTED", manager.id, E.mgrSvc, { type: "PROJECT_SERVICE", service: { serviceType: "TRUCK_HIRE", serviceDate: "2026-03-01", estimatedAmount: E.mgrSvc, estimateCurrency: "USD", litres: null } }))
@@ -98,6 +101,7 @@ async function main() {
     // approvals queue rows: the same list the Approvals queue loads (status=SUBMITTED, oldest first, paged)
     const queue = await list(manager.id, "?status=SUBMITTED&order=asc&limit=50");
     const queueRows = queue.data as Json[];
+    assert.ok(queueRows.every((q) => q.status === "SUBMITTED"), "queue is SUBMITTED only");
     assert.ok(queueRows.length >= 4, "queue has submitted rows");
     for (const r of queueRows) assert.equal(moneyHidden(r), r.submittedBy.userId !== manager.id, `queue row ${r.requisitionCode}: hidden unless it is the viewer's own`);
     assert.doesNotMatch(JSON.stringify(queueRows.filter((r) => r.submittedBy.userId !== manager.id)), new RegExp([E.officeSub, E.toApprove, E.officeSvc].join("|").replace(/\./g, "\\.")), "no other user's estimate anywhere in the queue payload");
@@ -114,11 +118,21 @@ async function main() {
     const candidates = buildApprovalCandidates({ sortedDrillingRows: [], sortedInventoryBatchRows: [], sortedInventoryRows: [], sortedReceiptSubmissionRows: [], sortedRequisitionRows: queueRows as never, buildHref: () => "/approvals" });
     for (const c of candidates) { assert.ok(Number.isFinite(c.score), `${c.label}: finite score`); assert.ok(Number.isFinite(c.amount as number), `${c.label}: finite amount`); }
 
+    // F-CT7b: an owner sees their own REJECTED requisition's estimates (read-only, like a rejected expense); others and posted ones stay hidden
+    assert.ok(moneyHidden(row(mgr, ids.officeRejected)), "reviewer: another user's REJECTED requisition hidden");
+    assert.ok(moneyShown(row(mgr, ids.mgrRejected), E.mgrRejected), "owner (manager) sees own REJECTED estimate");
+    assert.ok(moneyHidden(row(mgr, ids.officePosted)), "reviewer: posted requisition hidden");
+    assert.ok(moneyShown(await detail(manager.id, ids.mgrRejected), E.mgrRejected), "detail: own REJECTED visible");
+    assert.ok(moneyHidden(await detail(manager.id, ids.officeRejected)), "detail: another user's REJECTED hidden");
+
     // Office (submitter) with costs OFF: own SUBMITTED visible, own APPROVED hidden, the manager's hidden
     const off = await list(office.id);
     assert.ok(moneyShown(row(off, ids.officeSub), E.officeSub), "owner sees own SUBMITTED estimate");
     assert.equal(row(off, ids.officeSvc).service.estimatedAmount, E.officeSvc, "owner sees own SUBMITTED service estimate");
     assert.ok(moneyHidden(row(off, ids.officeApproved)), "owner: own APPROVED hidden");
+    assert.ok(moneyShown(row(off, ids.officeRejected), E.officeRejected), "owner sees own REJECTED estimate (read-only)");
+    assert.ok(moneyHidden(row(off, ids.officePosted)), "owner: own PURCHASE_COMPLETED (posted) hidden");
+    assert.ok(moneyHidden(row(off, ids.mgrRejected)), "owner: the manager's REJECTED requisition hidden");
     assert.ok(moneyHidden(row(off, ids.mgrSub)), "owner: the manager's requisition hidden");
     assert.equal(row(off, ids.mgrSvc).service.estimatedAmount, "hidden");
 
@@ -148,6 +162,8 @@ async function main() {
     // the helper alone: costs ON returns the row as is; counts never move
     const sample = row(onList, ids.officeSub);
     assert.equal(redactRequisitionMoney(sample, { costsVisible: true, userId: manager.id }), sample);
+    assert.equal((redactRequisitionMoney({ ...sample, status: "PURCHASE_COMPLETED", submittedBy: { userId: manager.id } } as Json, { costsVisible: false, userId: manager.id }) as Json).totals.estimatedTotalCost, "hidden", "posted: hidden even for the owner");
+    assert.equal((redactRequisitionMoney({ ...sample, status: "APPROVED", submittedBy: { userId: manager.id } } as Json, { costsVisible: false, userId: manager.id }) as Json).totals.estimatedTotalCost, "hidden", "approved: hidden even for the owner");
     assert.equal(redactRequisitionMoney(sample, { costsVisible: false, userId: "" }).totals.estimatedTotalCost, "hidden", "no viewer id never matches an owner");
 
     // costs back ON: unchanged again

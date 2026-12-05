@@ -4,6 +4,8 @@ import type {
   RequisitionComparisonResult,
   ReviewState
 } from "@/components/inventory/receipt-intake-panel-types";
+import { isHiddenMoney } from "@/lib/cost-visibility";
+import { isRequisitionCostHidden } from "@/components/inventory/receipt-intake-review-state-domain";
 import { formatCurrency } from "@/lib/utils";
 import { convertReceiptAmount, readReceiptFx } from "@/lib/receipt-currency";
 import { applyReceiptClassificationLineDefaults } from "@/components/inventory/receipt-intake-workflow-utils";
@@ -88,7 +90,7 @@ export function evaluateRequisitionComparison(
     ...line,
     unitPrice: compareCosts ? String(convertReceiptAmount(Number(line.unitPrice), fx, 8)) : "",
     lineTotal: compareCosts ? String(convertReceiptAmount(Number(line.lineTotal), fx)) : ""
-  })), compareCosts);
+  })), compareCosts && !isRequisitionCostHidden(initialRequisition));
   const inferredTraToken = inferTraTokenFromRawQrValue(review.rawQrValue || review.verificationUrl);
   const inferredFields: string[] = [];
   if (!review.verificationCode && inferredTraToken?.verificationCode) {
@@ -305,8 +307,8 @@ function mapRequisitionSnapshotLines(
       id: `rq-${line.id || index + 1}`,
       description: String(line.description || "").trim(),
       quantity: String(Number(line.quantity || 0)),
-      unitPrice: String(Number(line.estimatedUnitCost || 0)),
-      lineTotal: String(Number(line.estimatedTotalCost || 0))
+      unitPrice: isHiddenMoney(line.estimatedUnitCost) ? "" : String(Number(line.estimatedUnitCost || 0)),
+      lineTotal: isHiddenMoney(line.estimatedTotalCost) ? "" : String(Number(line.estimatedTotalCost || 0))
     }))
     .filter((line) => line.description.length > 0);
 }

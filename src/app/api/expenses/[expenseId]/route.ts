@@ -7,6 +7,7 @@ import { withPayVisibility } from "@/lib/pay-visibility-server";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { isSupportedExpenseCategory } from "@/lib/expense-categories";
 import { PROJECT_OPERATING_COST_SOURCE } from "@/lib/project-operating-cost-policy";
+import { invalidCostInputMessage } from "@/lib/cost-input-validation";
 import { prisma } from "@/lib/prisma";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
@@ -52,6 +53,13 @@ async function handlePUT(
   const { expenseId } = await params;
   const body = await request.json().catch(() => null);
 
+  const costInputError = invalidCostInputMessage([
+    { label: "Amount", value: body?.amount },
+    { label: "Unit cost", value: body?.unitCost }
+  ]);
+  if (costInputError) {
+    return NextResponse.json({ message: costInputError }, { status: 400 });
+  }
   const date = parseDate(typeof body?.date === "string" ? body.date : "");
   const amount = parseAmount(body?.amount);
   const quantity = parsePositiveNumber(body?.quantity);

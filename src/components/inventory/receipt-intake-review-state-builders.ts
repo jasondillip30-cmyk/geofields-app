@@ -46,6 +46,7 @@ import {
 } from "@/components/inventory/receipt-intake-review-state-primitives";
 import { mapExtractedLines } from "@/components/inventory/receipt-intake-review-state-lines";
 import {
+  isRequisitionCostHidden,
   mapRequisitionLineItems,
   normalizeSupplierName,
   resolveRequisitionLink
@@ -648,7 +649,7 @@ export function buildManualAssistReview({
     readStringFieldValue({ header: extractedHeader, qrParsedFields, keys: ["currency"] }),
     asString(extracted?.rawTextPreview)
   );
-  const estimatedLinePrices = !extractedLines.length && useApprovedStockDetails && currency !== "TZS";
+  const estimatedLinePrices = !extractedLines.length && useApprovedStockDetails && currency !== "TZS" && !isRequisitionCostHidden(initialRequisition);
   const lines = extractedLines.length || !useApprovedStockDetails
     ? extractedLines
     : mapRequisitionLineItems(initialRequisition, effectiveClassification, items).map((line) =>

@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { redactCostFields } from "@/lib/cost-visibility";
+import { invalidCostInputMessage } from "@/lib/cost-input-validation";
 import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { withPayVisibility } from "@/lib/pay-visibility-server";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
@@ -234,6 +235,16 @@ async function parseExpenseInput(request: NextRequest, owner: string) {
     const fileUpload = form.get("receipt");
 
     const expenseDate = parseDate(asString(form.get("date")));
+    const formCostError = invalidCostInputMessage(
+      [
+        { label: "Amount", value: asString(form.get("amount")) },
+        { label: "Unit cost", value: asString(form.get("unitCost")) }
+      ],
+      { allowBlank: true }
+    );
+    if (formCostError) {
+      return { ok: false as const, response: NextResponse.json({ message: formCostError }, { status: 400 }) };
+    }
     const amount = parseAmount(asString(form.get("amount")));
     const quantity = parsePositiveNumber(asString(form.get("quantity")));
     const unitCost = parsePositiveNumber(asString(form.get("unitCost")));
@@ -290,6 +301,13 @@ async function parseExpenseInput(request: NextRequest, owner: string) {
   const body = await request.json().catch(() => null);
 
   const expenseDate = parseDate(typeof body?.date === "string" ? body.date : "");
+  const jsonCostError = invalidCostInputMessage([
+    { label: "Amount", value: body?.amount },
+    { label: "Unit cost", value: body?.unitCost }
+  ]);
+  if (jsonCostError) {
+    return { ok: false as const, response: NextResponse.json({ message: jsonCostError }, { status: 400 }) };
+  }
   const amount = parseAmount(body?.amount);
   const quantity = parsePositiveNumber(body?.quantity);
   const unitCost = parsePositiveNumber(body?.unitCost);

@@ -1,3 +1,4 @@
+import type { MaybeHiddenMoney } from "@/lib/cost-visibility";
 export interface ReferenceClient {
   id: string;
   name: string;
@@ -173,14 +174,14 @@ export interface RequisitionPrefill {
     id: string;
     description: string;
     quantity: number;
-    estimatedUnitCost: number;
-    estimatedTotalCost: number;
+    estimatedUnitCost: MaybeHiddenMoney;
+    estimatedTotalCost: MaybeHiddenMoney;
     notes: string | null;
   }>;
   totals: {
-    estimatedTotalCost: number;
-    approvedTotalCost: number;
-    actualPostedCost: number;
+    estimatedTotalCost: MaybeHiddenMoney;
+    approvedTotalCost: MaybeHiddenMoney;
+    actualPostedCost: MaybeHiddenMoney;
   };
 }
 
@@ -210,13 +211,13 @@ export interface ApprovedRequisitionRow {
     id: string;
     description: string;
     quantity: number;
-    estimatedUnitCost: number;
-    estimatedTotalCost: number;
+    estimatedUnitCost: MaybeHiddenMoney;
+    estimatedTotalCost: MaybeHiddenMoney;
     notes: string | null;
   }>;
   totals: {
-    estimatedTotalCost: number;
-    approvedTotalCost: number;
-    actualPostedCost: number;
+    estimatedTotalCost: MaybeHiddenMoney;
+    approvedTotalCost: MaybeHiddenMoney;
+    actualPostedCost: MaybeHiddenMoney;
   };
 }
