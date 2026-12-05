@@ -13,6 +13,7 @@ import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provi
 import { formatScopeDate } from "@/components/layout/filter-scope-banner";
 import { useRole } from "@/components/layout/role-provider";
 import { AccountSwitcherLinks } from "@/components/layout/account-switcher-links";
+import { ViewSwitch } from "@/components/layout/view-switch";
 import { cn } from "@/lib/utils";
 import { WORKSPACE_MODE_LABELS } from "@/lib/workspace-mode";
 import { isWorkspaceLaunchEnabled } from "@/lib/feature-flags";
@@ -542,29 +543,22 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
       onWheel={handleTopbarWheel}
       onTouchStart={handleTopbarTouchStart}
       onTouchEnd={handleTopbarTouchEnd}
-      className="sticky top-0 z-20 border-b border-slate-200/90 bg-white/95 px-4 py-2.5 shadow-sm backdrop-blur md:px-6"
+      className="sticky top-0 z-20 bg-clear-page/90 px-4 py-2.5 backdrop-blur md:px-6"
     >
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             {/* Bore 1: with the navigation shut (below lg) the top bar still carries the Gevro mark (compact monogram). */}
             <AppIcon size={24} className="h-6 w-6 shrink-0 lg:hidden" />
-            <h1 className="min-w-0 break-words text-lg font-semibold tracking-tight text-ink-900 sm:text-xl">{pageMeta.title}</h1>
+            <h1 className="min-w-0 break-words text-xl font-semibold tracking-tight text-ink-900 sm:text-2xl">{pageMeta.title}</h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <ViewSwitch />
             <button
               type="button"
               onClick={onToggleSidebar}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-ink-700 hover:bg-slate-50 lg:hidden"
-              aria-label="Open navigation menu"
-            >
-              <PanelLeft size={16} />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleSidebar}
-              className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-ink-700 hover:bg-slate-50 lg:inline-flex"
+              className="hidden items-center gap-2 rounded-full bg-white px-3.5 py-2 text-sm font-medium text-clear-text hover:bg-brand-100 lg:inline-flex"
               aria-label={sidebarHidden ? "Show navigation sidebar" : "Hide navigation sidebar"}
             >
               {sidebarHidden ? <PanelLeft size={14} /> : <PanelLeftClose size={14} />}
@@ -574,14 +568,14 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
               <button
                 type="button"
                 onClick={triggerOpenLaunch}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-ink-700 hover:bg-slate-50 lg:min-h-0 lg:text-xs"
+                className="hidden items-center gap-2 rounded-full bg-clear-page px-3.5 py-2 text-sm font-medium text-clear-text hover:bg-brand-100 lg:inline-flex"
               >
                 Globe view
               </button>
             ) : null}
 
             {user && (
-              <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-ink-700 sm:flex">
+              <div className="hidden items-center gap-2 px-1 text-sm text-clear-text lg:flex">
                 <div className="min-w-0 text-right">
                   <p className="truncate font-semibold text-ink-900">{user.name}</p>
                   <p className="text-slate-500">{roleLabels[user.role]}</p>
@@ -596,15 +590,6 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
                 </button>
               </div>
             )}
-            {user ? (
-              <button
-                type="button"
-                onClick={() => void logout()}
-                className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-ink-700 hover:bg-slate-50 sm:hidden"
-              >
-                Logout
-              </button>
-            ) : null}
           </div>
         </div>
 

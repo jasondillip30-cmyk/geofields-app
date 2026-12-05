@@ -8,14 +8,15 @@ export function getDefaultRouteForRole(role: UserRole) {
   if (role === "MECHANIC") {
     return buildWorkshopScopedHref("/maintenance");
   }
+  // Redesign A section 7: Field lands on the project list (cards with "Log today's plod"), not the globe. The globe stays optional under More.
+  if (role === "FIELD") {
+    return "/projects";
+  }
   if (isWorkspaceLaunchEnabled()) {
     return "/workspace-launch";
   }
   if (role === "STAFF") {
     return "/inventory";
-  }
-  if (role === "FIELD") {
-    return "/breakdowns";
   }
   return "/";
 }

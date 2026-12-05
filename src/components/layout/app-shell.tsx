@@ -8,8 +8,10 @@ import { AiCopilotProvider } from "@/components/layout/ai-copilot-context";
 import { AnalyticsFiltersProvider } from "@/components/layout/analytics-filters-provider";
 import { ChunkLoadRecovery } from "@/components/layout/chunk-load-recovery";
 import { useRole } from "@/components/layout/role-provider";
+import { PhoneTabBar } from "@/components/layout/phone-tab-bar";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
+import { ViewDensityProvider } from "@/components/layout/view-density-provider";
 import { WorkspaceLaunchLayer } from "@/components/layout/workspace-launch-layer";
 import { WorkspaceModeRouteGuard } from "@/components/layout/workspace-mode-route-guard";
 import { canUseLaunchGlobe } from "@/lib/auth/workspace-launch-access";
@@ -136,7 +138,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-app-gradient">
+    <div className="min-h-screen overflow-x-clip bg-clear-page">
+      <ViewDensityProvider>
       <AnalyticsFiltersProvider>
         <AiCopilotProvider>
           <ChunkLoadRecovery />
@@ -155,7 +158,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             />
           ) : null}
           <div className="flex min-h-screen flex-col lg:h-screen lg:min-h-0 lg:flex-row lg:overflow-hidden">
-            <Suspense fallback={<div className="hidden w-72 border-r border-slate-200 bg-white lg:block" />}>
+            <Suspense fallback={<div className="hidden w-60 bg-clear-page lg:block" />}>
               <Sidebar
                 sidebarHidden={sidebarHidden}
                 mobileOpen={mobileSidebarOpen}
@@ -172,7 +175,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               />
               <main
                 id="gf-app-main-scroll"
-                className="flex-1 min-w-0 overflow-x-hidden px-4 py-5 md:px-6 md:py-6 lg:overflow-y-auto lg:px-7 lg:py-7"
+                className="flex-1 min-w-0 overflow-x-hidden px-4 pb-28 pt-5 md:px-6 md:pt-6 lg:overflow-y-auto lg:px-7 lg:pb-7 lg:pt-7"
               >
                 <div className="mx-auto w-full min-w-0 max-w-[1720px] [&>*]:min-w-0">
                   <WorkspaceModeRouteGuard>
@@ -185,8 +188,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           {assistantExperienceEnabled ? <GlobalAiCopilot /> : null}
           {assistantExperienceEnabled ? <CopilotActionContextToast /> : null}
+          <PhoneTabBar onOpenGlobe={canOpenLaunchGlobe ? () => setWorkspaceLaunchOpen(true) : undefined} />
         </AiCopilotProvider>
       </AnalyticsFiltersProvider>
+      </ViewDensityProvider>
     </div>
   );
 }

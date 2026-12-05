@@ -38,6 +38,8 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { scopePickerModes } from "@/lib/redesign-nav";
+import { WORKSPACE_MODE_LABELS } from "@/lib/workspace-mode";
 
 const sidebarVariants = {
   open: { width: "15rem" },
@@ -85,7 +87,8 @@ export function SessionNavBar({
   const [inventoryExpanded, setInventoryExpanded] = useState(false);
   const [loadingTimedOut, setLoadingTimedOut] = useState(false);
   const [isDesktop, setIsDesktop] = useState(false);
-  const [isCollapsed, setIsCollapsed] = useState(true);
+  // Redesign A: the laptop sidebar is always open (no hover-collapse rail).
+  const isCollapsed = false;
   const [hydrated, setHydrated] = useState(false);
 
   const visibleNavGroups = useMemo(
@@ -134,9 +137,6 @@ export function SessionNavBar({
     const updateDesktop = () => {
       const desktop = mediaQuery.matches;
       setIsDesktop(desktop);
-      if (!desktop) {
-        setIsCollapsed(false);
-      }
     };
     updateDesktop();
     mediaQuery.addEventListener("change", updateDesktop);
@@ -193,7 +193,7 @@ export function SessionNavBar({
   return (
     <motion.aside
       className={cn(
-        "fixed inset-y-0 left-0 z-40 max-w-[88vw] shrink-0 border-r border-slate-200 bg-white/95 shadow-[0_14px_32px_rgba(15,23,42,0.16)] transition-transform duration-200 lg:sticky lg:top-0 lg:h-full lg:max-w-none lg:translate-x-0 lg:border-b-0 lg:shadow-none",
+        "fixed inset-y-0 left-0 z-40 max-w-[88vw] shrink-0 bg-clear-page shadow-card transition-transform duration-200 lg:sticky lg:top-0 lg:h-full lg:max-w-none lg:translate-x-0 lg:border-r lg:border-clear-hairline lg:shadow-none",
         isDesktop ? "w-auto" : "w-72",
         mobileOpen ? "translate-x-0" : "-translate-x-full pointer-events-none lg:pointer-events-auto",
         sidebarHidden ? "lg:pointer-events-none lg:overflow-hidden lg:opacity-0" : "lg:opacity-100"
@@ -202,21 +202,11 @@ export function SessionNavBar({
       animate={sidebarState}
       variants={sidebarVariants}
       transition={transitionProps}
-      onMouseEnter={() => {
-        if (isDesktop && !sidebarHidden) {
-          setIsCollapsed(false);
-        }
-      }}
-      onMouseLeave={() => {
-        if (isDesktop && !sidebarHidden) {
-          setIsCollapsed(true);
-        }
-      }}
     >
-      <motion.div className="relative z-40 flex h-full shrink-0 flex-col bg-white text-slate-600" animate={sidebarState}>
+      <motion.div className="relative z-40 flex h-full shrink-0 flex-col bg-clear-page text-clear-text" animate={sidebarState}>
         {/* Bore 2: about 0.5X (9 px) of clear space around the 64 px wordmark: 60 px header, 12 px to the monogram,
             the tenant name (data, not part of the mark) 4 px lower. */}
-        <div className="flex h-[60px] shrink-0 items-center border-b border-slate-200 px-2">
+        <div className="flex h-[60px] shrink-0 items-center px-2">
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger className="w-full" asChild>
               <Button variant="ghost" size="sm" className={cn("flex h-auto w-full items-center gap-3 px-2 py-1", !showText && "justify-center")}>
@@ -266,6 +256,7 @@ export function SessionNavBar({
           <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
             <ScrollArea className="min-h-0 flex-1">
               <div className="space-y-4 pr-1">
+                {!sidebarBootstrapping && !recoveryMessage && showText ? <ScopePicker /> : null}
                 {sidebarBootstrapping && !recoveryMessage ? (
                   <div className="space-y-2 py-1">
                     <p className={cn("px-2 text-sm text-slate-600", !showText && "sr-only")}>Loading menu...</p>
@@ -314,21 +305,11 @@ export function SessionNavBar({
                       return (
                         <div key={title} className="space-y-1">
                           {showText ? (
-                            <p className="px-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{title}</p>
+                            <p className="px-3 pb-0.5 pt-1 text-xs font-semibold uppercase tracking-wide text-clear-muted">{title}</p>
                           ) : null}
                           <div className="space-y-0.5">
                             {groupItems.map((item, index) => {
-                              const currentSegment =
-                                title === "Core Workflow"
-                                  ? resolveCoreWorkflowSegment(item.label)
-                                  : "secondary";
-                              const previousSegment =
-                                title === "Core Workflow" && index > 0
-                                  ? resolveCoreWorkflowSegment(groupItems[index - 1]?.label || "")
-                                  : currentSegment;
-                              const startsSegment =
-                                title === "Core Workflow" && index > 0 && currentSegment !== previousSegment;
-                              const wrapperClass = startsSegment && showText ? "mt-1.5 pt-1.5" : "";
+                              const wrapperClass = "";
 
                               if (item.label === "Inventory") {
                                 if (!showText) {
@@ -339,8 +320,8 @@ export function SessionNavBar({
                                       href={item.href}
                                       onClick={handleLinkNavigation}
                                       className={cn(
-                                        "flex h-8 items-center justify-center rounded-md px-2 py-1.5 transition hover:bg-slate-100",
-                                        inventoryRouteActive && "bg-slate-100 text-brand-700"
+                                        "flex h-9 items-center justify-center rounded-full px-2 py-1.5 transition hover:bg-white",
+                                        inventoryRouteActive && "bg-black text-white hover:bg-black"
                                       )}
                                       aria-label={item.label}
                                       title={item.label}
@@ -356,8 +337,8 @@ export function SessionNavBar({
                                       type="button"
                                       onClick={() => setInventoryExpanded((current) => !current)}
                                       className={cn(
-                                        "flex h-8 w-full items-center justify-between rounded-md px-2 py-1.5 text-sm transition hover:bg-slate-100",
-                                        inventoryRouteActive && "bg-slate-100 text-brand-700"
+                                        "flex h-9 w-full items-center justify-between rounded-full px-3 py-1.5 text-sm transition hover:bg-white",
+                                        inventoryRouteActive && "bg-black text-white hover:bg-black"
                                       )}
                                     >
                                       <span className="flex items-center gap-2">
@@ -383,13 +364,13 @@ export function SessionNavBar({
                                                 onClick={handleLinkNavigation}
                                                 className={cn(
                                                   "flex items-center gap-2 rounded-md px-2.5 py-1 text-[13px] transition hover:bg-slate-100",
-                                                  isActive && "bg-brand-50 text-brand-700"
+                                                  isActive && "bg-white font-semibold text-black"
                                                 )}
                                               >
                                                 <span
                                                   className={cn(
                                                     "h-1.5 w-1.5 rounded-full",
-                                                    isActive ? "bg-brand-700" : "bg-slate-300"
+                                                    isActive ? "bg-black" : "bg-clear-hairline"
                                                   )}
                                                 />
                                                 {child.label}
@@ -419,9 +400,9 @@ export function SessionNavBar({
                                   href={item.href}
                                   onClick={handleLinkNavigation}
                                   className={cn(
-                                    "flex h-8 items-center rounded-md px-2 py-1.5 transition hover:bg-slate-100",
-                                    showText ? "justify-start gap-2" : "justify-center",
-                                    isActive && "bg-slate-100 text-brand-700",
+                                    "flex h-9 items-center rounded-full px-3 py-1.5 transition hover:bg-white",
+                                    showText ? "justify-start gap-2.5" : "justify-center",
+                                    isActive && "bg-black text-white hover:bg-black",
                                     wrapperClass
                                   )}
                                   aria-label={showText ? undefined : labelForRole(item.label, role)}
@@ -431,7 +412,7 @@ export function SessionNavBar({
                                   <motion.div variants={motionVariants}>
                                     {showText ? (
                                       <div className="flex items-center gap-2">
-                                        <span className="text-sm font-medium">{labelForRole(item.label, role)}</span>
+                                        <span className="text-[15px] font-medium">{labelForRole(item.label, role)}</span>
                                       </div>
                                     ) : null}
                                   </motion.div>
@@ -448,7 +429,7 @@ export function SessionNavBar({
             </ScrollArea>
           </div>
 
-          <div className="border-t border-slate-200 p-2">
+          <div className="p-2">
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger className="w-full">
                 <div
@@ -500,25 +481,6 @@ export function SessionNavBar({
       </motion.div>
     </motion.aside>
   );
-}
-
-function resolveCoreWorkflowSegment(label: string): "primary" | "secondary" | "operational" {
-  if (label === "Dashboard") {
-    return "primary";
-  }
-  if (
-    label === "Drilling Reports" ||
-    label === "Breakdowns" ||
-    label === "Maintenance" ||
-    label === "Workshop Updates" ||
-    label === "Safety Incidents" ||
-    label === "Hours and rates" ||
-    label === "Inventory" ||
-    label === "Approvals"
-  ) {
-    return "operational";
-  }
-  return "secondary";
 }
 
 function resolveActiveInventoryChildHref({
@@ -585,4 +547,38 @@ function useSessionCompanyName(userId: string | null) {
     };
   }, [userId]);
   return name;
+}
+
+/**
+ * The workspace Scope picker at the top of the laptop sidebar (Redesign A section 3). Scope decides which pages and which project are in play
+ * (src/lib/workspace-mode.ts; URL ?workspace= plus sessionStorage, owned by the analytics-filters provider). It is not the Simple / Detailed
+ * view, which is density and sits in the page header.
+ */
+function ScopePicker() {
+  const { role } = useRole();
+  const { filters, setWorkspaceMode } = useAnalyticsFilters();
+  const modes = scopePickerModes(role);
+  if (modes.length === 0) return null;
+  return (
+    <div className="px-1" data-testid="scope-picker">
+      <p className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-clear-muted">Scope</p>
+      <div role="radiogroup" aria-label="Workspace scope" className="flex rounded-full bg-white p-0.5 shadow-card">
+        {modes.map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            role="radio"
+            aria-checked={filters.workspaceMode === mode}
+            onClick={() => setWorkspaceMode(mode)}
+            className={cn(
+              "min-w-0 flex-1 truncate rounded-full px-1.5 py-1.5 text-[13px] font-medium transition-colors",
+              filters.workspaceMode === mode ? "bg-black text-white" : "text-clear-muted hover:text-clear-text"
+            )}
+          >
+            {WORKSPACE_MODE_LABELS[mode]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }

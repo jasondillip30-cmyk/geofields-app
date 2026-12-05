@@ -1,6 +1,7 @@
 import { BarChart3, Boxes, ClipboardList, Drill, Factory, Gauge, HardHat, LayoutDashboard, Settings, Wrench } from "lucide-react";
 
 import { isNavItemAllowedForRole, navItems } from "@/lib/navigation";
+import { SIDEBAR_GROUPS } from "@/lib/redesign-nav";
 import type { UserRole } from "@/lib/types";
 import { MODE_VISIBLE_NAV_LABELS, type WorkspaceMode } from "@/lib/workspace-mode";
 
@@ -29,35 +30,8 @@ export const iconMap: Record<string, typeof LayoutDashboard> = {
   Settings: Settings
 };
 
-export const navGroups: Array<{ title: string; labels: string[] }> = [
-  {
-    title: "Core Workflow",
-    labels: [
-      "Dashboard",
-      "Projects",
-      "Purchase Requests",
-      "Services",
-      "Clients",
-      "Employees",
-      "Rigs",
-      "Breakdowns",
-      "Maintenance",
-      "Workshop Updates",
-      "Safety Incidents",
-      "Hours and rates",
-      "Inventory",
-      "Approvals"
-    ]
-  },
-  {
-    title: "Profitability",
-    labels: ["Project Operations"]
-  },
-  {
-    title: "System",
-    labels: ["Activity Log", "Settings"]
-  }
-];
+// Redesign A: the laptop sidebar groups are Work, Money, Workshop, Company (src/lib/redesign-nav.ts).
+export const navGroups: Array<{ title: string; labels: string[] }> = SIDEBAR_GROUPS.map(({ title, labels }) => ({ title, labels: [...labels] }));
 
 export function visibleSidebarNavGroups(role: UserRole | null, mode: WorkspaceMode) {
   if (!role) return [];
