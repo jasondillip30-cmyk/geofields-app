@@ -36,6 +36,12 @@ const routeText = readFileSync(companyRoute, "utf8");
 assert.match(routeText, /isCompanySignupEnabled\(\)/, "the route checks the flag");
 assert.match(routeText, /status:\s*404/, "when the flag is OFF the route answers 404");
 assert.match(routeText, /createCompanyForAccount/, "creates through the accounts helper");
+const createPage = "src/app/choose-company/create/page.tsx";
+assert.ok(files.includes(createPage), "the create-company page exists");
+const createPageText = readFileSync(createPage, "utf8");
+assert.match(createPageText, /isCompanySignupEnabled\(\)/, "the create page checks the flag");
+assert.match(createPageText, /\bnotFound\s*\(/, "when the flag is OFF the create page calls notFound()");
+assert.doesNotMatch(createPageText, /^\s*"use client"/m, "the create page is a server component so notFound() can return a real 404");
 const creators = files.filter((f) => /\bcompany\.(create|createMany|upsert)\(|INSERT INTO "Company"/.test(readFileSync(f, "utf8")));
 assert.deepEqual(creators, ["src/lib/auth/accounts/company-create.ts"], "only company-create.ts creates a Company row");
 
