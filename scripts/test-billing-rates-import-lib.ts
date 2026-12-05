@@ -1,0 +1,189 @@
+// Wave 2 billing M2 (dec4 spec §2): rates and contract import, pure parts (args, decimals, plan rules, extract, review sheet). SYNTHETIC data only. No database
+// (see test-mc-billing-rates-import-db for the writes, sign-off, audit, idempotency and tenant isolation).
+import assert from "node:assert/strict";
+
+import { parseRateArgs } from "./lib/rates-import/cli";
+import { extractRatesWorkbook } from "./lib/rates-import/extract";
+import { buildRatePlan, convertToUsd, decEq, parseDecimal, ratePlanSummary, ratesSignOff, rateUnit } from "./lib/rates-import/plan";
+import { buildRateRows, parseRateCsv, RateReviewError, renderRateCsv, renderRateHtml } from "./lib/rates-import/review-sheet";
+import type { ContractValues, Existing, RateRow } from "./lib/rates-import/types";
+import { buildXlsx } from "./lib/seed-master/xlsx-fixture";
+import { readXlsxBuffer } from "./lib/seed-master/xlsx-reader";
+
+// ---- args ----
+assert.deepEqual(parseRateArgs(["import", "--company=acme", "--sheet=/tmp/x.csv"]), { command: "import", company: "acme", sheet: "/tmp/x.csv", execute: false, actor: null, signOff: null });
+for (const bad of [["import", "--company=acme", "--sheet=/tmp/x.csv", "--execute"], ["import", "--company=acme", "--sheet=/tmp/x.csv", "--actor=a@b.c"], ["import", "--company=acme", "--sheet=/tmp/x.csv", "--execute", "--actor=a@b.c", "--sign-off=XYZ"],
+  ["import", "--company=acme", "--sheet=/tmp/x.csv", "--execute=1", "--actor=a@b.c", "--sign-off=0123456789ab"], ["extract", "--company=acme", "--input=a.xlsx"], ["nope"], ["import", "--sheet=/tmp/x.csv"]]) {
+  assert.throws(() => parseRateArgs(bad), undefined, bad.join(" "));
+}
+assert.equal(parseRateArgs(["import", "--company=acme", "--sheet=/tmp/x.csv", "--execute", "--actor=a@b.c", "--sign-off=0123456789ab"]).command, "import");
+
+// ---- decimals and units ----
+assert.equal(parseDecimal("1,250.5"), "1250.5");
+assert.equal(parseDecimal("85"), "85");
+for (const bad of ["", "-1", "1e3", "1.2345678", "abc", "1,25", "0x10", " "]) assert.equal(parseDecimal(bad), null, bad);
+assert.ok(decEq("85", 85.0) && decEq("1930.215", 1930.215) && !decEq("85", "85.01"));
+assert.equal(convertToUsd("230000", "2300", 6), "100");
+assert.equal(convertToUsd("1000", "3", 6), "333.333333");
+assert.equal(convertToUsd("2", "3", 6), "0.666667", "half up");
+assert.equal(convertToUsd("1", "0", 6), null);
+assert.deepEqual([rateUnit("Metres")?.stored, rateUnit("m")?.canon, rateUnit("HRS")?.stored, rateUnit("moves")?.canon, rateUnit("each")?.stored, rateUnit("Shots")?.canon, rateUnit("days")?.canon], ["meter", "m", "hour", "move", "each", "shot", "day"]);
+assert.equal(rateUnit("furlong"), null);
+assert.equal(rateUnit(""), null);
+
+// ---- plan ----
+const CT = (o: Partial<ContractValues> = {}): ContractValues => ({ type: "PER_METER", ratePerM: "0", dayRate: "0", lumpSum: "0", estMetres: "0", estDays: "0", ...o });
+const existing = (o: Partial<Existing> = {}): Existing => ({
+  projects: [
+    { id: "p1", name: "Rate Pit", clientId: "c1", clientName: "Cli A", startDate: "2020-01-01", contract: CT() },
+    { id: "p2", name: "Set Pit", clientId: "c1", clientName: "Cli A", startDate: "2020-01-01", contract: CT({ ratePerM: "50", estMetres: "1000" }) },
+    { id: "p3", name: "Twin Pit", clientId: "c1", clientName: "Cli A", startDate: "2020-01-01", contract: CT() },
+    { id: "p4", name: "Twin Pit", clientId: "c2", clientName: "Cli B", startDate: "2020-01-01", contract: CT() }
+  ],
+  rates: [], ...o
+});
+const R = (o: Partial<RateRow> = {}): RateRow => ({
+  row: "r0001", source: "f/s!R6", kind: "rate", project: "Rate Pit", client: "", itemCode: "METER_DRILLED", label: "", unit: "m", rate: "85", currency: "", effectiveFrom: "", effectiveTo: "", stage: "", depthFrom: "", depthTo: "",
+  contractType: "", ratePerM: "", dayRate: "", lumpSum: "", estMetres: "", estDays: "", action: "add", status: "ready", notes: "", ...o
+});
+const C = (o: Partial<RateRow> = {}): RateRow => R({ kind: "contract", itemCode: "", unit: "", rate: "", contractType: "Per metre", ratePerM: "85", estMetres: "2500", ...o });
+const sheet = (rows: RateRow[]) => ({ company: "acme", rows });
+const fx2300 = { fx: (c: string) => (c === "TZS" ? { rate: "2300", rateDate: "2020-01-01", source: "BOT" } : null) };
+
+let p = buildRatePlan(sheet([R()]), existing());
+assert.deepEqual(p.errors, []);
+assert.deepEqual([p.toAddRates.length, p.toAddRates[0].itemCode, p.toAddRates[0].label, p.toAddRates[0].unit, p.toAddRates[0].unitRate, p.toAddRates[0].effectiveFrom, p.toAddRates[0].originalCurrency, p.toAddRates[0].fxRate], [1, "METER_DRILLED", "Drilled meters", "meter", "85", null, "USD", null], "blank effective_from stays NULL (= project start); label defaults from the built-in; USD has no FX");
+p = buildRatePlan(sheet([R({ effectiveFrom: "2021-03-01", effectiveTo: "2021-12-31" })]), existing());
+assert.deepEqual([p.toAddRates[0].effectiveFrom, p.toAddRates[0].effectiveTo], ["2021-03-01", "2021-12-31"]);
+// unknown project: ERROR (the sheet is blocked, no project is created)
+p = buildRatePlan(sheet([R({ project: "No Such Pit" })]), existing());
+assert.equal(p.errors.length, 1); assert.match(p.errors[0].message, /never creates projects/); assert.equal(p.toAddRates.length, 0);
+p = buildRatePlan(sheet([R({ project: "Twin Pit" }), R({ row: "r0002", project: "Twin Pit", client: "Cli B", itemCode: "WORK_TIME", unit: "hr", rate: "40" })]), existing());
+assert.match(p.errors[0].message, /fill the client column/); assert.equal(p.toAddRates.length, 1, "client column disambiguates"); assert.equal(p.toAddRates[0].projectId, "p4");
+// bad unit / currency / numbers / dates
+for (const [o, re] of [
+  [{ unit: "furlong" }, /unit is not one of/], [{ unit: "" }, /unit is not one of/], [{ currency: "XXX" }, /currency is not a known code/], [{ rate: "0" }, /rate must be a number above 0/], [{ rate: "-5" }, /rate must be/],
+  [{ rate: "abc" }, /rate must be/], [{ rate: "99999999999" }, /rate must be/], [{ effectiveFrom: "2021-02-30" }, /effective_from must be a real date/], [{ effectiveFrom: "01/02/2021" }, /effective_from must be/],
+  [{ effectiveFrom: "2021-05-01", effectiveTo: "2021-04-30" }, /before the start/], [{ effectiveTo: "2019-12-31" }, /before the start/], [{ itemCode: "" }, /item_code is empty/], [{ label: "a\u0007b" }, /control character/],
+  [{ depthFrom: "10" }, /both be numbers/], [{ depthFrom: "10", depthTo: "5" }, /greater than depth_from/], [{ unit: "hr", itemCode: "WORK_TIME", depthFrom: "0", depthTo: "5" }, /meter lines only/],
+  [{ contractType: "Per metre" }, /leave the contract columns empty/], [{ action: "maybe" }, /action must be/], [{ action: "review" }, /still 'review'/], [{ kind: "invoice" }, /kind must be/], [{ row: "x1" }, /row id must look like/], [{ project: "" }, /project is empty/]
+] as Array<[Partial<RateRow>, RegExp]>) {
+  const e = buildRatePlan(sheet([R(o)]), existing());
+  assert.equal(e.errors.length, 1, JSON.stringify(o)); assert.match(e.errors[0].message, re, JSON.stringify(o)); assert.equal(e.toAddRates.length, 0);
+}
+assert.equal(buildRatePlan(sheet([R(), R()]), existing()).errors[0].message, "row id appears twice");
+// skip / hold are not errors and not written
+p = buildRatePlan(sheet([R({ action: "skip" }), R({ row: "r0002", action: "hold", project: "Nowhere" })]), existing());
+assert.deepEqual([p.errors.length, p.skipped, p.held, p.toAddRates.length], [0, ["r0001"], ["r0002"], 0]);
+// duplicates in the sheet
+p = buildRatePlan(sheet([R(), R({ row: "r0002" })]), existing());
+assert.deepEqual([p.errors.length, p.toAddRates.length, p.duplicates], [0, 1, ["r0002"]]);
+p = buildRatePlan(sheet([R(), R({ row: "r0002", rate: "90" })]), existing());
+assert.match(p.errors[0].message, /only one line per item code/);
+p = buildRatePlan(sheet([R(), R({ row: "r0002", effectiveFrom: "2022-01-01" })]), existing());
+assert.match(p.errors[0].message, /only one line per item code/, "a second dated line for one code cannot be stored while the old unique stays");
+// a known unit that is not the built-in unit is REVIEW, not written
+p = buildRatePlan(sheet([R({ unit: "hr" })]), existing());
+assert.deepEqual([p.errors.length, p.unitReview, p.toAddRates.length], [0, [{ row: "r0001", itemCode: "METER_DRILLED" }], 0]);
+p = buildRatePlan(sheet([R({ itemCode: "custom charge", label: "Custom charge", unit: "each", rate: "12.5" })]), existing());
+assert.deepEqual([p.toAddRates[0].itemCode, p.toAddRates[0].unit, p.toAddRates[0].sortOrder], ["CUSTOM_CHARGE", "each", 1000], "custom codes are allowed with any known unit");
+p = buildRatePlan(sheet([R({ itemCode: "METER_DRILLED_0_50", label: "Stage 1", depthFrom: "0", depthTo: "50", stage: "Stage 1" })]), existing());
+assert.deepEqual([p.toAddRates[0].depthFrom, p.toAddRates[0].depthTo, p.toAddRates[0].stage, p.toAddRates[0].unit], ["0", "50", "Stage 1", "meter"]);
+// insert-only against stored lines
+const stored = (o = {}) => ({ projectId: "p1", itemCode: "METER_DRILLED", unit: "meter", unitRate: "85", effectiveFrom: null, effectiveTo: null, originalAmount: null, originalCurrency: null, fxRate: null, ...o });
+p = buildRatePlan(sheet([R()]), existing({ rates: [stored()] }));
+assert.deepEqual([p.exists, p.differs, p.toAddRates.length], [["r0001"], [], 0], "same unit (synonym), rate, dates: already stored");
+p = buildRatePlan(sheet([R({ rate: "90" })]), existing({ rates: [stored()] }));
+assert.deepEqual([p.exists, p.differs, p.toAddRates.length], [[], [{ row: "r0001", what: "rate", itemCode: "METER_DRILLED" }], 0], "a different stored rate is never overwritten");
+p = buildRatePlan(sheet([R({ effectiveFrom: "2021-01-01" })]), existing({ rates: [stored()] }));
+assert.equal(p.differs.length, 1, "different effective date: review");
+p = buildRatePlan(sheet([R({ unit: "hr", itemCode: "WORK_TIME", rate: "40" })]), existing({ rates: [stored({ itemCode: "WORK_TIME", unit: "hour", unitRate: 40 })] }));
+assert.deepEqual(p.exists, ["r0001"]);
+// non-USD
+p = buildRatePlan(sheet([R({ currency: "TZS", rate: "230000" })]), existing());
+assert.deepEqual([p.errors.length, p.heldFx, p.toAddRates.length], [0, [{ row: "r0001", itemCode: "METER_DRILLED" }], 0], "no FX rate: withheld, nothing planned");
+p = buildRatePlan(sheet([R({ currency: "tzs", rate: "230000" })]), existing(fx2300));
+assert.deepEqual([p.heldFx.length, p.toAddRates[0].unitRate, p.toAddRates[0].originalAmount, p.toAddRates[0].originalCurrency, p.toAddRates[0].fxRate, p.toAddRates[0].fxRateDate, p.toAddRates[0].fxSource], [0, "100", "230000", "TZS", "2300", "2020-01-01", "BOT"]);
+p = buildRatePlan(sheet([R({ currency: "EUR" })]), existing(fx2300));
+assert.equal(p.heldFx.length, 1, "no rate for that currency: withheld");
+p = buildRatePlan(sheet([R({ currency: "TZS", rate: "230000" })]), existing({ rates: [stored({ unitRate: 100, originalAmount: "230000", originalCurrency: "TZS", fxRate: "2300" })] }));
+assert.deepEqual([p.exists, p.heldFx.length], [["r0001"], 0], "stored non-USD line with the same original amount: already stored, even with no FX source");
+p = buildRatePlan(sheet([R({ currency: "TZS", rate: "230000" })]), { ...existing(fx2300), fx: () => ({ rate: "0", rateDate: "2020-01-01", source: "BOT" }) });
+assert.equal(p.heldFx.length, 1, "a zero FX rate is not a rate");
+// contract header
+p = buildRatePlan(sheet([C()]), existing());
+assert.deepEqual([p.errors.length, p.contractSets.length, p.contractSets[0].after], [0, 1, { type: "PER_METER", ratePerM: "85", dayRate: "0", lumpSum: "0", estMetres: "2500", estDays: "" }], "an unset contract is filled");
+p = buildRatePlan(sheet([C({ project: "Set Pit", ratePerM: "50", estMetres: "1000" })]), existing());
+assert.deepEqual([p.exists, p.contractSets.length], [["r0001"], 0], "equal to stored: nothing to do");
+p = buildRatePlan(sheet([C({ project: "Set Pit", ratePerM: "60" })]), existing());
+assert.deepEqual([p.differs, p.contractSets.length], [[{ row: "r0001", what: "contract" }], 0], "a set contract is never overwritten");
+p = buildRatePlan(sheet([C({ contractType: "Day rate", ratePerM: "", dayRate: "1200", estMetres: "", estDays: "40" })]), existing());
+assert.deepEqual([p.contractSets[0].after.type, p.contractSets[0].after.dayRate, p.contractSets[0].after.estDays], ["DAY_RATE", "1200", "40"]);
+p = buildRatePlan(sheet([C({ contractType: "Lump sum", ratePerM: "", lumpSum: "50000", estMetres: "" })]), existing());
+assert.equal(p.contractSets[0].after.type, "LUMP_SUM");
+for (const [o, re] of [
+  [{ contractType: "Weekly" }, /contract_type must be/], [{ ratePerM: "0" }, /required for this contract type/], [{ dayRate: "10" }, /only the rate for the contract type/], [{ ratePerM: "x" }, /not a valid amount/],
+  [{ estMetres: "-4" }, /est_metres is not a valid number/], [{ itemCode: "METER_DRILLED" }, /leave the rate-line columns empty/], [{ effectiveFrom: "2021-01-01" }, /leave the rate-line columns empty/], [{ currency: "ZZZ" }, /currency is not a known code/]
+] as Array<[Partial<RateRow>, RegExp]>) {
+  const e = buildRatePlan(sheet([C(o)]), existing());
+  assert.equal(e.errors.length, 1, JSON.stringify(o)); assert.match(e.errors[0].message, re); assert.equal(e.contractSets.length, 0);
+}
+p = buildRatePlan(sheet([C({ currency: "TZS", ratePerM: "195500" })]), existing());
+assert.deepEqual([p.heldFx.length, p.contractSets.length], [1, 0], "non-USD contract with no FX rate: withheld");
+p = buildRatePlan(sheet([C({ currency: "TZS", ratePerM: "195500" })]), existing(fx2300));
+assert.equal(p.contractSets[0].after.ratePerM, "85", "converted at the project start date");
+p = buildRatePlan(sheet([C(), C({ row: "r0002", ratePerM: "99" })]), existing());
+assert.match(p.errors[0].message, /two different contract rows/);
+p = buildRatePlan(sheet([C(), C({ row: "r0002" })]), existing());
+assert.deepEqual([p.errors.length, p.duplicates, p.contractSets.length], [0, ["r0002"], 1]);
+// summary: counts only
+assert.deepEqual(ratePlanSummary(buildRatePlan(sheet([R(), C({ row: "r0002" }), R({ row: "r0003", action: "skip" })]), existing())), { ratesToAdd: 1, contractsToSet: 1, alreadyStored: 0, duplicateRows: 0, differsFromStored: 0, withheldNoFx: 0, unitReview: 0, skipped: 1, held: 0, errors: 0, projects: 1 });
+// sign-off binds sheet + plan
+const base1 = buildRatePlan(sheet([R()]), existing());
+const code = ratesSignOff("a".repeat(64), base1);
+assert.match(code, /^[0-9a-f]{12}$/);
+assert.equal(ratesSignOff("a".repeat(64), buildRatePlan(sheet([R()]), existing())), code, "deterministic");
+assert.notEqual(ratesSignOff("b".repeat(64), base1), code, "another sheet");
+assert.notEqual(ratesSignOff("a".repeat(64), buildRatePlan(sheet([R({ rate: "86" })]), existing())), code, "another value");
+assert.notEqual(ratesSignOff("a".repeat(64), buildRatePlan(sheet([R({ currency: "TZS", rate: "230000" })]), existing(fx2300))), code);
+assert.notEqual(ratesSignOff("a".repeat(64), buildRatePlan(sheet([R({ currency: "TZS", rate: "230000" })]), existing({ fx: () => ({ rate: "2400", rateDate: "2020-01-02", source: "BOT" }) }))), ratesSignOff("a".repeat(64), buildRatePlan(sheet([R({ currency: "TZS", rate: "230000" })]), existing(fx2300))), "a moved FX rate changes the code");
+
+// ---- extract: a synthetic workbook; pay columns never read ----
+const wb = readXlsxBuffer(buildXlsx([
+  { name: "Rates", rows: [["Client:", "Cli A"], ["Job No", "Rate Pit"], [], ["Item code", "Description", "Unit", "Rate", "Currency", "Effective from", "Crew Pay"],
+    ["METER_DRILLED", "Drilled meters", "m", 85, "USD", "2021-01-01", 987654], ["WORK_TIME", "Work time", "hrs", "40", undefined, undefined, 555111], ["=HYPERLINK(\"x\")", "Bad", "each", 3], ["Total", undefined, undefined, 125], ["STANDBY", undefined, undefined, undefined]] },
+  { name: "Contract", rows: [["Client:", "Cli A"], ["Job No", "Rate Pit"], ["Contract type", "Per metre"], ["Rate per metre", 85], ["Estimated metres", 2500], ["Currency", "USD"]] },
+  { name: "Crew Pay", rows: [["Item code", "Unit", "Rate"], ["PAY", "hr", 5]] },
+  { name: "Notes", rows: [["just text"]] }
+]));
+const ex = extractRatesWorkbook("abcd1234", wb);
+assert.deepEqual([ex.sheetsRead, ex.sheetsSkipped], [2, 2]);
+assert.deepEqual(ex.candidates.map((c) => [c.kind, c.itemCode, c.unit, c.rate, c.currency, c.complete]), [
+  ["rate", "METER_DRILLED", "m", "85", "USD", true], ["rate", "WORK_TIME", "hrs", "40", "", true], ["rate", "=HYPERLINK(\"x\")", "each", "3", "", true], ["rate", "STANDBY", "", "", "", false], ["contract", "", "", "", "USD", true]
+]);
+assert.deepEqual(ex.candidates[0].effectiveFrom, "2021-01-01");
+assert.ok(!JSON.stringify(ex.candidates).match(/987654|555111/), "the Crew Pay column is never read");
+assert.deepEqual(ex.candidates.at(-1)!.ratePerM + "|" + ex.candidates.at(-1)!.contractType + "|" + ex.candidates.at(-1)!.estMetres, "85|Per metre|2500");
+
+// ---- review sheet: rows, defaults, CSV round trip, formula neutralisation, HTML ----
+const rows = buildRateRows(ex.candidates, ex.titles, existing().projects);
+assert.deepEqual(rows.map((r) => [r.row, r.kind, r.project, r.action, r.status]), [
+  ["r0001", "rate", "Rate Pit", "add", "ready"], ["r0002", "rate", "Rate Pit", "add", "ready"], ["r0003", "rate", "Rate Pit", "add", "ready"], ["r0004", "rate", "Rate Pit", "review", "incomplete"], ["r0005", "contract", "Rate Pit", "add", "ready"]
+]);
+const noProj = buildRateRows(ex.candidates, new Map(), existing().projects);
+assert.ok(noProj.every((r) => r.action === "review" && r.project === ""), "no project matched: every row is review");
+const csv = renderRateCsv("acme", rows);
+assert.match(csv, /^#rates-review-sheet,v1,acme\r?\n/);
+assert.ok(csv.includes("'=HYPERLINK"), "formula-looking cells are neutralised on export");
+const back = parseRateCsv(csv);
+assert.deepEqual(back.rows, rows, "round trip restores every cell");
+assert.equal(back.company, "acme");
+assert.match(renderRateHtml("acme", rows, "2026-12-04T00:00:00Z"), /Insert-only/);
+assert.ok(!renderRateHtml("acme", rows, "t").includes("<script"), "html is escaped");
+for (const bad of ["", "#rates-review-sheet,v2,acme\nrow", "#rates-review-sheet,v1\nrow", "#rates-review-sheet,v1,acme\nrow,source\n", "#drilling-review-sheet,v1,acme\nrow"]) assert.throws(() => parseRateCsv(bad), RateReviewError, bad.slice(0, 30));
+const long = renderRateCsv("acme", rows).trimEnd() + "\n" + "r0009,s,rate,P,,C,l,m,1,USD,,,,,,,,,,,,add,ready,n,EXTRA\n";
+assert.throws(() => parseRateCsv(long), RateReviewError, "a row wider than the header");
+const html = renderRateHtml("acme", [{ ...rows[0], project: "<img src=x onerror=1>" }], "t");
+assert.ok(!html.includes("<img src=x") && html.includes("&lt;img"));
+
+console.log("billing rates import lib passed: args; exact decimals and half-up FX conversion; unit and currency validation; unknown/ambiguous project; insert-only vs stored lines and contract; non-USD withheld without FX and converted with it; duplicates; sign-off binds sheet and plan; extract (no pay columns); review sheet round trip");
