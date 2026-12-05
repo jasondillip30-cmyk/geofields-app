@@ -107,6 +107,16 @@ assert.notEqual(companyAccess(pilotEnded, now, true).kind, "read_only");
 assert.equal(evaluateWrite(pilotEnded, now, true, "POST", "/api/drill-reports").ok, false);
 assert.equal(evaluateWrite(pilotEnded, now, true, "POST", "/api/plans/start-trial").ok, true);
 
+// F-PL4: mark-paid on an expired pilot (GeoFields path after 2027-01-31T23:59:59+03:00) clears choose_plan.
+const afterGeoPilot = new Date("2027-01-31T21:00:00.000Z"); // 2027-01-31T23:59:59+03:00 + 1s
+assert.ok(afterGeoPilot.getTime() > GEOFIELDS_PILOT_ENDS_AT.getTime());
+const geoAtEnd = defaultSingleCompanyPilot(afterGeoPilot);
+assert.equal(companyAccess(geoAtEnd, afterGeoPilot, true).kind, "choose_plan");
+const geoPaid = applyMarkPaid(geoAtEnd, afterGeoPilot);
+assert.equal(companyAccess(geoPaid, afterGeoPilot, true).kind, "paid", "mark-paid must unlock an expired pilot");
+assert.equal(evaluateWrite(geoPaid, afterGeoPilot, true, "POST", "/api/clients").ok, true);
+assert.equal(evaluateWrite(geoPaid, afterGeoPilot, true, "POST", "/api/drill-reports").ok, true);
+
 assert.ok(rigCapRefusal(trial, 3) === null);
 assert.ok(rigCapRefusal(trial, 4)?.message);
 assert.equal(rigCapRefusal(base({ planCode: "professional", paidAt: now }), 10), null);

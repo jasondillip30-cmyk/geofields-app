@@ -58,11 +58,12 @@ export function defaultSingleCompanyPilot(_now: Date): CompanyPlanSnapshot {
 export function companyAccess(row: CompanyPlanSnapshot, now: Date, flagOn: boolean): CompanyAccess {
   if (!flagOn) return { kind: "flag_off" };
   if (row.status !== "ACTIVE") return { kind: "suspended" };
+  // paidAt wins over a leftover planCode "pilot", so mark-paid unlocks an expired (or current) pilot.
+  if (row.paidAt) return { kind: "paid", planCode: row.planCode === "pilot" ? null : row.planCode };
   if (row.planCode === "pilot") {
     if (row.pilotEndsAt && row.pilotEndsAt.getTime() <= now.getTime()) return { kind: "choose_plan" };
     return { kind: "pilot", endsAt: row.pilotEndsAt ?? GEOFIELDS_PILOT_ENDS_AT };
   }
-  if (row.paidAt) return { kind: "paid", planCode: row.planCode };
   if (row.trialEndsAt && row.trialEndsAt.getTime() > now.getTime()) {
     return { kind: "trial", planCode: row.planCode ?? "starter", endsAt: row.trialEndsAt, extensionUsed: Boolean(row.trialExtensionUsedAt) };
   }
