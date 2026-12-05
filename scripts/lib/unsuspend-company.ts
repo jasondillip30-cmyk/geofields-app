@@ -42,7 +42,7 @@ function asSnapshot(company: {
   id: string;
   status: string;
   lockedAt: Date | null;
-  lockedReason: "NON_PAYMENT" | null;
+  lockedReason: string | null;
   planCode: string | null;
   planInterval: string | null;
   trialStartedAt: Date | null;
