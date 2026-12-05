@@ -5,7 +5,7 @@ import { AccessGate } from "@/components/layout/access-gate";
 import { Card, MetricCard } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { requirePagePermission } from "@/lib/auth/page-session";
-import { rigFinancialsVisible } from "@/lib/cost-visibility-pages";
+import { rigFinancialsVisible, rigPageDrillReportSelect } from "@/lib/cost-visibility-pages";
 import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { normalizeBreakdownStatus } from "@/lib/breakdown-lifecycle";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
@@ -201,14 +201,11 @@ async function RigProfilePage({
             }
           : {})
       }),
-      select: {
-        id: true,
-        projectId: true,
-        date: true,
-        totalMetersDrilled: true,
-        billableAmount: true
-      }
-    }).then((rows) => withStoredBillableAmounts(prisma, rows)),
+      select: rigPageDrillReportSelect(hideFinancials)
+    }).then((rows) =>
+      // Costs hidden: no amount was read, so nothing is priced. Visible: the stored amount through the shared helper (rate history / live pricing).
+      hideFinancials ? rows : withStoredBillableAmounts(prisma, rows as unknown as Array<{ id: string; projectId: string; date: Date; totalMetersDrilled: number; billableAmount: number }>)
+    ),
     projectId
       ? prisma.project.findUnique({
           where: { id: projectId },
@@ -221,10 +218,10 @@ async function RigProfilePage({
     (sum, report) => sum + Number(report.totalMetersDrilled || 0),
     0
   );
-  const revenue = approvedDrillingReports.reduce(
-    (sum, report) => sum + Number(report.billableAmount || 0),
-    0
-  );
+  // Hidden costs: billableAmount was never selected, so there is no revenue to add up.
+  const revenue = hideFinancials
+    ? 0
+    : approvedDrillingReports.reduce((sum, report) => sum + Number((report as { billableAmount?: number }).billableAmount || 0), 0);
   let expenses = 0;
   if (!hideFinancials) {
     const spendContext = await buildRecognizedSpendContext({
@@ -266,7 +263,7 @@ async function RigProfilePage({
         status: parsed.payload.status,
         type: parsed.payload.type,
         submittedAt: parsed.payload.submittedAt,
-        estimatedTotalCost: parsed.payload.totals.estimatedTotalCost,
+        estimatedTotalCost: hideFinancials ? 0 : parsed.payload.totals.estimatedTotalCost, // never carried into the page when costs are hidden
         projectId: parsed.payload.context.projectId || row.projectId
       };
     })

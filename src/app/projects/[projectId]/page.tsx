@@ -9,7 +9,7 @@ import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { formatCurrency } from "@/lib/utils";
 import { requirePagePermission } from "@/lib/auth/page-session";
-import { projectPageMoney } from "@/lib/cost-visibility-pages";
+import { projectPageMoney, projectPageQuery } from "@/lib/cost-visibility-pages";
 import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { prisma } from "@/lib/prisma";
 import { formatProjectContractRateDisplay } from "@/lib/project-contract-display";
@@ -27,8 +27,12 @@ async function ProjectWorkspacePage({
 }) {
   const session = await requirePagePermission("projects:view"); // DB-checked session, role permission and company context for the scoped client
   const { projectId } = await params;
-  const project = await prisma.project.findUnique({
+  // dec4 §1 cost toggle, decided on the server BEFORE any query: when costs are hidden the contract fields and the rate-line rates are never selected.
+  const costsVisible = await canSeeCosts(session.role);
+  const shape = projectPageQuery(costsVisible);
+  const found = await prisma.project.findUnique({
     where: { id: projectId },
+    omit: shape.omit,
     include: {
       client: true,
       assignedRig: {
@@ -46,20 +50,12 @@ async function ProjectWorkspacePage({
           isActive: true
         },
         orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-        select: {
-          itemCode: true,
-          label: true,
-          unit: true,
-          unitRate: true,
-          drillingStageLabel: true,
-          depthBandStartM: true,
-          depthBandEndM: true,
-          effectiveFrom: true,
-          effectiveTo: true
-        }
+        select: shape.rateLineSelect
       }
     }
   });
+  // Hidden costs: the money fields were not read, so they are absent; every use below is behind money.visible.
+  const project = found as (NonNullable<typeof found> & { contractRatePerM: number; billingRateItems: Array<NonNullable<typeof found>["billingRateItems"][number] & { unitRate: number }> }) | null;
 
   if (!project) {
     notFound();
@@ -72,7 +68,7 @@ async function ProjectWorkspacePage({
   const closedAt = project.closedAt ?? scheduledProjectCloseout(project.endDate);
   const drillingReportsHref = `${spendingHref}&view=drilling-reports`;
   // dec4 §1 cost toggle, decided on the server: when costs are hidden no rate or contract value is rendered or passed to a client component.
-  const money = projectPageMoney(project, await canSeeCosts(session.role));
+  const money = projectPageMoney(project, costsVisible);
 
   return (
     <AccessGate denyBehavior="redirect" permission="projects:view">

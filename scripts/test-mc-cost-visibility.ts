@@ -27,7 +27,7 @@ import * as expenseAnalytics from "../src/app/api/expenses/analytics/route";
 import { canAccess } from "../src/lib/auth/permissions";
 import { canAccessWithCosts, DEFAULT_COST_VISIBILITY, redactCostFields } from "../src/lib/cost-visibility";
 import fs from "node:fs";
-import { projectPageMoney, rigFinancialsVisible } from "../src/lib/cost-visibility-pages";
+import { projectPageMoney, projectPageQuery, rigFinancialsVisible, rigPageDrillReportSelect } from "../src/lib/cost-visibility-pages";
 import { dashboardFinancialKpiValues, normalizeDashboardSummaryPayload } from "../src/components/dashboard/company-dashboard-helpers";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
@@ -53,10 +53,27 @@ async function main() {
   assert.deepEqual(["ADMIN", "MANAGER", "OFFICE", "STAFF"].map((r) => rigFinancialsVisible(r, false)), [false, false, false, false], "a forced-OFF Admin gets no rig revenue/expenses/profit");
   assert.deepEqual(["ADMIN", "STAFF", "MECHANIC", "FIELD"].map((r) => rigFinancialsVisible(r, true)), [true, true, false, false], "Mechanic/Field rule unchanged");
   const projectPage = fs.readFileSync("src/app/projects/[projectId]/page.tsx", "utf8");
-  assert.match(projectPage, /projectPageMoney\(project, await canSeeCosts\(session\.role\)\)/, "project page decides on the server");
+  assert.match(projectPage, /costsVisible = await canSeeCosts\(session\.role\)/, "project page decides on the server");
+  assert.match(projectPage, /projectPageMoney\(project, costsVisible\)/);
+  // cleanup: the money is not READ when costs are OFF (the query shape comes from one helper; the page must use it, decide BEFORE the query, and not select a rate itself)
+  assert.ok(projectPage.indexOf("canSeeCosts(session.role)") < projectPage.indexOf("prisma.project.findUnique"), "project page: the cost decision comes BEFORE the project query");
+  assert.match(projectPage, /omit: shape\.omit/);
+  assert.match(projectPage, /select: shape\.rateLineSelect/);
+  assert.doesNotMatch(projectPage.slice(projectPage.indexOf("prisma.project.findUnique"), projectPage.indexOf("// Hidden costs: the money fields")), /unitRate/, "project page: no rate is selected in the page's own query");
   assert.doesNotMatch(projectPage, /formatCurrency\(line\.unitRate\)|contractRate=\{primaryContractRate\}/, "project page never renders a raw rate");
   const rigPage = fs.readFileSync("src/app/rigs/[rigId]/page.tsx", "utf8");
   assert.match(rigPage, /hideFinancials = !rigFinancialsVisible\(role, await canSeeCosts\(role\)\)/, "rig page decides on the server");
+  assert.match(rigPage, /select: rigPageDrillReportSelect\(hideFinancials\)/, "rig page: the report amounts are selected only when costs are visible");
+  assert.doesNotMatch(rigPage.slice(rigPage.indexOf("prisma.drillReport.findMany"), rigPage.indexOf("prisma.drillReport.findMany") + 700), /billableAmount: true/, "rig page: no billableAmount in the page's own query");
+  assert.match(rigPage, /estimatedTotalCost: hideFinancials \? 0/, "rig page: the requisition estimate is not carried when hidden");
+  // the helper shapes: hidden = no money key anywhere, visible = the old shape
+  const hiddenShape = projectPageQuery(false), visibleShape = projectPageQuery(true);
+  assert.deepEqual(Object.keys(hiddenShape.omit ?? {}).sort(), ["contractDayRate", "contractLumpSumValue", "contractRatePerM"]);
+  assert.equal(visibleShape.omit, undefined);
+  assert.ok(!("unitRate" in hiddenShape.rateLineSelect) && (visibleShape.rateLineSelect as Record<string, unknown>).unitRate === true, "rate lines: unitRate selected only when visible");
+  assert.deepEqual(Object.keys(rigPageDrillReportSelect(true)), ["totalMetersDrilled"]);
+  assert.deepEqual(Object.keys(rigPageDrillReportSelect(false)).sort(), ["billableAmount", "date", "id", "projectId", "totalMetersDrilled"], "visible: the shape withStoredBillableAmounts needs");
+  assert.ok(["effectiveFrom", "effectiveTo"].every((k) => k in hiddenShape.rateLineSelect), "rate lines keep their (non-money) effective dates with costs hidden, so rate history shows the line in force");
   assertMcTestDatabaseUrl();
   const base = new PrismaClient();
   try {
@@ -178,6 +195,15 @@ async function main() {
     assert.equal(myList.body!.data.find((x: Json) => x.id === ownPending.id).amount, 1201.5, "my own amount is shown");
     assert.doesNotMatch(JSON.stringify(myList.body), /3803/, "another person's amount never appears");
     assert.equal(myList.body!.meta.totalExpenses, "hidden", "totals hidden");
+    assert.deepEqual([myList.body!.meta.counts.totalCount, myList.body!.meta.counts.total], [2, undefined], "costs OFF: the record COUNT is renamed totalCount, so it is not mistaken for money and stays a number (the old counts.total came back as \"hidden\")");
+    // pages, costs OFF: the project query is run with the page's real shape and carries no money at all (the DB returns no contract field and no rate)
+    const hiddenProject = await base.project.findUniqueOrThrow({ where: { id: pRoute.id }, omit: projectPageQuery(false).omit, include: { billingRateItems: { where: { isActive: true }, select: projectPageQuery(false).rateLineSelect } } });
+    assert.ok(!("contractRatePerM" in hiddenProject) && !("contractDayRate" in hiddenProject) && !("contractLumpSumValue" in hiddenProject), "hidden: the project row carries no contract money");
+    assert.ok(hiddenProject.billingRateItems.length > 0 && hiddenProject.billingRateItems.every((l) => !("unitRate" in l)), "hidden: the rate lines carry no rate");
+    assert.doesNotMatch(JSON.stringify(hiddenProject), /8731/, "hidden: the rate never reaches the page");
+    const visibleProject = await base.project.findUniqueOrThrow({ where: { id: pRoute.id }, omit: projectPageQuery(true).omit, include: { billingRateItems: { where: { isActive: true }, select: projectPageQuery(true).rateLineSelect } } });
+    assert.equal(visibleProject.billingRateItems[0].unitRate, 8731, "visible: unchanged");
+    assert.ok("contractRatePerM" in visibleProject);
     assert.equal((await call(`/api/expenses/${others.id}`, expenseById.GET as never, eid(others.id))).status, 404, "someone else's row: not found");
     assert.equal((await call(`/api/expenses/${ownPending.id}`, expenseById.GET as never, eid(ownPending.id))).status, 200, "my row: shown");
     const edit = { date: "2026-02-02", amount: 1250, category: "Fuel" };

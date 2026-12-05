@@ -212,8 +212,8 @@ async function main() {
     const expFirst = await call(expensesRoute.GET(await request("/api/expenses?limit=5", admin) as never), 200, "expenses first page");
     const expStatusTotal = Object.values(expFirst.meta.statusCounts as Record<string, number>).reduce((sum, n) => sum + n, 0);
     assert.ok(expStatusTotal > 5, "status counts describe the whole window, not just the page");
-    assert.equal(expFirst.meta.counts.total, expStatusTotal, "expense counts.total matches the filtered set, not the page");
-    assert.ok(expFirst.data.length < expFirst.meta.counts.total);
+    assert.equal(expFirst.meta.counts.totalCount, expStatusTotal, "expense counts.totalCount matches the filtered set, not the page");
+    assert.ok(expFirst.data.length < expFirst.meta.counts.totalCount);
     const invFirst = await call(inventoryExpenses.GET(await request("/api/inventory/expenses?limit=5", admin) as never), 200, "inventory first page");
     const invCounts = invFirst.meta.counts as Record<string, number>;
     assert.equal(invCounts.total, sorted(allExpenses.filter((row) => expIn(row) || expPending(row)), expDate).length);

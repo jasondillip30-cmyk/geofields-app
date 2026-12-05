@@ -15,3 +15,33 @@ export function projectPageMoney<L extends RateLine>(project: { contractRatePerM
   const primaryContractRate = project.billingRateItems.find((line) => line.unit.toLowerCase() === "meter")?.unitRate || project.contractRatePerM;
   return { visible: true as const, primaryContractRate, rateOf: (line: L) => line.unitRate };
 }
+
+/**
+ * Query shapes for the project and rig SERVER pages. When costs are hidden the money is never READ: the page does not select the contract fields or the rate-line rates
+ * (project) nor the report amounts (rig), instead of selecting them and leaving them out of the markup. The visible shape is the one the pages always used.
+ */
+export const PROJECT_MONEY_FIELDS = { contractRatePerM: true, contractDayRate: true, contractLumpSumValue: true } as const;
+export function projectPageQuery(costsVisible: boolean) {
+  return {
+    /** Prisma `omit` for the project row: undefined when costs are visible. */
+    omit: costsVisible ? undefined : PROJECT_MONEY_FIELDS,
+    rateLineSelect: {
+      itemCode: true,
+      label: true,
+      unit: true,
+      drillingStageLabel: true,
+      depthBandStartM: true,
+      depthBandEndM: true,
+      // dated rate history (not money): the page shows the line in force today, so it needs the dates whatever the toggle says
+      effectiveFrom: true,
+      effectiveTo: true,
+      ...(costsVisible ? { unitRate: true } : {})
+    }
+  };
+}
+export function rigPageDrillReportSelect(hideFinancials: boolean) {
+  // Visible: id, project and date too, because the stored amounts are read through withStoredBillableAmounts (a legacy never-priced row is priced on its own date).
+  return hideFinancials
+    ? ({ totalMetersDrilled: true } as const)
+    : ({ id: true, projectId: true, date: true, totalMetersDrilled: true, billableAmount: true } as const);
+}

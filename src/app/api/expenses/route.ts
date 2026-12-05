@@ -147,7 +147,7 @@ async function getHandler(request: NextRequest) {
       totalExpenses,
       approvedIntentAmount,
       statusCounts,
-      counts: { total: aggregateRows.length, ...statusCounts },
+      counts: { totalCount: aggregateRows.length, ...statusCounts },
       ...(paging ? { paging: listPagingMetaForAppliedWindow(paging, page.nextCursor, date) } : {})
     }, costsVisible)
   });
