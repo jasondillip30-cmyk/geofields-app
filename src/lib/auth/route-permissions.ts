@@ -25,6 +25,8 @@ const routePermissionMap: Array<{ prefix: string; permission: Permission }> = [
   { prefix: "/activity-log", permission: "reports:view" },
   { prefix: "/settings", permission: "settings:manage" },
   { prefix: "/setup", permission: "settings:manage" },
+  { prefix: "/choose-plan", permission: "settings:manage" },
+  { prefix: "/platform", permission: "settings:manage" },
   { prefix: "/rigs", permission: "rigs:view" },
   { prefix: "/maintenance", permission: "maintenance:view" },
   { prefix: "/workshop-updates", permission: "workshop-updates:view" },

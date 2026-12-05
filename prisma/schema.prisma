@@ -209,6 +209,13 @@ model Company {
   dataRegion   String?
   blobPrefix   String             @unique
   settingsJson String             @default("{}")
+  planCode              String?
+  planInterval          String?
+  trialStartedAt        DateTime?
+  trialEndsAt           DateTime?
+  trialExtensionUsedAt  DateTime?
+  pilotEndsAt           DateTime?
+  paidAt                DateTime?
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt
 
@@ -259,6 +266,7 @@ model Company {
   appSettings                     AppSetting[]
   costVisibilitySettings          CostVisibilitySetting[]
   safetyHoursWorked               SafetyHoursWorked[]
+  invoiceRequests                 InvoiceRequest[]
 }
 
 model User {
@@ -1744,4 +1752,23 @@ model SafetyHoursWorked {
 
   @@unique([companyId, id])
   @@index([companyId, periodStart, periodEnd])
+}
+
+
+/// A "Request invoice" row (no payment processor). Listed for platform operators. Tenant-scoped.
+model InvoiceRequest {
+  id               String    @id @default(cuid())
+  companyId        String
+  company          Company   @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  planCode         String
+  planInterval     String
+  status           String    @default("open")
+  requestedByName  String?
+  requestedByAccountId String?
+  createdAt        DateTime  @default(now())
+  resolvedAt       DateTime?
+  resolvedByName   String?
+
+  @@unique([companyId, id])
+  @@index([companyId, createdAt])
 }

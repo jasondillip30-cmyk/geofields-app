@@ -14,6 +14,7 @@ import { WorkspaceLaunchLayer } from "@/components/layout/workspace-launch-layer
 import { WorkspaceModeRouteGuard } from "@/components/layout/workspace-mode-route-guard";
 import { canUseLaunchGlobe } from "@/lib/auth/workspace-launch-access";
 import { isAssistantExperienceEnabled, isWorkspaceLaunchEnabled } from "@/lib/feature-flags";
+import { PlanStatusBanner } from "@/components/plans/plan-status-banner";
 
 const SIDEBAR_HIDDEN_STORAGE_KEY = "gf:sidebar-hidden";
 const GlobalAiCopilot = dynamic(
@@ -174,7 +175,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                 className="flex-1 min-w-0 overflow-x-hidden px-4 py-5 md:px-6 md:py-6 lg:overflow-y-auto lg:px-7 lg:py-7"
               >
                 <div className="mx-auto w-full min-w-0 max-w-[1720px] [&>*]:min-w-0">
-                  <WorkspaceModeRouteGuard>{children}</WorkspaceModeRouteGuard>
+                  <WorkspaceModeRouteGuard>
+                    <PlanStatusBanner />
+                    {children}
+                  </WorkspaceModeRouteGuard>
                 </div>
               </main>
             </div>

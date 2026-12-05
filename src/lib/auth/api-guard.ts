@@ -10,6 +10,7 @@ import { getSessionFromRequest } from "@/lib/auth/session";
 import { EMAIL_VERIFICATION_REQUIRED, SESSION_COOKIE_NAME, TWO_FACTOR_ENROLLMENT_REQUIRED, VERIFY_EMAIL_PAGE } from "@/lib/auth/session-config";
 import type { AccountOnlySession, AuthSession } from "@/lib/auth/session-types";
 import { enterRequestCompanyContext } from "@/lib/db/company-context";
+import { assertCompanyWritable } from "@/lib/plans/assert-company-writable";
 
 export function twoFactorEnrollmentRequired() {
   return NextResponse.json(
@@ -134,6 +135,8 @@ export async function requireApiPermission(request: NextRequest, permission: Per
     };
   }
 
+  const writable = await assertCompanyWritable(request, session.companyId);
+  if (!writable.ok) return writable;
   return { ok: true as const, session };
 }
 
@@ -185,6 +188,8 @@ export async function requireAnyApiPermission(
     };
   }
 
+  const writable = await assertCompanyWritable(request, session.companyId);
+  if (!writable.ok) return writable;
   return { ok: true as const, session, costsVisible };
 }
 
@@ -213,7 +218,10 @@ export async function requireActiveApiSession(request: NextRequest) {
       response: NextResponse.json({ message: "Unauthorized" }, { status: 401 })
     };
   }
-  return { ok: true as const, session: sessionResult.session };
+  const session = sessionResult.session;
+  const writable = await assertCompanyWritable(request, session.companyId);
+  if (!writable.ok) return writable;
+  return { ok: true as const, session };
 }
 
 /**

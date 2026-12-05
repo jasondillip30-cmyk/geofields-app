@@ -5,6 +5,9 @@ import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { withCompanyRequest } from "@/lib/db/company-context";
+import { isCompanyPlansEnabled } from "@/lib/feature-flags";
+import { rigCapRefusal } from "@/lib/plans/access";
+import { loadCompanyPlan } from "@/lib/plans/company-plans";
 
 function parseRigStatus(value: unknown): RigStatus {
   if (typeof value !== "string") {
@@ -169,6 +172,13 @@ async function handlePOST(request: NextRequest) {
 
   if (!rigCode || !model || !serialNumber) {
     return NextResponse.json({ message: "rigCode, model, and serialNumber are required." }, { status: 400 });
+  }
+
+  if (isCompanyPlansEnabled()) {
+    const plan = await loadCompanyPlan(auth.session.companyId);
+    const nextCount = (await prisma.rig.count()) + 1;
+    const refusal = rigCapRefusal(plan, nextCount);
+    if (refusal) return NextResponse.json({ message: refusal.message, code: "rig_cap" }, { status: 403 });
   }
 
   const created = await prisma.$transaction(async (tx) => {

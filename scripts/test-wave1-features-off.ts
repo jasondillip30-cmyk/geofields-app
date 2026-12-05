@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
 import { googleConfigFromEnv } from "../src/lib/auth/accounts/google";
-import { isCompanySignupEnabled } from "../src/lib/feature-flags";
+import { isCompanyPlansEnabled, isCompanySignupEnabled } from "../src/lib/feature-flags";
 
 const files = execFileSync("git", ["ls-files", "src"], { encoding: "utf8" }).split("\n").filter((f) => /\.(ts|tsx)$/.test(f));
 
@@ -48,4 +48,7 @@ assert.deepEqual(deps.filter((d) => /qrcode|qr-code|qr\.js|qrious|react-qr|node-
 assert.ok(!files.some((f) => /qr-?code(-image|-svg|-canvas)?\.(ts|tsx)$/i.test(f) && !/receipt|inventory/i.test(f)), "no QR component outside receipts");
 assert.ok(existsSync("src/app/account/security/page.tsx"));
 
-console.log("wave 1 switches passed: Google sign-in has no route and no config, company creation is flag-gated OFF by default and only company-create.ts writes a Company, the 2FA QR code is not built");
+delete process.env.ENABLE_COMPANY_PLANS;
+assert.equal(isCompanyPlansEnabled(), false, "ENABLE_COMPANY_PLANS is OFF by default");
+
+console.log("wave 1 switches passed: Google sign-in has no route and no config, company creation is flag-gated OFF by default and only company-create.ts writes a Company, the 2FA QR code is not built, ENABLE_COMPANY_PLANS is OFF by default");

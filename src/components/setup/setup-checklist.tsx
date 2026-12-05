@@ -75,7 +75,7 @@ export function SetupWizard() {
   const profile = data.company.profile;
   return (
     <div className="gf-page-stack">
-      <Card title={`Set up ${data.company.name}`} subtitle={`${data.doneCount} of ${data.total} done${data.complete ? " · all set" : ""}. You can skip any optional step and come back from the dashboard.`}>
+      <Card title={`Set up ${data.company.name}`} subtitle={`${data.doneCount} of ${data.total} done${data.complete ? " · all set" : ""}. You can skip any optional step and come back from the dashboard. When you are ready for live work, choose a plan.`}>
         {by("required").map((s) => (
           <div key={s.key} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
             <p className="font-semibold text-ink-900">1. {s.label} · {s.done ? "Done" : "Required"}</p>
@@ -112,6 +112,7 @@ export function SetupChecklistCard() {
     <Card title="Finish setting up" subtitle={`${data.doneCount} of ${data.total} done, ${data.left.length} left${skipped.length ? `, ${skipped.length} skipped` : ""}.`} action={<Link className={primaryClass} href="/setup">Continue setup</Link>}>
       <ul className="space-y-2">
         {optional.filter((s) => !s.done).map((s) => <StepRow key={s.key} step={s} busy={busy === s.key} onAct={(a) => void act(s.key, a)} />)}
+        <p className="mt-3 text-sm"><Link className={primaryClass} href="/choose-plan">Choose a plan</Link></p>
       </ul>
       {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
     </Card>
