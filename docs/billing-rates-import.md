@@ -32,7 +32,7 @@ Numbers are compared in normal form: 70, 70.0 and 70.00 are the same value (agai
 | item_code | `itemCode` | upper-cased, non-alphanumerics become `_`; built-in codes (`METER_DRILLED`, `WORK_TIME`, ...) or custom; `METER_DRILLED_*` allowed for depth bands |
 | label | `label` | blank takes the built-in label |
 | unit | `unit` | meter (m, metre), hour (hr, hrs), move, each, run, shot, ori, day; anything else is an ERROR. A known unit that is not the built-in unit for the code (e.g. `METER_DRILLED` in hours) is a **REVIEW** row and is not written |
-| rate, currency | `unitRate` (USD), `originalAmount`, `originalCurrency` | rate above 0, up to 6 decimals. Currency from a known list (USD default); unknown is an ERROR |
+| rate, currency | `unitRate` (USD), `originalAmount`, `originalCurrency` | rate above 0, up to 6 decimals as written (`85.1234560` has 7 and is refused; `70.00` is fine). Currency from a known list (USD default); unknown is an ERROR |
 | effective_from / effective_to | `effectiveFrom` / `effectiveTo` | `YYYY-MM-DD`; **blank from = NULL = project start**; blank to = open ended; to must not be before the start |
 | stage, depth_from, depth_to | `drillingStageLabel`, `depthBandStartM`, `depthBandEndM` | meter lines only; both depths or neither; to > from |
 | contract_type | `contractType` | Per metre / Day rate / Lump sum; the matching rate is required and above 0, the other two must be empty or 0 |
