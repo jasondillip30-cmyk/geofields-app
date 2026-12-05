@@ -1,5 +1,5 @@
 // Plan/trial/pilot/read-only access (pure): one extension, countdown, writable rules, rig cap, suspended stays
-// refused, GeoFields pilot default, mark-paid does not unsuspend. No database.
+// refused, company #1 pilot default, mark-paid does not unsuspend. No database.
 import assert from "node:assert/strict";
 
 import {
@@ -8,9 +8,11 @@ import {
   daysLeftFrom,
   TRIAL_DAYS,
   applyMarkPaid,
+  applyMarkUnpaid,
+  planLockAfterUnsuspend,
   companyAccess,
   countdownForUser,
-  defaultGeoFieldsPilot,
+  defaultSingleCompanyPilot,
   evaluateWrite,
   extendTrial,
   rigCapRefusal,
@@ -34,13 +36,13 @@ const base = (over: Partial<CompanyPlanSnapshot> = {}): CompanyPlanSnapshot => (
   ...over
 });
 
-// GeoFields default pilot end (EAT).
+// Company #1 default pilot end (EAT).
 assert.equal(GEOFIELDS_PILOT_ENDS_AT.toISOString(), new Date("2027-01-31T23:59:59+03:00").toISOString());
 assert.equal(TRIAL_DAYS, 30);
-const seeded = defaultGeoFieldsPilot(now);
+const seeded = defaultSingleCompanyPilot(now);
 assert.equal(seeded.planCode, "pilot");
 assert.equal(seeded.pilotEndsAt?.toISOString(), GEOFIELDS_PILOT_ENDS_AT.toISOString());
-assert.equal(defaultGeoFieldsPilot(now).id, GEOFIELDS_COMPANY_ID);
+assert.equal(defaultSingleCompanyPilot(now).id, GEOFIELDS_COMPANY_ID);
 
 assert.equal(companyAccess(base(), now, true).kind, "sandbox");
 assert.equal(companyAccess(base(), now, false).kind, "flag_off");
@@ -92,7 +94,7 @@ assert.equal(evaluateWrite(sandbox, now, true, "POST", "/api/plans/start-trial")
 assert.equal(evaluateWrite(sandbox, now, true, "POST", "/api/drill-reports").ok, false);
 assert.match(evaluateWrite(sandbox, now, true, "POST", "/api/drill-reports").code ?? "", /start_trial/);
 
-const pilot = defaultGeoFieldsPilot(now);
+const pilot = defaultSingleCompanyPilot(now);
 assert.equal(companyAccess(pilot, now, true).kind, "pilot");
 assert.equal(countdownForUser(companyAccess(pilot, now, true)).visibleToUsers, false, "pilot has no trial countdown for users");
 assert.equal(evaluateWrite(pilot, now, true, "POST", "/api/drill-reports").ok, true);
@@ -110,4 +112,20 @@ assert.ok(rigCapRefusal(base({ planCode: "professional", paidAt: now }), 11));
 
 assert.equal(evaluateWrite(trial, now, false, "POST", "/api/drill-reports").ok, true, "guards are off when the flag is off");
 
-console.log("plans access passed: trial + one extension, read-only allows reads/exports, sandbox prompts start trial, pilot default, suspended stays refused, mark-paid cannot unsuspend");
+// Unsuspend restores ACTIVE sessions but re-applies the plan read-only lock when the plan rules require it.
+const expiredThenSuspended = { ...expired, status: "SUSPENDED" as const, lockedAt: now, lockedReason: "MANUAL" };
+const trialLock = planLockAfterUnsuspend(expiredThenSuspended, now, true, "MANUAL");
+assert.equal(trialLock.lockedReason, "NON_PAYMENT", "an expired trial is read-only again even if suspend overwrote the lock to MANUAL");
+assert.equal(companyAccess({ ...expiredThenSuspended, status: "ACTIVE", ...trialLock }, now, true).kind, "read_only");
+const unpaid = applyMarkUnpaid(paid, now);
+assert.equal(unpaid.lockedReason, "NON_PAYMENT");
+const unpaidSuspended = { ...unpaid, status: "SUSPENDED" as const, lockedAt: now, lockedReason: "MANUAL" };
+const lapseLock = planLockAfterUnsuspend(unpaidSuspended, now, true, "NON_PAYMENT");
+assert.equal(lapseLock.lockedReason, "NON_PAYMENT");
+assert.equal(companyAccess({ ...unpaidSuspended, status: "ACTIVE", ...lapseLock }, now, true).kind, "read_only");
+assert.equal(planLockAfterUnsuspend(unpaidSuspended, now, false, "NON_PAYMENT").lockedReason, null, "flag off clears the lock");
+const paidSuspended = { ...paid, status: "SUSPENDED" as const, lockedAt: now, lockedReason: "MANUAL" };
+assert.equal(planLockAfterUnsuspend(paidSuspended, now, true, null).lockedReason, null, "a paid company does not come back read-only");
+assert.equal(applyMarkPaid(unpaidSuspended, now).status, "SUSPENDED", "mark-paid still does not unsuspend an unpaid+suspended company");
+
+console.log("plans access passed: trial + one extension, read-only allows reads/exports, sandbox prompts start trial, pilot default, suspended stays refused, mark-paid cannot unsuspend, unsuspend restores plan lock");

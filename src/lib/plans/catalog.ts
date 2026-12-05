@@ -1,5 +1,5 @@
 // Atlas list prices (Jason approved 5 Dec 2026): Starter / Professional / Business / Enterprise, USD, 15% annual
-// prepay. Pilot is not a priced plan (GeoFields complimentary). Self-serve trials are Starter and Professional only.
+// prepay. Pilot is not a priced plan (complimentary for company #1). Self-serve trials are Starter and Professional only.
 export const ANNUAL_PREPAY_DISCOUNT = 0.15;
 
 export const PLAN_CODES = ["starter", "professional", "business", "enterprise", "pilot"] as const;

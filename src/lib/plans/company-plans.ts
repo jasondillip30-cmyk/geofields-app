@@ -9,7 +9,7 @@ import {
   applyMarkPaid,
   applyMarkUnpaid,
   companyAccess,
-  defaultGeoFieldsPilot,
+  defaultSingleCompanyPilot,
   extendTrial,
   startTrial,
   type CompanyPlanSnapshot
@@ -38,7 +38,7 @@ export async function loadCompanyPlan(companyId: string, now = new Date()): Prom
   const row = await unscopedPrisma.company.findUnique({ where: { id: companyId }, select: SELECT });
   if (!row) throw new Error("Company not found.");
   if (companyId === SINGLE_COMPANY_ID && !row.planCode) {
-    const seeded = defaultGeoFieldsPilot(now);
+    const seeded = defaultSingleCompanyPilot(now);
     await unscopedPrisma.company.update({
       where: { id: companyId },
       data: { planCode: "pilot", pilotEndsAt: seeded.pilotEndsAt }

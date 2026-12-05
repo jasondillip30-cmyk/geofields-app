@@ -1,5 +1,5 @@
 // Plan/trial/pilot/read-only lock (flag ON in-process). Trial start, one extension, read-only blocks writes but
-// allows reads, rig cap, request invoice + platform mark-paid, GeoFields pilot default, suspended stays refused.
+// allows reads, rig cap, request invoice + platform mark-paid, company #1 pilot default, suspended stays refused, unsuspend restores the plan lock.
 // Local disposable Postgres, synthetic data only. ENABLE_COMPANY_PLANS is restored afterward.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -20,6 +20,8 @@ import { GEOFIELDS_COMPANY_ID, GEOFIELDS_PILOT_ENDS_AT } from "../src/lib/plans/
 import { loadCompanyPlan } from "../src/lib/plans/company-plans";
 import { resolveActiveSessionToken } from "../src/lib/auth/active-session";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
+import { suspendCompany } from "./lib/suspend-company";
+import { unsuspendCompany } from "./lib/unsuspend-company";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
 
 async function main() {
@@ -113,7 +115,7 @@ async function main() {
     assert.equal(over.status, 403);
     assert.equal((await over.json()).code, "rig_cap");
 
-    // GeoFields pilot default when the flag is on.
+    // Company #1 pilot default when the flag is on.
     const geo = await loadCompanyPlan(COMPANY_A);
     assert.equal(geo.id, GEOFIELDS_COMPANY_ID);
     assert.equal(geo.planCode, "pilot");
@@ -133,13 +135,53 @@ async function main() {
     );
     assert.equal(refusePay.status, 400);
     assert.equal((await base.company.findUniqueOrThrow({ where: { id: acme } })).status, "SUSPENDED");
+
+    // Unsuspend of a paid+suspended company restores sessions and leaves it writable (still paid).
+    const restoredPaid = await unsuspendCompany(base, { company: acme, reason: "restore paid company", apply: true, force: false });
+    assert.equal(restoredPaid.lockedReason, null);
+    const paidRow = await base.company.findUniqueOrThrow({ where: { id: acme } });
+    assert.equal(paidRow.status, "ACTIVE");
+    assert.equal(paidRow.lockedReason, null);
+    assert.ok(paidRow.paidAt);
+    assert.equal((await resolveActiveSessionToken(tAdmin)).status, "active");
+    const writePaid = await createClient(fx.req("/api/clients", tAdmin, "POST", { name: "Restored Client" }));
+    assert.equal(writePaid.status, 201, "unsuspend of a paid company unlocks writes " + (await writePaid.clone().text()));
+
+    // Unpaid (plan lock) + suspend + unsuspend: sessions work again, writes stay read-only, mark-paid does not unsuspend mid-flight.
+    const lapse = await billingAction(
+      new NextRequest("http://localhost/api/platform/companies/" + acme + "/billing", {
+        method: "POST",
+        headers: { cookie: "gf_session=" + tPlatform, "content-type": "application/json" },
+        body: JSON.stringify({ action: "mark_unpaid" })
+      }),
+      { params: Promise.resolve({ companyId: acme }) }
+    );
+    assert.equal(lapse.status, 200, await lapse.clone().text());
+    const unpaidRow = await base.company.findUniqueOrThrow({ where: { id: acme } });
+    assert.equal(unpaidRow.status, "ACTIVE");
+    assert.equal(unpaidRow.lockedReason, "NON_PAYMENT");
+    const readOnlyWrite = await createClient(fx.req("/api/clients", tAdmin, "POST", { name: "Blocked After Lapse" }));
+    assert.equal(readOnlyWrite.status, 403);
+    await suspendCompany(base, { company: acme, reason: "ops review", apply: true, force: false });
+    assert.equal((await base.company.findUniqueOrThrow({ where: { id: acme } })).status, "SUSPENDED");
+    assert.equal((await resolveActiveSessionToken(tAdmin)).status, "company_inactive");
+    const restoredLapse = await unsuspendCompany(base, { company: acme, reason: "review complete", apply: true, force: false });
+    assert.equal(restoredLapse.lockedReason, "NON_PAYMENT");
+    const afterLapseUnsuspend = await base.company.findUniqueOrThrow({ where: { id: acme } });
+    assert.equal(afterLapseUnsuspend.status, "ACTIVE");
+    assert.equal(afterLapseUnsuspend.lockedReason, "NON_PAYMENT");
+    assert.equal((await resolveActiveSessionToken(tAdmin)).status, "active", "unsuspend restores sessions");
+    const stillReadOnly = await createClient(fx.req("/api/clients", tAdmin, "POST", { name: "Still Locked" }));
+    assert.equal(stillReadOnly.status, 403, "plan read-only lock returns after unsuspend");
+    const readOk = await listClients(fx.req("/api/clients", tAdmin));
+    assert.equal(readOk.status, 200, "views still work under the restored plan lock");
   } finally {
     if (prev === undefined) delete process.env.ENABLE_COMPANY_PLANS;
     else process.env.ENABLE_COMPANY_PLANS = prev;
     delete process.env.PLATFORM_ADMIN_ACCOUNT_IDS;
     await base.$disconnect();
   }
-  console.log("plans passed: flag 404, trial + one extension, read-only, invoice + mark-paid, rig cap, GeoFields pilot default, suspended stays refused");
+  console.log("plans passed: flag 404, trial + one extension, read-only, invoice + mark-paid, rig cap, company #1 pilot default, suspended stays refused, unsuspend restores plan lock");
 }
 
 main().catch((err) => {

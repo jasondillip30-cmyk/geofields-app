@@ -6,7 +6,7 @@ import { isPricedPlanCode, planByCode, selfServeTrialCodes, type PlanInterval, t
 
 export const TRIAL_DAYS = 30;
 export const GEOFIELDS_COMPANY_ID = SINGLE_COMPANY_ID;
-/** End of the GeoFields complimentary pilot (EAT). */
+/** End of the complimentary pilot for company #1 (`cmp_geofields`) (EAT). */
 export const GEOFIELDS_PILOT_ENDS_AT = new Date("2027-01-31T23:59:59+03:00");
 
 export type CompanyPlanSnapshot = {
@@ -39,7 +39,7 @@ export type WriteDecision = { ok: boolean; status: number; code?: string; messag
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export function defaultGeoFieldsPilot(_now: Date): CompanyPlanSnapshot {
+export function defaultSingleCompanyPilot(_now: Date): CompanyPlanSnapshot {
   return {
     id: GEOFIELDS_COMPANY_ID,
     status: "ACTIVE",
@@ -153,6 +153,33 @@ export function applyMarkUnpaid(row: CompanyPlanSnapshot, now: Date): CompanyPla
     lockedReason: "NON_PAYMENT"
     // status stays ACTIVE so views and exports still work (SPEC DIFFERENCE vs LOCKED_UNPAID hard lock)
   };
+}
+
+/** After unsuspend, status is ACTIVE (sessions work again) but a plan read-only lock is restored when the plan rules require it. Flag off: clear the lock. */
+export function planLockAfterUnsuspend(
+  row: CompanyPlanSnapshot,
+  now: Date,
+  flagOn: boolean,
+  priorLockedReason: string | null = row.lockedReason
+): { lockedAt: Date | null; lockedReason: string | null } {
+  if (!flagOn) return { lockedAt: null, lockedReason: null };
+  const access = companyAccess(
+    {
+      ...row,
+      status: "ACTIVE",
+      lockedReason: priorLockedReason === "NON_PAYMENT" ? "NON_PAYMENT" : null,
+      lockedAt: priorLockedReason === "NON_PAYMENT" ? (row.lockedAt ?? now) : null
+    },
+    now,
+    true
+  );
+  if (access.kind === "read_only") {
+    return {
+      lockedAt: priorLockedReason === "NON_PAYMENT" && row.lockedAt ? row.lockedAt : now,
+      lockedReason: "NON_PAYMENT"
+    };
+  }
+  return { lockedAt: null, lockedReason: null };
 }
 
 export function rigCapRefusal(row: CompanyPlanSnapshot, nextCount: number): { message: string } | null {

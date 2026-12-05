@@ -20,7 +20,7 @@ node --import tsx scripts/suspend-company.ts --company <id or code> --reason "<t
 
 ## unsuspend-company
 
-Sets a `SUSPENDED` company back to `ACTIVE`, clears `lockedAt` / `lockedReason`, and writes an `AuditLog` row (`company_unsuspended`) with the required reason. The script does not bump membership `sessionVersion` or revoke sessions, so any session issued before the suspension works again after unsuspend. That is intentional: document it when you unsuspend, and get Jason's approval for a production run.
+Sets a `SUSPENDED` company back to `ACTIVE` and writes an `AuditLog` row (`company_unsuspended`) with the required reason. A manual lock is cleared. When `ENABLE_COMPANY_PLANS` is on, a plan read-only lock (`lockedReason` `NON_PAYMENT`) is restored if the plan rules still require it (expired trial, or a `NON_PAYMENT` lock that was overwritten when the company was suspended). `mark-paid` still never unsuspends a company. The script does not bump membership `sessionVersion` or revoke sessions, so any session issued before the suspension works again after unsuspend. That is intentional: document it when you unsuspend, and get Jason's approval for a production run.
 
 ```
 node --import tsx scripts/unsuspend-company.ts --company <id or code> --reason "<text>"
