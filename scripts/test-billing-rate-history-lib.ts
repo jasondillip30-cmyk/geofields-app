@@ -2,10 +2,12 @@
 // test-mc-rate-history-db). Covers: the rate in force across a history (boundaries, overlap, tie rule), pickCardRows (the one line per code that setup/offline/dashboard show),
 // and that the migration, rollback, schema and every consumer of the old (projectId, itemCode) unique were changed.
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
 import { pickCardRows } from "../src/lib/billing/rate-history";
+import { priceReportBillable } from "../src/lib/billing/report-billable";
 import { ratesInForce } from "../src/lib/billing/summary-billable";
 
 const root = path.resolve(__dirname, "..");
@@ -84,7 +86,6 @@ const names = [...ctl.matchAll(/name: ([A-Z_]+), sha256: "([0-9a-f]{64})"/g)].ma
 assert.equal(names.length, 3, "three pinned contract steps, rate history last (after 100300/100500)");
 assert.equal(names[names.length - 1], "RATE_HISTORY");
 {
-  const crypto = require("node:crypto") as typeof import("node:crypto");
   const pin = ctl.match(/name: RATE_HISTORY, sha256: "([0-9a-f]{64})"/)![1];
   assert.equal(crypto.createHash("sha256").update(fs.readFileSync(path.join(root, "prisma/contract-migrations/20261204180000_wave2_rate_history/migration.sql"))).digest("hex"), pin, "the pin matches the file");
 }
@@ -99,7 +100,6 @@ assert.deepEqual(cardLine(mixed), [85], "the card prefers the active line");
 assert.deepEqual(cardLine(inact), [90], "a fully inactive code still gets ONE card line (so setup can show it archived)");
 // the other pricers
 {
-  const { priceReportBillable } = require("../src/lib/billing/report-billable") as typeof import("../src/lib/billing/report-billable");
   const rows = [{ itemCode: "METER_DRILLED", unit: "meter", unitRate: 85, effectiveFrom: null, effectiveTo: null, originalCurrency: null, fxRateUsed: null, isActive: false }];
   const act = priceReportBillable({ reportDate: "2026-03-10", projectStart: START, lines: [{ itemCode: "METER_DRILLED", unit: "meter", quantity: 10 }], rates: rows.map((r) => ({ ...r, isActive: true })) as never, metres: 10, contractRatePerM: 0 });
   assert.equal(Number(act.amount), 850, "the same line active prices 10 x 85");
