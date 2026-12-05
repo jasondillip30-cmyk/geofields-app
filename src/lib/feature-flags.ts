@@ -34,3 +34,12 @@ export function isForecastingEnabled() {
 export function isCompanySignupEnabled() {
   return isFlagEnabled(process.env.ENABLE_COMPANY_SIGNUP);
 }
+
+/**
+ * Plan, trial, pilot and invoice-request surfaces. Server-only flag, OFF unless ENABLE_COMPANY_PLANS is
+ * 1/true/yes/on. Turning it on in production needs Jason's OK at deploy time. When OFF the routes answer 404
+ * and the write/rig-cap guards do not run.
+ */
+export function isCompanyPlansEnabled() {
+  return isFlagEnabled(process.env.ENABLE_COMPANY_PLANS);
+}

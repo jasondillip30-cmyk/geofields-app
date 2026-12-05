@@ -1,0 +1,53 @@
+// Plans config and ENABLE_COMPANY_PLANS (OFF by default). No database.
+import assert from "node:assert/strict";
+
+import { isCompanyPlansEnabled } from "../src/lib/feature-flags";
+import {
+  ANNUAL_PREPAY_DISCOUNT,
+  PLAN_CATALOG,
+  annualPriceUsd,
+  planByCode,
+  selfServeTrialCodes,
+  type PlanCode
+} from "../src/lib/plans/catalog";
+
+delete process.env.ENABLE_COMPANY_PLANS;
+assert.equal(isCompanyPlansEnabled(), false, "ENABLE_COMPANY_PLANS is OFF by default");
+for (const v of ["", "0", "false", "off", "no"]) {
+  process.env.ENABLE_COMPANY_PLANS = v;
+  assert.equal(isCompanyPlansEnabled(), false, `flag stays OFF for ${JSON.stringify(v)}`);
+}
+for (const v of ["1", "true", "yes", "on"]) {
+  process.env.ENABLE_COMPANY_PLANS = v;
+  assert.equal(isCompanyPlansEnabled(), true, `flag ON for ${JSON.stringify(v)}`);
+}
+delete process.env.ENABLE_COMPANY_PLANS;
+
+assert.equal(ANNUAL_PREPAY_DISCOUNT, 0.15);
+const starter = planByCode("starter");
+const pro = planByCode("professional");
+const business = planByCode("business");
+const enterprise = planByCode("enterprise");
+assert.equal(starter.monthlyUsd, 500);
+assert.equal(starter.rigCap, 3);
+assert.deepEqual(starter.rigRange, { min: 1, max: 3 });
+assert.equal(pro.monthlyUsd, 1750);
+assert.equal(pro.rigCap, 10);
+assert.deepEqual(pro.rigRange, { min: 4, max: 10 });
+assert.equal(business.monthlyUsd, 3500);
+assert.equal(business.rigCap, 20);
+assert.deepEqual(business.rigRange, { min: 11, max: 20 });
+assert.equal(enterprise.monthlyUsd, 4500);
+assert.equal(enterprise.rigCap, null, "Enterprise is contact-us from $4,500, no self-serve cap");
+assert.equal(enterprise.contactUs, true);
+assert.equal(annualPriceUsd(500), 5100); // 500 * 12 * 0.85
+assert.equal(annualPriceUsd(1750), 17850);
+assert.deepEqual(selfServeTrialCodes(), ["starter", "professional"]);
+assert.ok(!selfServeTrialCodes().includes("business"));
+assert.ok(!selfServeTrialCodes().includes("enterprise"));
+assert.ok(!selfServeTrialCodes().includes("pilot"));
+const codes = PLAN_CATALOG.map((p) => p.code) as PlanCode[];
+assert.deepEqual(codes.filter((c) => c !== "pilot").sort(), ["business", "enterprise", "professional", "starter"]);
+for (const plan of PLAN_CATALOG) assert.equal(plan.currency, "USD");
+
+console.log("plans config + ENABLE_COMPANY_PLANS passed: OFF by default, Atlas prices, 15% annual, self-serve trial on Starter and Professional only");
