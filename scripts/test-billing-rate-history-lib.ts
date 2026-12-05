@@ -119,7 +119,7 @@ assert.match(src("scripts/lib/rates-import/plan.ts"), /fromKey/, "the import key
 assert.match(src("scripts/lib/rates-import/apply.ts"), /effectiveFrom/, "the import finds its created lines by start date");
 for (const f of ["src", "scripts/lib"]) {
   const walk = (d: string): string[] => fs.readdirSync(path.join(root, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(d, e.name)] : []));
-  for (const file of walk(f)) assert.doesNotMatch(read(file), /projectId_itemCode(?!_effectiveFrom)/, `${file} must not use the dropped (projectId, itemCode) unique`);
+  for (const file of walk(f)) assert.doesNotMatch(read(file), /projectId_itemCode(?!_effectiveFrom|_key)/, `${file} must not use the dropped (projectId, itemCode) unique`);
 }
 // docs
 assert.match(read("docs/multi-company-migrations.md"), /20261204180000_wave2_rate_history/, "the migration ordering notes mention it");
