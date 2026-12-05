@@ -3,6 +3,7 @@
 import { recordAuditLog } from "@/lib/audit";
 import type { BillingProvider } from "@/lib/billing/provider";
 import { SINGLE_COMPANY_ID } from "@/lib/db/company-context";
+import { lockCompanyRow } from "@/lib/db/lock-company";
 import { unscopedPrisma } from "@/lib/db/unscoped";
 import { prisma } from "@/lib/prisma";
 import {
@@ -53,7 +54,7 @@ const TERMINAL_STATUS = new Set(["SUSPENDED", "OFFBOARDING", "DELETED"]);
 
 async function save(companyId: string, next: CompanyPlanSnapshot, audit: { action: string; description: string; actorName?: string; actorId?: string }) {
   await unscopedPrisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "Company" WHERE id = ${companyId} FOR UPDATE`;
+    await lockCompanyRow(tx, companyId);
     const current = await tx.company.findUniqueOrThrow({ where: { id: companyId }, select: { status: true } });
     if (TERMINAL_STATUS.has(current.status) && next.status !== current.status) {
       throw new PlanDomainError(
