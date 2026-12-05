@@ -1,6 +1,6 @@
 // Operator helper: set a suspended company back to ACTIVE and clear a manual lock, with an audit row.
-// When ENABLE_COMPANY_PLANS is on, a plan read-only lock (NON_PAYMENT) is restored if the plan rules
-// still require it (expired trial or a NON_PAYMENT lock from before the suspension). Sessions are not
+// When ENABLE_COMPANY_PLANS is on, a NON_PAYMENT lock is restored only if payment has lapsed. An
+// expired trial stays read-only from trialEndsAt and is not labelled as a payment lock. Sessions are not
 // revoked or version-bumped, so any session issued before the suspension works again after unsuspend.
 // The CLI is dry-run until --apply. Company #1 (`cmp_geofields` / geofields) is refused unless --force
 // (break-glass; still needs Jason's approval on prod).

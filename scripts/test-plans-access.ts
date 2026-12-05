@@ -142,10 +142,14 @@ assert.equal(planRouteError(new Error("P1014 secret detail"), "Could not update 
 // Unsuspend restores ACTIVE sessions but re-applies the plan read-only lock when the plan rules require it.
 const expiredThenSuspended = { ...expired, status: "SUSPENDED" as const, lockedAt: now, lockedReason: "MANUAL" };
 const trialLock = planLockAfterUnsuspend(expiredThenSuspended, now, true, "MANUAL");
-assert.equal(trialLock.lockedReason, "NON_PAYMENT", "an expired trial is read-only again even if suspend overwrote the lock to MANUAL");
+assert.equal(trialLock.lockedReason, null, "an expired trial stays read-only from trialEndsAt; unsuspend must not label it NON_PAYMENT");
 assert.equal(companyAccess({ ...expiredThenSuspended, status: "ACTIVE", ...trialLock }, now, true).kind, "read_only");
 const unpaid = applyMarkUnpaid(paid, now);
 assert.equal(unpaid.lockedReason, "NON_PAYMENT");
+const lapsedNoTrial = applyMarkUnpaid(applyMarkPaid(base({ planCode: "starter" }), now), now);
+assert.equal((companyAccess(lapsedNoTrial, now, true) as { reason?: string }).reason, "payment_lapsed");
+assert.match(evaluateWrite(lapsedNoTrial, now, true, "POST", "/api/clients").message ?? "", /payment has lapsed/);
+assert.doesNotMatch(evaluateWrite(lapsedNoTrial, now, true, "POST", "/api/clients").message ?? "", /trial has ended/);
 
 // M1 / F-PL2 / F-PL3: start-trial and extend-trial never clear a NON_PAYMENT lock or a SUSPENDED
 // company, and a company may start only one self-serve trial.
@@ -155,13 +159,13 @@ assert.throws(() => startTrial(expired, "starter", "monthly", 0, now), /already 
 assert.throws(() => startTrial(unpaid, "starter", "monthly", 0, now), /non-payment|locked/i);
 assert.throws(() => extendTrial({ ...expired, lockedReason: "NON_PAYMENT", lockedAt: now }, now), /non-payment|locked/i);
 assert.equal(extendTrial(expired, now).lockedReason, expired.lockedReason, "extend-trial must not clear the lock fields");
-const unpaidSuspended = { ...unpaid, status: "SUSPENDED" as const, lockedAt: now, lockedReason: "MANUAL" };
-const lapseLock = planLockAfterUnsuspend(unpaidSuspended, now, true, "NON_PAYMENT");
+const lapsedSuspended = { ...lapsedNoTrial, status: "SUSPENDED" as const, lockedAt: now, lockedReason: "MANUAL" };
+const lapseLock = planLockAfterUnsuspend(lapsedSuspended, now, true, "NON_PAYMENT");
 assert.equal(lapseLock.lockedReason, "NON_PAYMENT");
-assert.equal(companyAccess({ ...unpaidSuspended, status: "ACTIVE", ...lapseLock }, now, true).kind, "read_only");
-assert.equal(planLockAfterUnsuspend(unpaidSuspended, now, false, "NON_PAYMENT").lockedReason, null, "flag off clears the lock");
+assert.equal((companyAccess({ ...lapsedSuspended, status: "ACTIVE", ...lapseLock }, now, true) as { reason?: string }).reason, "payment_lapsed");
+assert.equal(planLockAfterUnsuspend(lapsedSuspended, now, false, "NON_PAYMENT").lockedReason, null, "flag off clears the lock");
 const paidSuspended = { ...paid, status: "SUSPENDED" as const, lockedAt: now, lockedReason: "MANUAL" };
 assert.equal(planLockAfterUnsuspend(paidSuspended, now, true, null).lockedReason, null, "a paid company does not come back read-only");
-assert.equal(applyMarkPaid(unpaidSuspended, now).status, "SUSPENDED", "mark-paid still does not unsuspend an unpaid+suspended company");
+assert.equal(applyMarkPaid(lapsedSuspended, now).status, "SUSPENDED", "mark-paid still does not unsuspend an unpaid+suspended company");
 
 console.log("plans access passed: trial + one extension, read-only allows reads/exports, sandbox prompts start trial, pilot default, suspended stays refused, mark-paid cannot unsuspend, unsuspend restores plan lock");

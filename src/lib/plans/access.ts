@@ -190,7 +190,7 @@ export function planLockAfterUnsuspend(
     now,
     true
   );
-  if (access.kind === "read_only") {
+  if (access.kind === "read_only" && access.reason === "payment_lapsed") {
     return {
       lockedAt: priorLockedReason === "NON_PAYMENT" && row.lockedAt ? row.lockedAt : now,
       lockedReason: "NON_PAYMENT"
@@ -250,7 +250,15 @@ export function evaluateWrite(row: CompanyPlanSnapshot, now: Date, flagOn: boole
     if (access.kind === "choose_plan") {
       return { ok: false, status: 403, code: "choose_plan", message: "The complimentary pilot has ended. Choose a plan to continue live work." };
     }
-    return { ok: false, status: 403, code: "upgrade_required", message: "Your trial has ended. This company is read-only. Upgrade or request an invoice to keep writing." };
+    const payment = access.reason === "payment_lapsed";
+    return {
+      ok: false,
+      status: 403,
+      code: "upgrade_required",
+      message: payment
+        ? "This company is read-only because payment has lapsed. Request an invoice or wait for the operator to mark it paid."
+        : "Your trial has ended. This company is read-only. Upgrade or request an invoice to keep writing."
+    };
   }
   if (access.kind === "sandbox") {
     if (isSetupWrite(path) || isExportPath(path)) return { ok: true, status: 200 };

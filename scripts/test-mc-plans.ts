@@ -245,6 +245,8 @@ async function main() {
     assert.equal(writePaid.status, 201, "unsuspend of a paid company unlocks writes " + (await writePaid.clone().text()));
 
     // Unpaid (plan lock) + suspend + unsuspend: sessions work again, writes stay read-only, mark-paid does not unsuspend mid-flight.
+    // Clear leftover trial dates so this is a payment lapse, not a trial expiry (F-PL11).
+    await base.company.update({ where: { id: acme }, data: { trialStartedAt: null, trialEndsAt: null, trialExtensionUsedAt: null } });
     const lapse = await billingAction(
       new NextRequest("http://localhost/api/platform/companies/" + acme + "/billing", {
         method: "POST",

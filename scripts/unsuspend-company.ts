@@ -12,14 +12,17 @@ async function main() {
   const db = new PrismaClient();
   try {
     const result = await unsuspendCompany(db, args);
+    const lockNote = result.lockedReason === "NON_PAYMENT"
+      ? "and restored the non-payment read-only lock"
+      : "and cleared the manual lock";
     if (result.dryRun) {
-      const forceNote = result.forced ? " [--force GeoFields]" : "";
+      const forceNote = result.forced ? " [--force company #1]" : "";
       console.log(
-        `DRY RUN (pass --apply to write). Would set ${result.code} (${result.companyId}) ${result.fromStatus} -> ACTIVE and clear the lock. Reason: ${result.reason}${forceNote}`
+        `DRY RUN (pass --apply to write). Would set ${result.code} (${result.companyId}) ${result.fromStatus} -> ACTIVE ${lockNote}. Reason: ${result.reason}${forceNote}`
       );
     } else {
       console.log(
-        `Set ${result.code} (${result.companyId}) to ACTIVE and cleared the lock. Existing sessions were kept, so members can sign in with them again.`
+        `Set ${result.code} (${result.companyId}) to ACTIVE ${lockNote}. Existing sessions were kept, so members can sign in with them again.`
       );
     }
   } finally {
