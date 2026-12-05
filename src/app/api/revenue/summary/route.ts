@@ -1,3 +1,4 @@
+import { withStoredBillableAmounts } from "@/lib/billing/stored-amounts";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { logLegacyFinanceApiUsage, withLegacyFinanceDeprecationHeaders } from "@/lib/api-deprecation";
@@ -31,7 +32,7 @@ async function handleGET(request: NextRequest) {
     ...(toDate ? { date: { ...(fromDate ? { gte: fromDate } : {}), lte: toDate } } : {})
   });
 
-  const reports = await prisma.drillReport.findMany({
+  const reports = await withStoredBillableAmounts(prisma, await prisma.drillReport.findMany({
     where,
     orderBy: [{ date: "asc" }, { createdAt: "asc" }],
     include: {
@@ -39,7 +40,7 @@ async function handleGET(request: NextRequest) {
       project: { select: { id: true, name: true } },
       rig: { select: { id: true, rigCode: true } }
     }
-  });
+  }));
 
   const trendMap = new Map<string, number>();
   const clientMap = new Map<string, { id: string; name: string; revenue: number }>();

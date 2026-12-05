@@ -1,3 +1,4 @@
+import { withStoredBillableAmounts } from "@/lib/billing/stored-amounts";
 import type { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -149,8 +150,8 @@ async function getHandler(request: NextRequest) {
 
     const reports = await runSection(
       "drill reports query",
-      () =>
-        prisma.drillReport.findMany({
+      async () =>
+        withStoredBillableAmounts(prisma, await prisma.drillReport.findMany({
           where: drillWhere,
           orderBy: [{ date: "asc" }, { createdAt: "asc" }],
           include: {
@@ -158,7 +159,7 @@ async function getHandler(request: NextRequest) {
             project: { select: { id: true, name: true, location: true, status: true, contractRatePerM: true } },
             rig: { select: { id: true, rigCode: true } }
           }
-        }),
+        })),
       []
     );
 

@@ -1,3 +1,4 @@
+import { withStoredBillableAmounts } from "@/lib/billing/stored-amounts";
 import type { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -108,7 +109,7 @@ async function getHandler(request: NextRequest) {
         project: { select: { id: true, name: true } },
         rig: { select: { id: true, rigCode: true } }
       }
-    }),
+    }).then((rows) => withStoredBillableAmounts(prisma, rows)),
     buildRecognizedSpendContext({
       clientId,
       rigId,
