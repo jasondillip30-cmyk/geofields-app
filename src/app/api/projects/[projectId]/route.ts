@@ -11,6 +11,7 @@ import { prisma } from "@/lib/prisma";
 import { deleteRestrictedResponse } from "@/lib/db/delete-restricted";
 import { resolveProjectOperationalStatus, scheduledProjectCloseout } from "@/lib/project-status-policy";
 import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
+import { projectRateInputMessage } from "@/lib/cost-input-validation";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
 const PROJECT_SETUP_REPORT_TYPE = "PROJECT_SETUP_PROFILE";
@@ -51,6 +52,10 @@ async function handlePUT(
   const startDate = typeof body?.startDate === "string" ? body.startDate : "";
   const budgetAmount = parsePositiveNumberOrNull(body?.budgetAmount);
   const setupProfile = parseProjectSetupProfileInput(body?.setupProfile);
+  const rateInputError = projectRateInputMessage(body);
+  if (rateInputError) {
+    return NextResponse.json({ message: rateInputError }, { status: 400 });
+  }
   const hasBillingRateItemsField = Boolean(
     body && typeof body === "object" && Object.prototype.hasOwnProperty.call(body, "billingRateItems")
   );

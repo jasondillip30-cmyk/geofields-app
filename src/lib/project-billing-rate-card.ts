@@ -1,3 +1,4 @@
+import { invalidCostInputMessage } from "@/lib/cost-input-validation";
 import type { Prisma } from "@prisma/client";
 import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
 import { isoDay, pickCardRows } from "@/lib/billing/rate-history";
@@ -39,6 +40,10 @@ export function parseProjectBillingRateItemsInput(value: unknown): {
     const itemCode = normalizeItemCode(payload.itemCode);
     const label = typeof payload.label === "string" ? payload.label.trim() : "";
     const unit = typeof payload.unit === "string" ? payload.unit.trim() : "";
+    const rateInputError = invalidCostInputMessage([{ label: `Billing line ${parsed.length + 1} rate`, value: payload.unitRate }]);
+    if (rateInputError) {
+      return { items: [], error: rateInputError };
+    }
     const unitRate = Number(payload.unitRate ?? 0);
     const drillingStageLabelRaw =
       typeof payload.drillingStageLabel === "string" ? payload.drillingStageLabel.trim() : "";

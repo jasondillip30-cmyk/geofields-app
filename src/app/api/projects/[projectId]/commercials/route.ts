@@ -11,6 +11,7 @@ import {
 } from "@/lib/project-commercials";
 import { prisma } from "@/lib/prisma";
 import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
+import { projectRateInputMessage } from "@/lib/cost-input-validation";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
 async function handleGET(
@@ -116,6 +117,10 @@ async function handlePUT(
 
   const { projectId } = await params;
   const body = await request.json().catch(() => null);
+  const rateInputError = projectRateInputMessage(body);
+  if (rateInputError) {
+    return NextResponse.json({ message: rateInputError }, { status: 400 });
+  }
   const contractType = parseProjectContractType(body?.contractType);
   const contractRatePerM = parseNonNegativeNumber(body?.contractRatePerM);
   const contractDayRate = parseNonNegativeNumber(body?.contractDayRate);

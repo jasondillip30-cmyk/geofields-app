@@ -1,3 +1,4 @@
+import { invalidCostInputMessage } from "@/lib/cost-input-validation";
 import type { BudgetScopeType } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -114,6 +115,10 @@ async function handlePATCH(
     );
   }
 
+  const amountInputError = invalidCostInputMessage([{ label: "amount", value: body?.amount }]);
+  if (amountInputError) {
+    return deprecatedJson("/api/budgets/plans/[planId]", { message: amountInputError }, { status: 400 });
+  }
   const nextName = body?.name !== undefined ? normalizePlanName(body.name) : existing.name;
   const nextAmount = body?.amount !== undefined ? parseNumeric(body.amount) : existing.amount;
   const nextCurrency =

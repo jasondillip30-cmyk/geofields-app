@@ -13,6 +13,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { resolveProjectOperationalStatus, resolveScheduledProjectStatus, scheduledProjectCloseout } from "@/lib/project-status-policy";
 import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
+import { projectRateInputMessage } from "@/lib/cost-input-validation";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
 const PROJECT_SETUP_REPORT_TYPE = "PROJECT_SETUP_PROFILE";
@@ -174,6 +175,10 @@ async function handlePOST(request: NextRequest) {
   const startDate = typeof body?.startDate === "string" ? body.startDate : "";
   const budgetAmount = parsePositiveNumberOrNull(body?.budgetAmount);
   const setupProfile = parseProjectSetupProfileInput(body?.setupProfile);
+  const rateInputError = projectRateInputMessage(body);
+  if (rateInputError) {
+    return NextResponse.json({ message: rateInputError }, { status: 400 });
+  }
   const billingRateItemsResult = parseProjectBillingRateItemsInput(body?.billingRateItems);
   const contractType = parseProjectContractType(body?.contractType);
   const meterRate = parseNonNegativeNumber(body?.contractRatePerM);

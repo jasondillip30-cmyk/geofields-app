@@ -98,6 +98,7 @@
     "scripts/test-mc-drilling-import-db.ts": "multi-company test: base client seeds two synthetic companies, an Admin, projects and rigs, and reads back what the drilling import wrote",
     "scripts/test-mc-seed-master-db.ts": "multi-company test: base client seeds two synthetic companies and an Admin, and reads back what the seed-master import wrote",
     "scripts/test-mc-cost-input-validation-db.ts": "multi-company test: base client seeds a synthetic location, item and approved requisition, then posts cost inputs through the routes with costs OFF and ON",
+    "scripts/test-mc-cost-write-validation-db.ts": "multi-company test: base client seeds a synthetic location, items, client, rig and project, then posts cost inputs through the routes",
     "scripts/test-mc-cost-requisitions-db.ts": "multi-company test: base client seeds synthetic requisitions and a stock location, then reads them through the routes with costs ON and OFF",
     "scripts/test-mc-cost-counts-db.ts": "multi-company test: base client seeds a synthetic company, project, reports and expenses, then sweeps the routes with costs OFF",
     "scripts/test-mc-cost-visibility.ts": "multi-company test (dec4 §1 cost toggle): base client seeds two companies, members of every role, a drilling report and audit rows, and reads CostVisibilitySetting / AuditLog to check the audited change",

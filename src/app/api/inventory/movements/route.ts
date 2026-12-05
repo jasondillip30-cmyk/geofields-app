@@ -374,6 +374,10 @@ async function handlePOST(request: NextRequest) {
     const totalCost = input.totalCost !== null
       ? roundCurrency(input.totalCost)
       : roundCurrency(Math.abs(input.quantity) * Math.max(0, effectiveUnitCost || 0));
+    // A cost left blank is stored as null, never 0: only a typed cost, or the item's own known unit cost, is saved.
+    const costKnown = input.unitCost !== null || (effectiveUnitCost || 0) > 0;
+    const storedUnitCost = input.unitCost !== null ? input.unitCost : costKnown ? effectiveUnitCost : null;
+    const storedTotalCost = input.totalCost !== null || costKnown ? totalCost : null;
     const nextLocationId = input.movementType === "TRANSFER" || input.movementType === "IN"
       ? input.locationToId || current.locationId
       : current.locationId;
@@ -416,8 +420,8 @@ async function handlePOST(request: NextRequest) {
         itemId: item.id,
         movementType: input.movementType,
         quantity: roundCurrency(input.quantity),
-        unitCost: effectiveUnitCost,
-        totalCost,
+        unitCost: storedUnitCost,
+        totalCost: storedTotalCost,
         date: input.date,
         performedByUserId: auth.session.userId,
         clientId: resolvedClientId,

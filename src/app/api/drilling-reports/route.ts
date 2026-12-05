@@ -30,6 +30,7 @@ import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
 import { canSyncOfflineDrilling, offlineBillingSelect, offlineBillingVersion, offlineDigest, offlineRateRows } from "@/lib/offline-drilling-server";
 import { buildGuidedBillableLineInputs } from "@/lib/drilling-report-guided-inputs";
 import { parseDrillingShift } from "@/lib/drilling-shifts";
+import { drillReportMoneyInputMessage } from "@/lib/cost-input-validation";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
 class OfflineSubmissionAlreadySaved extends Error {}
@@ -204,6 +205,10 @@ async function handlePOST(request: NextRequest) {
     if (replay) return replay;
   }
 
+  const moneyInputError = drillReportMoneyInputMessage(body);
+  if (moneyInputError) {
+    return NextResponse.json({ message: moneyInputError }, { status: 400 });
+  }
   const date = typeof body?.date === "string" ? body.date : "";
   const shift = parseDrillingShift(body?.shift);
   if (shift.error) return NextResponse.json({ message: shift.error }, { status: 400 });

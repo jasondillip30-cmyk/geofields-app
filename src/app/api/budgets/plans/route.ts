@@ -1,3 +1,4 @@
+import { invalidCostInputMessage } from "@/lib/cost-input-validation";
 import type { BudgetScopeType, Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -89,6 +90,10 @@ async function handlePOST(request: NextRequest) {
 
   const scopeType = parseBudgetScopeType(body?.scopeType || null);
   const name = normalizePlanName(body?.name);
+  const amountInputError = invalidCostInputMessage([{ label: "amount", value: body?.amount }]);
+  if (amountInputError) {
+    return deprecatedJson("/api/budgets/plans", { message: amountInputError }, { status: 400 });
+  }
   const amount = parseNumeric(body?.amount);
   const periodStart = parseDateOrNull(body?.periodStart || null);
   const periodEnd = parseDateOrNull(body?.periodEnd || null, true);

@@ -44,3 +44,31 @@ export function requisitionCostInputMessage(body: Record<string, unknown> | null
     { label: "Service estimated amount", value: body?.estimatedAmount }
   ]);
 }
+
+/** Project contract money on project create/update and the commercials route (billing rate lines are checked by parseProjectBillingRateItemsInput). */
+export function projectRateInputMessage(body: Record<string, unknown> | null): string | null {
+  return invalidCostInputMessage([
+    { label: "Contract rate per meter", value: body?.contractRatePerM },
+    { label: "Contract day rate", value: body?.contractDayRate },
+    { label: "Contract lump-sum value", value: body?.contractLumpSumValue }
+  ]);
+}
+
+/**
+ * Drilling report writes take quantities, never amounts (the billable amount is computed on the server). A money field that does arrive
+ * (a redacted report echoed back) must be a number, not "hidden": billableAmount, calculatedBillableAmount and per-line unitRate / amount.
+ */
+export function drillReportMoneyInputMessage(body: Record<string, unknown> | null): string | null {
+  const lines = Array.isArray(body?.billableLines) ? (body.billableLines as unknown[]) : [];
+  return invalidCostInputMessage([
+    { label: "Billable amount", value: body?.billableAmount },
+    { label: "Calculated billable amount", value: body?.calculatedBillableAmount },
+    ...lines.flatMap((line, index) => {
+      const row = line && typeof line === "object" ? (line as Record<string, unknown>) : {};
+      return [
+        { label: `Billable line ${index + 1} unit rate`, value: row.unitRate },
+        { label: `Billable line ${index + 1} amount`, value: row.amount }
+      ];
+    })
+  ]);
+}

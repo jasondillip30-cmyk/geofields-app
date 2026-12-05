@@ -28,6 +28,7 @@ import { parseDrillingShift } from "@/lib/drilling-shifts";
 import { prisma } from "@/lib/prisma";
 import { assertActiveProjectForDrilling, ProjectClosedForDrillingError } from "@/lib/project-drilling-guard";
 import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
+import { drillReportMoneyInputMessage } from "@/lib/cost-input-validation";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
 const reportInclude = {
@@ -104,6 +105,10 @@ async function handlePATCH(
   const { reportId } = await params;
   const body = await request.json().catch(() => null);
 
+  const moneyInputError = drillReportMoneyInputMessage(body);
+  if (moneyInputError) {
+    return NextResponse.json({ message: moneyInputError }, { status: 400 });
+  }
   const date = typeof body?.date === "string" ? body.date : "";
   const shift = parseDrillingShift(body?.shift);
   if (shift.error) return NextResponse.json({ message: shift.error }, { status: 400 });
