@@ -108,9 +108,7 @@ async function getHandler(request: NextRequest) {
   const totalWorkHours = reports.reduce((sum, report) => sum + safeNumber(report.workHours), 0);
   const totalReports = reports.length;
   const timePeriod = buildDrillingTimePeriodBuckets(reports);
-  const totalExpenses = canViewFinance
-    ? safeNumber(spendContext?.projectExpensePolicy.total)
-    : 0;
+  const totalExpenses = canViewFinance ? safeNumber(spendContext?.projectExpensePolicy.total) : 0; // only used inside the canViewFinance spread below
 
   const rawStageBands = extractProjectStageBands(projectRateCard ? pickCardRows(projectRateCard.billingRateItems, new Date().toISOString().slice(0, 10), isoDay(projectRateCard.startDate)) : []);
   const stageBands = normalizeSpendingStageBands(rawStageBands);
@@ -157,8 +155,8 @@ async function getHandler(request: NextRequest) {
       totalMeters: roundMetric(totalMeters),
       totalReports,
       totalWorkHours: roundMetric(totalWorkHours),
-      totalExpenses: canViewFinance ? roundCurrency(totalExpenses) : 0,
-      totalCostPerMeter: canViewFinance ? calculateCostPerMeter(totalExpenses, totalMeters) : null
+      // Redesign A (Field money): without money access the keys are OMITTED. They used to be 0 and null, which a screen could paint as a fake $0.
+      ...(canViewFinance ? { totalExpenses: roundCurrency(totalExpenses), totalCostPerMeter: calculateCostPerMeter(totalExpenses, totalMeters) } : {})
     },
     meta: {
       expenseBasis: "project-expenses" as const,

@@ -2,7 +2,8 @@
 // component, to the browser; a client AccessGate only hides it. So money is left out on the server when canSeeCosts is false.
 import type { UserRole } from "@prisma/client";
 
-import { canAccessWithCosts, DEFAULT_COST_VISIBILITY } from "@/lib/cost-visibility";
+import { canAccess } from "@/lib/auth/permissions";
+import { canAccessWithCosts, DEFAULT_COST_VISIBILITY, omitCostFields, redactCostFields } from "@/lib/cost-visibility";
 
 /**
  * F-ST1 (Scout): may this role see MONEY on a server page? Needs finance:view in the role matrix AND the cost toggle ON. The toggle only takes
@@ -12,6 +13,20 @@ import { canAccessWithCosts, DEFAULT_COST_VISIBILITY } from "@/lib/cost-visibili
 export function pageMoneyVisible(role: UserRole | string | null | undefined, costsVisible: boolean) {
   if (!role || !(role in DEFAULT_COST_VISIBILITY)) return false; // unknown role: fail closed (canAccess would throw)
   return canAccessWithCosts(role as UserRole, "finance:view", costsVisible);
+}
+
+/**
+ * Redesign A (Field money, server side): the one way a list or detail API shapes money for the viewer's role.
+ *  - may see money (finance:view AND the toggle): the value as it is;
+ *  - can never see money (no finance:view: Field, Mechanic, Staff; the toggle ON does not grant it): every cost key is OMITTED from the JSON, so
+ *    nothing money-shaped reaches the browser and a page cannot paint a fake $0 for a missing figure;
+ *  - has finance:view but the toggle is OFF (Admin / Manager / Office): the existing "hidden" marker, so their pages can say "Hidden".
+ * Never weakens redactCostFields: it only adds the omit step and closes the gap where a toggle ON for a role without finance:view used to pass.
+ */
+export function shapeMoneyForRole<T>(value: T, role: UserRole | string | null | undefined, costsVisible: boolean | null | undefined): T {
+  if (pageMoneyVisible(role, costsVisible === true)) return value;
+  const roleCanEverSeeMoney = Boolean(role) && role! in DEFAULT_COST_VISIBILITY && canAccess(role as UserRole, "finance:view");
+  return roleCanEverSeeMoney ? redactCostFields(value, false) : omitCostFields(value, false);
 }
 
 /** Rig profile: revenue, expenses, profit and estimated costs. Mechanic and Field never see them (unchanged); everyone else needs finance:view AND the toggle. */

@@ -1,5 +1,5 @@
 import type { EntryApprovalStatus, Prisma } from "@prisma/client";
-import { redactCostFields } from "@/lib/cost-visibility";
+import { shapeMoneyForRole } from "@/lib/cost-visibility-pages";
 import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -169,7 +169,7 @@ async function handleGET(request: NextRequest) {
   const seeCosts = await canSeeCosts(auth.session.role);
   // counts and paging are operational (a report count is not money), so only data and stats are redacted.
   return NextResponse.json({
-    ...redactCostFields({ data, stats: calculateStats(enrichedStatsRows ?? data) }, seeCosts),
+    ...shapeMoneyForRole({ data, stats: calculateStats(enrichedStatsRows ?? data) }, auth.session.role, seeCosts),
     counts: { total: ageRows.length, ...pendingAgeCounts(ageRows.map((row) => row.submittedAt ?? row.date)) },
     ...(paging ? { paging: listPagingMetaForAppliedWindow(paging, page.nextCursor, date) } : {})
   });
@@ -469,11 +469,11 @@ async function handlePOST(request: NextRequest) {
 
   // dec4 §1 cost toggle: the echo carries the same money as the list, so it is redacted the same way.
   return NextResponse.json(
-    redactCostFields({
+    shapeMoneyForRole({
       data: { ...created, unpriced: unpricedFlags(pricing) },
       calculatedBillableAmount: billableAmount,
       stats: calculateStats(reportsWithEffectiveBillable)
-    }, await canSeeCosts(auth.session.role)),
+    }, auth.session.role, await canSeeCosts(auth.session.role)),
     { status: 201 }
   );
 }

@@ -74,3 +74,27 @@ function walk(value: unknown): unknown {
   }
   return out;
 }
+
+/**
+ * Redesign A (Field money): a copy of `value` with every cost key REMOVED (not replaced by "hidden", never zero). For a viewer who can never see
+ * money (no finance:view: Field, Mechanic, Staff) there is nothing for a "Hidden" marker to stand for, so the key is simply not in the payload.
+ * Same key rules as redactCostFields (isCostKey, and the old/new of a cost `field` change entry). `canSee` = true returns the value as is.
+ */
+export function omitCostFields<T>(value: T, canSee: boolean): T {
+  if (canSee) return value;
+  return omitWalk(value) as T;
+}
+function omitWalk(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(omitWalk);
+  if (!value || typeof value !== "object") return value;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return value; // Date, Decimal, ...: kept as they are
+  const rec = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  const changeOfCost = typeof rec.field === "string" && isCostKey(rec.field);
+  for (const [k, v] of Object.entries(rec)) {
+    if (isCostKey(k) || (changeOfCost && (k === "old" || k === "new"))) continue;
+    out[k] = omitWalk(v);
+  }
+  return out;
+}

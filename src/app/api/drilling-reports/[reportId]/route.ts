@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
-import { redactCostFields } from "@/lib/cost-visibility";
+import { shapeMoneyForRole } from "@/lib/cost-visibility-pages";
 import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { canUseElevatedDrillingEdit } from "@/lib/auth/approval-policy";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
@@ -362,7 +362,7 @@ async function handlePATCH(
     throw error;
   }
 
-  return NextResponse.json(redactCostFields({ data: { ...updated, unpriced: unpricedFlags(pricing) } }, await canSeeCosts(auth.session.role))); // dec4 §1 cost toggle
+  return NextResponse.json(shapeMoneyForRole({ data: { ...updated, unpriced: unpricedFlags(pricing) } }, auth.session.role, await canSeeCosts(auth.session.role))); // dec4 §1 cost toggle
 }
 
 function toNumber(value: unknown) {
