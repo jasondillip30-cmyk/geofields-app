@@ -45,7 +45,9 @@ const COST_KEYS = new Set([
   "amount", "total", "price", "fxrate", "approvedintentamount", "budgetamount", "addedvalue",
   "expenses", "totalexpenses", "grossprofit", "profitmarginpercent", "totalrecognizedspend", "breakdowncost", "maintenancecost", "stockreplenishmentcost", "operatingcost", "otherunlinkedcost",
   // F-CT7: purchase requisition estimates count as costs (money only, none of these is a count)
-  "estimatedtotalcost", "estimatedunitcost", "approvedtotalcost", "actualpostedcost", "estimatedamount"
+  "estimatedtotalcost", "estimatedunitcost", "approvedtotalcost", "actualpostedcost", "estimatedamount",
+  // F-CT8: receipt-intake movement audit writes lineTotal (Scout: still visible with costs OFF). Compared case-insensitively with '_' removed.
+  "linetotal"
 ]);
 const norm = (key: string) => key.replace(/_/g, "").toLowerCase();
 export const isCostKey = (key: string) => COST_KEYS.has(norm(key));

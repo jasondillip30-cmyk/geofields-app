@@ -101,6 +101,7 @@
     "scripts/test-mc-cost-write-validation-db.ts": "multi-company test: base client seeds a synthetic location, items, client, rig and project, then posts cost inputs through the routes",
     "scripts/test-mc-cost-requisitions-db.ts": "multi-company test: base client seeds synthetic requisitions and a stock location, then reads them through the routes with costs ON and OFF",
     "scripts/test-mc-cost-counts-db.ts": "multi-company test: base client seeds a synthetic company, project, reports and expenses, then sweeps the routes with costs OFF",
+    "scripts/test-mc-cost-audit-redaction-db.ts": "multi-company test: base client seeds receipt, movement and requisition audit rows, then reads /api/audit-logs with costs OFF",
     "scripts/test-mc-cost-visibility.ts": "multi-company test (dec4 §1 cost toggle): base client seeds two companies, members of every role, a drilling report and audit rows, and reads CostVisibilitySetting / AuditLog to check the audited change",
     "scripts/test-mc-safety-hours.ts": "multi-company test (dec4 §4 LTIFR/TRIFR hours): base client seeds two companies, members, projects and safety incidents and reads SafetyHoursWorked / AuditLog back",
     "scripts/test-mc-drilling-summaries-screen.ts": "multi-company test: base client seeds two companies, projects, a rig and synthetic DrillingSummary rows for the read-only screen API"
