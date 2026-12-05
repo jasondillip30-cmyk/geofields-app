@@ -106,7 +106,7 @@ assert.deepEqual(cardLine(inact), [90], "a fully inactive code still gets ONE ca
   assert.deepEqual([Number(priceReportBillable({ reportDate: "2026-03-10", projectStart: START, lines: [{ itemCode: "METER_DRILLED", unit: "meter", quantity: 10 }], rates: rows as never, metres: 10, contractRatePerM: 0 }).amount)], [0], "an inactive line never prices a report");
 }
 // the money routes share the stored-amount helper
-for (const f of ["src/app/api/dashboard/summary/summary-handler.ts", "src/app/api/profit/summary/route.ts", "src/app/api/revenue/summary/route.ts", "src/app/api/summary-report/route.ts"]) assert.match(read(f), /withStoredBillableAmounts/, `${f} reads the stored amounts through the shared helper`);
+for (const f of ["src/app/api/dashboard/summary/summary-handler.ts", "src/app/api/profit/summary/route.ts", "src/app/api/revenue/summary/route.ts", "src/app/api/summary-report/route.ts", "src/app/api/forecasting/route.ts", "src/app/api/alerts-center/route.ts", "src/app/rigs/[rigId]/page.tsx", "src/app/api/spending/drilling-reports/[reportId]/route.ts"]) assert.match(read(f), /withStoredBillableAmounts/, `${f} reads the stored amounts through the shared helper`);
 
 // ---- every consumer of the old unique was fixed ----
 const src = (p: string) => read(p);

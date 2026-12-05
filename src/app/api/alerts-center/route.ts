@@ -21,6 +21,7 @@ import { prisma } from "@/lib/prisma";
 import { parseReceiptSubmissionPayload } from "@/lib/receipt-intake-submission";
 import { requireCompanyId, withCompanyRequest } from "@/lib/db/company-context";
 import { ACTIVE_MEMBER_WHERE } from "@/lib/auth/member-rules";
+import { withStoredBillableAmounts } from "@/lib/billing/stored-amounts";
 
 const RECEIPT_SUBMISSION_REPORT_TYPE = "INVENTORY_RECEIPT_SUBMISSION";
 const UNASSIGNED_RIG_ID = "__unassigned_rig__";
@@ -138,7 +139,8 @@ async function getHandler(request: NextRequest) {
       },
       orderBy: [{ submittedAt: "asc" }, { createdAt: "asc" }]
     }),
-    prisma.drillReport.findMany({
+    prisma.drillReport
+      .findMany({
       where: {
         approvalStatus: "SUBMITTED",
         ...(clientId ? { clientId } : {}),
@@ -150,7 +152,8 @@ async function getHandler(request: NextRequest) {
         rig: { select: { id: true, rigCode: true } }
       },
       orderBy: [{ submittedAt: "asc" }, { createdAt: "asc" }]
-    }),
+    })
+      .then((rows) => withStoredBillableAmounts(prisma, rows)),
     prisma.maintenanceRequest.findMany({
       where: {
         status: "OPEN",

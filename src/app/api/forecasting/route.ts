@@ -7,6 +7,7 @@ import { withFinancialDrillReportApproval, withFinancialExpenseApproval } from "
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
 import { withCompanyRequest } from "@/lib/db/company-context";
+import { withStoredBillableAmounts } from "@/lib/billing/stored-amounts";
 
 type ExpenseStatusKey = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
 
@@ -58,10 +59,12 @@ async function getHandler(request: NextRequest) {
   });
 
   const [reports, expenses] = await Promise.all([
-    prisma.drillReport.findMany({
-      where: drillWhere,
-      orderBy: { date: "asc" }
-    }),
+    prisma.drillReport
+      .findMany({
+        where: drillWhere,
+        orderBy: { date: "asc" }
+      })
+      .then((rows) => withStoredBillableAmounts(prisma, rows)),
     prisma.expense.findMany({
       where: expenseWhere,
       orderBy: { date: "asc" }

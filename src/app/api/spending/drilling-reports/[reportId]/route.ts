@@ -7,6 +7,7 @@ import { canAccess } from "@/lib/auth/permissions";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
 import { withCompanyRequest } from "@/lib/db/company-context";
+import { withStoredBillableAmounts } from "@/lib/billing/stored-amounts";
 
 const reportInclude = {
   client: { select: { id: true, name: true } },
@@ -87,8 +88,10 @@ async function handleGET(
     return NextResponse.json({ message: "Drilling report not found in this scope." }, { status: 404 });
   }
 
+  // Stored amount is the truth; only the legacy never-priced rule recomputes. Skipped when the viewer cannot see money (the response redacts it anyway).
+  const [priced] = canViewFinance ? await withStoredBillableAmounts(prisma, [report]) : [report];
   return NextResponse.json({
-    data: buildResponseReport(report, canViewFinance)
+    data: buildResponseReport(priced, canViewFinance)
   });
 }
 

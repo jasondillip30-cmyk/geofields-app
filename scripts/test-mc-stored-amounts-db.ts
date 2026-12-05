@@ -1,14 +1,18 @@
 // F-P1 / F-P3 follow-up on a real Postgres, SYNTHETIC data only: the dashboard, profit, revenue and summary-report routes read each drill report's STORED billableAmount (as the
 // list and the spending summary do) and price only a legacy never-priced row (stored 0 + billable lines + not before the project start) with the rate in force on its date.
+// The same helper serves forecasting, alerts-center, the spending drilling-report detail (and the rig page, checked statically).
 // Cost-toggle redaction is unchanged: with costs OFF none of these routes returns the amounts (stored or recomputed).
 import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
 
+import * as alerts from "../src/app/api/alerts-center/route";
 import * as costRoute from "../src/app/api/admin/cost-visibility/route";
+import * as forecasting from "../src/app/api/forecasting/route";
 import * as dashboard from "../src/app/api/dashboard/summary/route";
 import * as profit from "../src/app/api/profit/summary/route";
 import * as reports from "../src/app/api/drilling-reports/route";
 import * as revenue from "../src/app/api/revenue/summary/route";
+import * as spendingReport from "../src/app/api/spending/drilling-reports/[reportId]/route";
 import * as summaryReport from "../src/app/api/summary-report/route";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
@@ -77,7 +81,33 @@ async function main() {
     const adminStill = await call(admin.id, "/api/revenue/summary", revenue.GET as never);
     assert.ok(has(adminStill.body, "5098.79"), "the Admin still sees the totals (the toggle is per role)");
 
-    console.log("stored amounts db passed: dashboard, profit, revenue and summary report use the stored amounts (an edited report keeps its stored amount; a legacy never-priced row is priced live; no lines / before start stay 0); costs OFF still redacts");
+    // ---- forecasting, alerts-center and the spending report detail use the same stored-amount rule ----
+    const close = (a: unknown, b: number) => Math.abs(Number(a) - b) < 0.005;
+    const fc = await call(admin.id, "/api/forecasting", forecasting.GET as never);
+    assert.equal(fc.status, 200, JSON.stringify(fc.body).slice(0, 300));
+    const march = (fc.body!.monthly as Array<{ month: string; revenue: number }>).find((m) => m.month === "2026-03");
+    assert.ok(march && close(march.revenue, WANT), `forecasting March revenue ${WANT} (old code: raw stored 4321.09): ${JSON.stringify(fc.body!.monthly)}`);
+    const pending = await create("2026-03-13", [M(14)]);
+    await base.drillReport.update({ where: { id: pending }, data: { billableAmount: 0, approvalStatus: "SUBMITTED", submittedAt: new Date(Date.now() - 3 * 86_400_000) } });
+    const al = await call(admin.id, "/api/alerts-center", alerts.GET as never);
+    assert.equal(al.status, 200, JSON.stringify(al.body).slice(0, 300));
+    assert.ok(has(al.body, "777.7"), `alerts-center: the stale pending legacy report shows its live-priced amount 777.7 (old code: none): ${JSON.stringify(al.body).slice(0, 400)}`);
+    const detail = (who: string, id: string) => call(who, `/api/spending/drilling-reports/${id}`, spendingReport.GET as never, { params: Promise.resolve({ reportId: id }) });
+    const dEdited = await detail(admin.id, edited), dLegacy = await detail(admin.id, legacy), dNone = await detail(admin.id, noLines);
+    assert.deepEqual([dEdited.status, dLegacy.status, dNone.status], [200, 200, 200], JSON.stringify(dLegacy.body).slice(0, 200));
+    assert.deepEqual([dEdited.body!.data.billableAmount, dLegacy.body!.data.billableAmount, dNone.body!.data.billableAmount].map(Number), [4321.09, 777.7, 0], "report detail: stored amount, legacy row priced live, no lines stays 0");
+
+    // costs are still OFF for Managers: none of these three leaks an amount
+    for (const [name, path, h, ctx] of [["forecasting", "/api/forecasting", forecasting.GET, {}], ["alerts-center", "/api/alerts-center", alerts.GET, {}]] as const) {
+      const res = await call(manager.id, path, h as never, ctx);
+      for (const secret of ["5098.79", "4321.09", "777.7"]) assert.ok(!has(res.body, secret), `${name}: no amount ${secret} with costs OFF: ${JSON.stringify(res.body).slice(0, 300)}`);
+    }
+    const mDetail = await detail(manager.id, legacy);
+    assert.ok(!has(mDetail.body, "777.7") && !has(mDetail.body, "4321.09"), `report detail with costs OFF shows no amount (status ${mDetail.status})`);
+    const mEdited = await detail(manager.id, edited);
+    assert.ok(!has(mEdited.body, "4321.09"), "report detail with costs OFF: the stored amount is hidden too");
+
+    console.log("stored amounts db passed: dashboard, profit, revenue, summary report, forecasting, alerts-center and the report detail use the stored amounts (an edited report keeps its stored amount; a legacy never-priced row is priced live; no lines / before start stay 0); costs OFF still redacts");
   } finally {
     await base.$disconnect();
   }

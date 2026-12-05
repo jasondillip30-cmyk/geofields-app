@@ -21,6 +21,7 @@ import {
 import type { UserRole } from "@/lib/types";
 import { formatCurrency, formatNumber, formatPercent } from "@/lib/utils";
 import { withCompanyRequest } from "@/lib/db/company-context";
+import { withStoredBillableAmounts } from "@/lib/billing/stored-amounts";
 
 interface LinkedRequisitionRow {
   id: string;
@@ -201,10 +202,13 @@ async function RigProfilePage({
           : {})
       }),
       select: {
+        id: true,
+        projectId: true,
+        date: true,
         totalMetersDrilled: true,
         billableAmount: true
       }
-    }),
+    }).then((rows) => withStoredBillableAmounts(prisma, rows)),
     projectId
       ? prisma.project.findUnique({
           where: { id: projectId },
