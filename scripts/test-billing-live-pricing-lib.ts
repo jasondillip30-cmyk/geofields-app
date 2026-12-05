@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-import { hasStoredBillableAmount, priceReportBillable, type ReportRateRow } from "../src/lib/billing/report-billable";
+import { hasStoredBillableAmount, priceReportBillable, reportBillableAmount, shouldRecomputeLegacyAmount, type ReportRateRow } from "../src/lib/billing/report-billable";
 import { calculateProjectRevenueFromBillableLines } from "../src/lib/project-revenue-calculator";
 
 const rate = (o: Partial<ReportRateRow> = {}): ReportRateRow => ({ itemCode: "METER_DRILLED", unit: "meter", unitRate: 100, effectiveFrom: null, effectiveTo: null, originalCurrency: null, fxRate: null, ...o });
@@ -63,7 +63,8 @@ for (const [name, src] of [["POST/GET list", post], ["PATCH", patch]] as const) 
   assert.doesNotMatch(src, /calculateDrillReportBillableAmount/, `${name} no longer uses the undated calculator`);
   assert.match(src, /reportRateSelect/, `${name} reads the effective dates`);
 }
-assert.match(post, /hasStoredBillableAmount/, "the list uses the stored amount");
+assert.match(post, /reportBillableAmount/, "the list uses the shared stored-amount helper");
+assert.doesNotMatch(post, /!hasStoredBillableAmount/, "the old never-NULL recompute test is gone from the list");
 assert.match(post, /isBeforeProjectStart/, "the list flags a report dated before the project start");
 assert.match(patch, /existing\.billableLines/, "a PATCH that omits billableLines keeps the stored lines");
 assert.match(fs.readFileSync("src/app/api/spending/summary/route.ts", "utf8"), /projectStart: projectRateCard\.startDate/, "the spending summary prices each report on its date");
@@ -102,5 +103,20 @@ const beforeStartRevenue = calculateProjectRevenueFromBillableLines({
   approvedReports: [{ date: "2019-12-31", billableLines: [{ itemCode: "METER_DRILLED", unit: "meter", quantity: 10 }] }]
 });
 assert.deepEqual([beforeStartRevenue.totalRevenue, beforeStartRevenue.lineItems], [0, []], "a report dated before the project start is not billed in the breakdown");
+
+// F-P1 / F-P3 shared legacy rule: recompute ONLY stored 0 + has billable lines + not before the project start
+const L1 = [{ itemCode: "METER_DRILLED", unit: "meter", quantity: 4 }];
+const rate1: ReportRateRow[] = [{ itemCode: "METER_DRILLED", unit: "meter", unitRate: 100, effectiveFrom: null, effectiveTo: null }];
+const rep = (o: Record<string, unknown>) => ({ billableAmount: 0, date: "2026-03-15", billableLines: L1, totalMetersDrilled: 4, ...o });
+assert.equal(shouldRecomputeLegacyAmount(rep({}), "2020-01-01"), true, "stored 0 + lines: legacy never-priced row");
+assert.equal(shouldRecomputeLegacyAmount(rep({ billableAmount: 12 }), "2020-01-01"), false, "non-zero stored: never recomputed");
+assert.equal(shouldRecomputeLegacyAmount(rep({ billableAmount: "0.00" }), "2020-01-01"), true, "a Decimal-like zero counts as 0");
+assert.equal(shouldRecomputeLegacyAmount(rep({ billableLines: [] }), "2020-01-01"), false, "no lines: stays 0");
+assert.equal(shouldRecomputeLegacyAmount(rep({ date: "2019-12-31" }), "2020-01-01"), false, "before the project start: stays unpriced");
+const ctx1 = { projectStart: "2020-01-01", rates: rate1, contractRatePerM: 7 };
+assert.equal(reportBillableAmount(rep({}), ctx1), 400, "legacy row priced from its lines on its date");
+assert.equal(reportBillableAmount(rep({ billableAmount: 12 }), ctx1), 12, "stored amount shown as stored even though the rate would give 400");
+assert.equal(reportBillableAmount(rep({ billableLines: [] }), ctx1), 0, "no lines, stored 0: no contract fallback at read time");
+assert.equal(reportBillableAmount(rep({ date: "2019-12-31" }), ctx1), 0);
 
 console.log("billing live pricing lib passed: rate in force on the date and boundaries; NULL from = project start; before-start unpriced and flagged; no rate and unit mismatch unpriced (never a guess); held lines never USD; exact half-up; legacy fallback only without lines; list shows stored amount; PATCH keeps stored lines; spending breakdown uses the rate on each report date; routes use the helper");

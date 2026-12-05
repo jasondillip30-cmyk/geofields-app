@@ -112,6 +112,21 @@ async function main() {
     const sbListed = (listed3.body!.data as Json[]).find((r) => r.id === sb)!.billableAmount;
     assert.equal(sbListed, 0, "list: STANDBY (starts April) does not price a March report");
 
+    // ---- F-P1: the list recomputes ONLY a legacy never-priced row: stored 0 + billable lines + not before the project start. billableAmount is NOT NULL DEFAULT 0, so "never priced" is 0 ----
+    const listAmount = async (id: string) => ((await call(admin.id, "/api/drilling-reports", reports.GET as never)).body!.data as Json[]).find((r) => r.id === id)!.billableAmount;
+    await base.drillReport.update({ where: { id: r1 }, data: { billableAmount: 0 } });
+    assert.equal(await listAmount(r1), 493.8, "stored 0 with lines: recomputed 4 m x 123.45 on its date (the old branch was dead because the column is never NULL)");
+    await base.drillReport.update({ where: { id: r1 }, data: { billableAmount: 12 } });
+    assert.equal(await listAmount(r1), 12, "a non-zero stored amount is shown as stored, never recomputed");
+    await base.drillReport.update({ where: { id: r1 }, data: { billableAmount: 493.8 } });
+    const noLines = await create({});
+    await base.drillReport.update({ where: { id: noLines }, data: { billableAmount: 0 } });
+    assert.equal(await listAmount(noLines), 0, "stored 0 and NO billable lines: stays 0 (no contract fallback at list time)");
+    await base.drillReport.update({ where: { id: noLines }, data: { billableAmount: 77.7 } });
+    const earlyLines = await create({ date: "2019-12-31", billableLines: [M(10)] });
+    await base.drillReport.update({ where: { id: earlyLines }, data: { billableAmount: 0 } });
+    assert.equal(await listAmount(earlyLines), 0, "stored 0, before the project start: stays unpriced");
+
     // ---- a report dated before the project start stays unpriced and is flagged for review (same unpriced object as the other review flags) ----
     const early = await create({ date: "2019-12-31", billableLines: [M(10)] });
     assert.equal(await stored(early), 0, "before the project start: unpriced");
