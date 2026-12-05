@@ -9,6 +9,9 @@ import type {
 import { DRILL_DELAY_REASON_OPTIONS } from "@/lib/drill-report-delay-reasons";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
+import { HoursStepper } from "@/components/ui/stepper";
+import { useRole } from "@/components/layout/role-provider";
+import { pageMoneyVisible } from "@/lib/cost-visibility-pages";
 import { DrillingStockRequestPanel } from "./drilling-stock-request-panel";
 import {
   InputField,
@@ -112,6 +115,9 @@ export function DrillingReportEntryFormCard({
   consumablesPoolByItemId,
   onProjectChange
 }: DrillingReportEntryFormCardProps) {
+  const { role, costsVisible } = useRole();
+  // Field crews' money stays hidden: the revenue preview shows only to a viewer with finance:view AND costs ON (never a $0 stand-in).
+  const moneyVisible = pageMoneyVisible(role, costsVisible === true);
   if (!isFormOpen) {
     return null;
   }
@@ -127,14 +133,6 @@ export function DrillingReportEntryFormCard({
       }
     >
       <form onSubmit={saveReport} className="px-1 py-1 [&_input:not([type=checkbox])]:min-h-11 [&_input]:text-base [&_select]:min-h-11 [&_select]:text-base [&_textarea]:text-base sm:[&_input]:text-sm sm:[&_select]:text-sm sm:[&_textarea]:text-sm">
-        <div className="mb-4 gf-guided-strip">
-          <p className="gf-guided-strip-title">Keep it simple</p>
-          <div className="gf-guided-step-list">
-            <p className="gf-guided-step">Use meters drilled today as the main depth input.</p>
-            <p className="gf-guided-step">Fill daily operational fields and configured extras only.</p>
-            <p className="gf-guided-step">Submit for review. Revenue and listed consumables post after approval.</p>
-          </div>
-        </div>
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
           {formMode === "create" ? (
             <label className="text-sm text-ink-700">
@@ -219,7 +217,54 @@ export function DrillingReportEntryFormCard({
               This project has no assigned rig. Assign a rig to the project before saving reports.
             </div>
           )}
+        </div>
 
+        <div className="mt-4 space-y-4 rounded-card bg-clear-page p-4" data-testid="plod-primary">
+          <label className="block">
+            <span className="mb-1 block text-sm font-medium text-clear-text">Metres today</span>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="any"
+              min={0}
+              value={form.metersDrilledToday}
+              onChange={(event) => setForm((current) => ({ ...current, metersDrilledToday: event.target.value }))}
+              className="h-16 w-full rounded-2xl border-0 bg-white px-4 text-center text-4xl font-semibold tabular-nums shadow-card focus:ring-2 focus:ring-link"
+              placeholder="0"
+            />
+            <span className="mt-1 block text-center text-xs text-clear-muted">
+              {formatNumber(derivedFromMeter)}m to {formatNumber(derivedToMeter)}m
+            </span>
+          </label>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <HoursStepper label="Work hours" value={form.workHours} onChange={(value) => setForm((current) => ({ ...current, workHours: value }))} />
+            <HoursStepper label="Delay hours" value={form.delayHours} onChange={(value) => setForm((current) => ({ ...current, delayHours: value }))} />
+            <HoursStepper label="Standby hours" value={form.standbyHours} onChange={(value) => setForm((current) => ({ ...current, standbyHours: value }))} />
+          </div>
+
+
+              {Number(form.delayHours || 0) > 0 ? (
+                <SelectField
+                  label="Delay reason"
+                  value={form.delayReasonCategory}
+                  onChange={(value) =>
+                    setForm((current) => ({
+                      ...current,
+                      delayReasonCategory: parseDelayReasonCategoryForForm(value)
+                    }))
+                  }
+                  options={DRILL_DELAY_REASON_OPTIONS.map((option) => ({
+                    value: option.value,
+                    label: option.label
+                  }))}
+                  required
+                />
+              ) : null}
+        </div>
+
+        <details className="mt-4 rounded-card bg-white p-4 shadow-card" data-testid="plod-more-details">
+          <summary className="cursor-pointer text-base font-semibold text-clear-text">More details</summary>
+          <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
           <div className="lg:col-span-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-3">
             <p className="text-sm font-semibold text-ink-900">Hole progression</p>
             <div className="mt-2 flex flex-wrap gap-2">
@@ -301,70 +346,21 @@ export function DrillingReportEntryFormCard({
           </div>
 
           <div className="lg:col-span-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-3">
-            <p className="text-sm font-semibold text-ink-900">Daily activity</p>
+            <p className="text-sm font-semibold text-ink-900">More activity details</p>
             <p className="mt-1 text-xs text-slate-600">
               Enter the daily drilling activity. Depth progression is derived automatically.
             </p>
             <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-              <InputField
-                label="Meters drilled today"
-                type="number"
-                decimal
-                value={form.metersDrilledToday}
-                onChange={(value) => setForm((current) => ({ ...current, metersDrilledToday: value }))}
-              />
 
               <ReadOnlyField label="Previous depth" value={`${formatNumber(derivedFromMeter)}m`} />
               <ReadOnlyField label="New depth" value={`${formatNumber(derivedToMeter)}m`} />
               <ReadOnlyField label="Stage guidance" value={stageContextText} />
 
               <InputField
-                label="Work hours"
-                type="number"
-                decimal
-                value={form.workHours}
-                onChange={(value) => setForm((current) => ({ ...current, workHours: value }))}
-              />
-
-              <InputField
-                label="Delay hours"
-                type="number"
-                decimal
-                value={form.delayHours}
-                onChange={(value) => setForm((current) => ({ ...current, delayHours: value }))}
-              />
-
-              {Number(form.delayHours || 0) > 0 ? (
-                <SelectField
-                  label="Delay reason"
-                  value={form.delayReasonCategory}
-                  onChange={(value) =>
-                    setForm((current) => ({
-                      ...current,
-                      delayReasonCategory: parseDelayReasonCategoryForForm(value)
-                    }))
-                  }
-                  options={DRILL_DELAY_REASON_OPTIONS.map((option) => ({
-                    value: option.value,
-                    label: option.label
-                  }))}
-                  required
-                />
-              ) : null}
-
-              <InputField
-                label="Rig moves"
+                label="Rig moves (count)"
                 type="number"
                 value={form.rigMoves}
                 onChange={(value) => setForm((current) => ({ ...current, rigMoves: value }))}
-              />
-
-              <InputField
-                label="Standby hours"
-                type="number"
-                decimal
-                value={form.standbyHours}
-                onChange={(value) => setForm((current) => ({ ...current, standbyHours: value }))}
               />
 
               <InputField
@@ -413,10 +409,12 @@ export function DrillingReportEntryFormCard({
                 />
               </label>
             ) : null}
-            <div className="mt-3 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
+            {moneyVisible ? (
+              <div className="mt-3 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
               Estimated revenue (preview):{" "}
               <span className="font-semibold text-ink-900">{formatCurrency(estimatedDailyBillable)}</span>
             </div>
+            ) : null}
             {guidedBillableInputs.meterMode === "single" && guidedBillableInputs.singleMeterItem ? (
               <p className="mt-2 text-xs text-slate-600">
                 Meters drilled today automatically map to{" "}
@@ -650,7 +648,8 @@ export function DrillingReportEntryFormCard({
               rows={4}
             />
           </label>
-        </div>
+          </div>
+        </details>
 
         {formError && (
           <div role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -658,11 +657,11 @@ export function DrillingReportEntryFormCard({
           </div>
         )}
 
-        <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-4">
+        <div className="sticky bottom-0 -mx-1 mt-4 bg-white/95 px-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur sm:static sm:flex sm:justify-end sm:bg-transparent sm:backdrop-blur-none" data-testid="plod-submit-bar">
           <button
             type="submit"
             disabled={formSaving}
-            className="min-h-11 w-full rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+            className="gf-btn-primary min-h-12 w-full text-base sm:w-auto sm:px-8"
           >
             {formSaving ? "Submitting..." : "Submit for approval"}
           </button>
