@@ -12,6 +12,7 @@ import {
   throttleIpBucket,
   verifyThrottleKeys
 } from "../src/lib/db/login-throttle";
+import { twoFactorThrottleKeys } from "../src/lib/db/auth-throttle";
 
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -66,4 +67,13 @@ assert.equal(sendThrottleKeys({ email: "x@example.invalid", ip: a }).ip, sendThr
 assert.equal(inviteThrottleKeys({ token: "tok", ip: a }).ip, inviteThrottleKeys({ token: "tok", ip: b }).ip);
 assert.equal(verifyThrottleKeys({ accountId: "acc", ip: a }).ip, verifyThrottleKeys({ accountId: "acc", ip: b }).ip);
 
-console.log("throttle IP bucket passed: same /64 shares a bucket, different /64 does not, IPv4 unchanged, mapped IPv6 is IPv4, malformed fails safe");
+// F-CC8: the 2FA ti: bucket uses the same S1 IPv6 /64 helper.
+const acc = "acc_fcc8";
+assert.equal(twoFactorThrottleKeys({ accountId: acc, ip: a }).accountIp, twoFactorThrottleKeys({ accountId: acc, ip: b }).accountIp, "ti: shares the IPv6 /64");
+assert.equal(twoFactorThrottleKeys({ accountId: acc, ip: a }).accountIp, twoFactorThrottleKeys({ accountId: acc, ip: c }).accountIp, "ti: same /64 after expansion");
+assert.notEqual(twoFactorThrottleKeys({ accountId: acc, ip: a }).accountIp, twoFactorThrottleKeys({ accountId: acc, ip: other }).accountIp, "ti: a different /64 does not share the bucket");
+assert.equal(twoFactorThrottleKeys({ accountId: acc, ip: v4 }).accountIp, twoFactorThrottleKeys({ accountId: acc, ip: mapped }).accountIp, "ti: mapped IPv6 is IPv4");
+assert.notEqual(twoFactorThrottleKeys({ accountId: acc, ip: v4 }).accountIp, twoFactorThrottleKeys({ accountId: acc, ip: v4b }).accountIp, "ti: distinct IPv4 addresses stay distinct");
+assert.equal(twoFactorThrottleKeys({ accountId: acc, ip: "unknown" }).accountIp, null, "no ti: key without a client IP");
+
+console.log("throttle IP bucket passed: same /64 shares a bucket, different /64 does not, IPv4 unchanged, mapped IPv6 is IPv4, malformed fails safe, 2FA ti: uses the S1 helper");
