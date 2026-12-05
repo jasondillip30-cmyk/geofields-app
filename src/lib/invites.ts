@@ -7,6 +7,7 @@ import type { UserRole } from "@prisma/client";
 import { recordAuditLog } from "@/lib/audit";
 import { randomToken, sha256Hex } from "@/lib/auth/accounts/crypto-util";
 import { getAccountMailer } from "@/lib/auth/accounts/mailer";
+import { sanitizeMailDisplayName } from "@/lib/auth/accounts/invite-mail";
 import { canGrantRole, joinLinkRoleAllowed } from "@/lib/auth/member-rules";
 import { activeMemberWithEmail } from "@/lib/auth/accounts/memberships";
 import { roleLabels } from "@/lib/auth/roles";
@@ -72,8 +73,12 @@ export async function createInvite(actor: InviteActor, email: string, role: User
   });
   if (!company) return null;
   // The mail names only this company, the inviter and the link (spec 3.3); stub until Resend is configured.
+  // Names are sanitised (HTML escaped, length-capped, links stripped) before send, so subject/body helpers and a
+  // future Resend provider see the same clean text.
   const linkPath = tokenLinkPath("invite", token);
-  await getAccountMailer().send({ kind: "invite", to: email, companyName: company.name, inviterName: actor.name, linkPath, expiresAt });
+  const companyName = sanitizeMailDisplayName(company.name);
+  const inviterName = sanitizeMailDisplayName(actor.name);
+  await getAccountMailer().send({ kind: "invite", to: email, companyName, inviterName, linkPath, expiresAt });
   return { linkPath, expiresAt };
 }
 
