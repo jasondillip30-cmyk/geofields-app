@@ -47,6 +47,8 @@ async function main() {
     assert.equal(isCompanyPlansEnabled(), true);
 
     const tAdmin = await fx.token(admin.id);
+    const { signAccountToken } = await import("../src/lib/auth/session");
+    const tPlatform = (await signAccountToken({ accountId: platform.id, amr: ["pwd"] })).token;
     const loaded = await getPlans(fx.req("/api/plans", tAdmin));
     assert.equal(loaded.status, 200, await loaded.clone().text());
     const body = await loaded.json();
@@ -61,9 +63,23 @@ async function main() {
     assert.equal(afterStart.planCode, "starter");
     assert.ok(afterStart.trialEndsAt);
 
-    const extend1 = await extendTrialRoute(fx.req("/api/plans/extend-trial", tAdmin, "POST", {}));
+    const extendByAdmin = await extendTrialRoute(fx.req("/api/plans/extend-trial", tAdmin, "POST", { companyId: acme }));
+    assert.equal(extendByAdmin.status, 404, "extend-trial is platform-admin only: " + (await extendByAdmin.clone().text()));
+    const extend1 = await extendTrialRoute(
+      new NextRequest("http://localhost/api/plans/extend-trial", {
+        method: "POST",
+        headers: { cookie: "gf_session=" + tPlatform, "content-type": "application/json" },
+        body: JSON.stringify({ companyId: acme })
+      })
+    );
     assert.equal(extend1.status, 200, await extend1.clone().text());
-    const extend2 = await extendTrialRoute(fx.req("/api/plans/extend-trial", tAdmin, "POST", {}));
+    const extend2 = await extendTrialRoute(
+      new NextRequest("http://localhost/api/plans/extend-trial", {
+        method: "POST",
+        headers: { cookie: "gf_session=" + tPlatform, "content-type": "application/json" },
+        body: JSON.stringify({ companyId: acme })
+      })
+    );
     assert.equal(extend2.status, 400, "only one extension");
 
     // Expire the trial and check read-only: GET clients works, POST drill-report does not, POST clients (setup) also blocked in read-only.
@@ -75,14 +91,12 @@ async function main() {
     const writeBody = await write.json();
     assert.equal(writeBody.code, "upgrade_required");
 
+    const restart = await startTrialRoute(fx.req("/api/plans/start-trial", tAdmin, "POST", { planCode: "starter", interval: "monthly" }));
+    assert.equal(restart.status, 400, "only one self-serve trial per company: " + (await restart.clone().text()));
+
     const invoice = await requestInvoiceRoute(fx.req("/api/plans/request-invoice", tAdmin, "POST", { planCode: "starter", interval: "monthly" }));
     assert.equal(invoice.status, 201, await invoice.clone().text());
 
-    const tPlatform = await (async () => {
-      // platform list uses an account session, not a company session
-      const { signAccountToken } = await import("../src/lib/auth/session");
-      return (await signAccountToken({ accountId: platform.id, amr: ["pwd"] })).token;
-    })();
     const list = await listInvoices(new NextRequest("http://localhost/api/platform/invoice-requests", { headers: { cookie: "gf_session=" + tPlatform } }));
     assert.equal(list.status, 200, await list.clone().text());
     const listedInv = await list.json();
@@ -162,6 +176,9 @@ async function main() {
     assert.equal(unpaidRow.lockedReason, "NON_PAYMENT");
     const readOnlyWrite = await createClient(fx.req("/api/clients", tAdmin, "POST", { name: "Blocked After Lapse" }));
     assert.equal(readOnlyWrite.status, 403);
+    const startWhileLocked = await startTrialRoute(fx.req("/api/plans/start-trial", tAdmin, "POST", { planCode: "starter", interval: "monthly" }));
+    assert.equal(startWhileLocked.status, 400, "start-trial must not clear a NON_PAYMENT lock: " + (await startWhileLocked.clone().text()));
+    assert.equal((await base.company.findUniqueOrThrow({ where: { id: acme } })).lockedReason, "NON_PAYMENT");
     await suspendCompany(base, { company: acme, reason: "ops review", apply: true, force: false });
     assert.equal((await base.company.findUniqueOrThrow({ where: { id: acme } })).status, "SUSPENDED");
     assert.equal((await resolveActiveSessionToken(tAdmin)).status, "company_inactive");

@@ -95,7 +95,9 @@ export function daysLeftFrom(access: CompanyAccess, now: Date): number | null {
 
 export function startTrial(row: CompanyPlanSnapshot, planCode: string, interval: PlanInterval, activeRigs: number, now: Date): CompanyPlanSnapshot {
   if (row.status !== "ACTIVE") throw new Error("This company is not available.");
+  if (row.lockedReason === "NON_PAYMENT") throw new Error("This company is locked for non-payment.");
   if (row.paidAt) throw new Error("This company is already marked paid.");
+  if (row.trialStartedAt) throw new Error("This company has already used its self-serve trial.");
   if (row.planCode === "pilot" && (!row.pilotEndsAt || row.pilotEndsAt.getTime() > now.getTime())) {
     throw new Error("This company is on the complimentary pilot.");
   }
@@ -111,23 +113,22 @@ export function startTrial(row: CompanyPlanSnapshot, planCode: string, interval:
     planCode,
     planInterval: interval,
     trialStartedAt: row.trialStartedAt ?? now,
-    trialEndsAt: new Date(now.getTime() + TRIAL_DAYS * DAY_MS),
-    lockedAt: null,
-    lockedReason: null
+    trialEndsAt: new Date(now.getTime() + TRIAL_DAYS * DAY_MS)
+    // Do not clear lockedAt / lockedReason (NON_PAYMENT and SUSPENDED are refused above).
   };
 }
 
 export function extendTrial(row: CompanyPlanSnapshot, now: Date): CompanyPlanSnapshot {
   if (row.status !== "ACTIVE") throw new Error("This company is not available.");
+  if (row.lockedReason === "NON_PAYMENT") throw new Error("This company is locked for non-payment.");
   if (row.trialExtensionUsedAt) throw new Error("The trial extension has already been used once.");
   if (!row.trialEndsAt) throw new Error("There is no trial to extend.");
   const from = row.trialEndsAt.getTime() > now.getTime() ? row.trialEndsAt : now;
   return {
     ...row,
     trialEndsAt: new Date(from.getTime() + TRIAL_DAYS * DAY_MS),
-    trialExtensionUsedAt: now,
-    lockedAt: null,
-    lockedReason: null
+    trialExtensionUsedAt: now
+    // Do not clear lockedAt / lockedReason.
   };
 }
 
