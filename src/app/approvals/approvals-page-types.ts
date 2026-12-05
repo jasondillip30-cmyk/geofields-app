@@ -6,7 +6,9 @@ import type {
   ReceiptType
 } from "@/lib/receipt-approval-classification";
 
-export type ApprovalTab = "requisitions" | "drilling" | "inventory" | "receipts";
+// "all" is the one inbox (every queue, oldest first); the four queue keys filter it (Simple) or open the full table (Detailed).
+export type ApprovalTab = "all" | "requisitions" | "drilling" | "inventory" | "receipts";
+export type ApprovalQueueTab = Exclude<ApprovalTab, "all">;
 
 export interface DrillingApprovalRow {
   id: string;

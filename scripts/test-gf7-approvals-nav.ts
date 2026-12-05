@@ -22,10 +22,12 @@ for (const mode of ["all-projects", "project", "workshop"] as const) {
   }
 }
 
-const coreWorkflow = navGroups.find((group) => group.title === "Core Workflow");
-assert.ok(coreWorkflow, "Core Workflow group is missing");
+// Redesign A renamed the groups (Work, Money, Workshop, Company). The intent is unchanged: Services sits right after Purchase Requests.
+const coreWorkflow = navGroups.find((group) => group.labels.includes("Purchase Requests"));
+assert.ok(coreWorkflow, "the group holding Purchase Requests is missing");
+assert.equal(coreWorkflow.title, "Money");
 const purchaseRequestsIndex = coreWorkflow.labels.indexOf("Purchase Requests");
-assert.ok(purchaseRequestsIndex >= 0, "Purchase Requests is missing from Core Workflow");
+assert.ok(purchaseRequestsIndex >= 0, "Purchase Requests is missing from the Money group");
 assert.equal(coreWorkflow.labels[purchaseRequestsIndex + 1], "Services");
 assert.ok(iconMap.Services, "Services sidebar icon is missing");
 

@@ -9,6 +9,7 @@ import { formatCurrency, formatNumber } from "@/lib/utils";
 
 import type {
   ApprovalRowKind,
+  ApprovalQueueTab,
   ApprovalTab,
   InventoryUsageBatchApprovalRow,
   DrillingApprovalRow,
@@ -18,7 +19,7 @@ import type {
   RequisitionApprovalRow
 } from "./approvals-page-types";
 
-export const APPROVAL_TABS: Array<{ key: ApprovalTab; label: string }> = [
+export const APPROVAL_TABS: Array<{ key: ApprovalQueueTab; label: string }> = [
   { key: "requisitions", label: "Purchase Requisitions" },
   { key: "drilling", label: "Drilling Reports" },
   { key: "inventory", label: "Inventory Usage" },
@@ -34,6 +35,7 @@ export const APPROVAL_SECTION_IDS = {
 } as const;
 
 export function parseApprovalTab(value: string | null): ApprovalTab | null {
+  if (value === "all") return "all";
   if (value === "drilling-reports") return "drilling";
   if (value === "purchase-requisitions") return "requisitions";
   if (value === "inventory-usage") return "inventory";
@@ -278,7 +280,10 @@ export function formatReceiptSubmissionDate(submittedAt: string | null | undefin
   return formatIsoDateOnly(submittedAt) || formatIsoDateOnly(reportDate) || "-";
 }
 
-function formatIsoDateOnly(value: string | null | undefined) {
+const APPROVAL_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2 Dec 2026". Same UTC calendar day the old ISO text showed, so no row moves to another date; null for a missing or invalid value. */
+export function formatApprovalDate(value: string | null | undefined) {
   if (!value) {
     return null;
   }
@@ -286,7 +291,11 @@ function formatIsoDateOnly(value: string | null | undefined) {
   if (Number.isNaN(parsed.getTime())) {
     return null;
   }
-  return parsed.toISOString().slice(0, 10);
+  return `${parsed.getUTCDate()} ${APPROVAL_MONTHS[parsed.getUTCMonth()]} ${parsed.getUTCFullYear()}`;
+}
+
+function formatIsoDateOnly(value: string | null | undefined) {
+  return formatApprovalDate(value);
 }
 
 export function toPendingTimestamp(value: string | null | undefined) {

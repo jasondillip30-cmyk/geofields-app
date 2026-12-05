@@ -75,7 +75,7 @@ function ApprovalsPageContent() {
   const { user } = useRole();
   const { filters } = useAnalyticsFilters();
   const searchParams = useSearchParams();
-  const activeTab = parseApprovalTab(searchParams.get("tab")) ?? "requisitions";
+  const activeTab = parseApprovalTab(searchParams.get("tab")) ?? "all";
   const setActiveTab = (tab: ApprovalTab, replace = false) => {
     const url = new URL(window.location.href);
     if (parseApprovalTab(url.searchParams.get("tab")) === tab) return;

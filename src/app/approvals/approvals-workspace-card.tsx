@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { useViewDensity } from "@/components/layout/view-density-provider";
+
 import { WorkflowAssistPanel, type WorkflowAssistModel } from "@/components/layout/workflow-assist-panel";
 import { Card } from "@/components/ui/card";
 import { ListPager, type ListPagerProps } from "@/components/ui/list-pager";
@@ -16,10 +18,13 @@ import type {
   ReceiptSubmissionApprovalRow,
   RequisitionApprovalRow
 } from "./approvals-page-types";
+import { ApprovalsInbox } from "./approvals-inbox";
+import { buildInboxItems, filterInboxItems, type InboxItem } from "./approvals-inbox-items";
 import {
   APPROVAL_SECTION_IDS,
   APPROVAL_TABS,
   StatusBadge,
+  formatApprovalDate,
   formatLiveProjectSpendType,
   formatReceiptSubmissionDate,
   formatRequisitionContext,
@@ -120,33 +125,101 @@ export function ApprovalsWorkspaceCard({
   onTabChange
 }: ApprovalsWorkspaceCardProps) {
   const [openRejectionRows, setOpenRejectionRows] = useState<Set<string>>(() => new Set());
+  const { density } = useViewDensity();
   const counts: Record<ApprovalTab, number> = {
+    all: pendingSummary.total,
     requisitions: pendingSummary.counts.requisitions,
     drilling: pendingSummary.counts.drilling,
     inventory: pendingSummary.counts.inventoryUsage,
     receipts: pendingSummary.counts.receiptSubmissions
   };
-  const activeLabel = APPROVAL_TABS.find(({ key }) => key === activeTab)?.label;
+  const queueTabs: Array<{ key: ApprovalTab; label: string }> = [{ key: "all", label: "All waiting" }, ...APPROVAL_TABS];
+  const activeLabel = queueTabs.find(({ key }) => key === activeTab)?.label;
+
+  // One inbox (Redesign A section 4). "All waiting" is always the inbox. A single queue is a filter of the same inbox in Simple (every phone) and the full table in Detailed (laptop).
+  const showInbox = activeTab === "all" || density === "simple";
+  const inboxItems = showInbox
+    ? filterInboxItems(
+        buildInboxItems({
+          drilling: sortedDrillingRows,
+          requisitions: sortedRequisitionRows,
+          inventory: sortedInventoryRows,
+          inventoryBatches: sortedInventoryBatchRows,
+          receipts: sortedReceiptSubmissionRows,
+          canDecideDrillingRow,
+          canReviewRequisitionRow,
+          canDecideInventoryRow
+        }),
+        activeTab
+      )
+    : [];
+  const approveItem = (item: InboxItem) => {
+    if (item.kind === "drilling") onDrillingStatus(item.rowId, "approve");
+    else if (item.kind === "requisition") onRequisitionStatus(item.rowId, "approve");
+    else if (item.kind === "inventory") onInventoryStatus(item.rowId, item.actions.approve?.label === "Issue item" ? "issue" : "approve");
+  };
+  const rejectItem = (item: InboxItem) => {
+    if (item.kind === "drilling") onDrillingStatus(item.rowId, "reject");
+    else if (item.kind === "requisition") onRequisitionStatus(item.rowId, "reject");
+    else if (item.kind === "inventory") onInventoryStatus(item.rowId, "reject");
+  };
+
+  const openReject = (rowId: string) => setOpenRejectionRows((current) => new Set(current).add(rowId));
+  // Approve is the one solid black action; Reject is a plain text link (the reason box shows only once Reject is chosen).
+  const approveButton = (label: string, disabled: boolean, onClick: () => void) => (
+    <button type="button" disabled={disabled} onClick={onClick} className="gf-btn-primary">
+      {label}
+    </button>
+  );
+  const rejectLink = (disabled: boolean, onClick: () => void) => (
+    <button type="button" disabled={disabled} onClick={onClick} className="text-sm font-medium text-[#d70015] disabled:cursor-not-allowed disabled:opacity-60">
+      Reject
+    </button>
+  );
+  const reasonBox = (key: string, value: string, placeholder: string, onChange: (value: string) => void) => (
+    <input
+      key={key}
+      type="text"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder={placeholder}
+      aria-label="Reason for rejecting"
+      className="w-52 rounded-lg border border-clear-hairline px-2 py-1 text-xs"
+    />
+  );
+  const stacked = (key: string, ...children: React.ReactNode[]) => (
+    <div key={key} className="space-y-1">
+      {children.map((child, index) => (
+        <div key={index}>{child}</div>
+      ))}
+    </div>
+  );
+  const dateCell = (key: string, date: string, by?: string | null) => (
+    <div key={key} className="whitespace-nowrap">
+      <p className="font-medium text-ink-900">{date}</p>
+      {by ? <p className="text-xs text-slate-600">{by}</p> : null}
+    </div>
+  );
 
   return (
     <Card
-      title="Approval queues"
-      subtitle="Choose what to review."
+      title="Approvals"
+      subtitle="Everything waiting for you, oldest first."
     >
       <div className="space-y-4">
-        <div role="group" aria-label="Choose an approval queue" className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-          {APPROVAL_TABS.map((tab) => (
+        <div role="group" aria-label="Choose an approval queue" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+          {queueTabs.map((tab) => (
             <button key={tab.key} type="button" onClick={() => onTabChange(tab.key)}
               aria-pressed={activeTab === tab.key}
               aria-controls="current-approval-queue"
               aria-label={`${tab.label}, ${loading ? "loading" : `${counts[tab.key]} waiting`}`}
-              className={`flex min-h-12 min-w-0 items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm font-semibold focus-visible:ring-2 focus-visible:ring-brand-500 ${
+              className={`flex min-h-12 min-w-0 items-center justify-between gap-2 rounded-full px-4 py-2 text-left text-sm font-semibold focus-visible:ring-2 focus-visible:ring-link ${
                 activeTab === tab.key
-                  ? "border-brand-500 bg-brand-50 text-brand-800"
-                  : "border-slate-200 bg-white text-ink-700 hover:bg-slate-50"
+                  ? "bg-black text-white"
+                  : "bg-clear-page text-clear-text hover:bg-[#e8e8ed]"
               }`}>
               {tab.label}
-              <span aria-hidden="true" className="rounded-full bg-slate-100 px-2 py-0.5 text-xs tabular-nums text-ink-800">
+              <span aria-hidden="true" className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${activeTab === tab.key ? "bg-white/20 text-white" : "bg-white text-ink-800"}`}>
                 {loading ? "-" : formatNumber(counts[tab.key])}
               </span>
             </button>
@@ -157,11 +230,37 @@ export function ApprovalsWorkspaceCard({
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 id="active-approval-queue-title" className="font-semibold text-ink-900">{activeLabel}</h3>
             <p className="text-xs text-ink-600">
-              {activeTab === "inventory" ? "Oldest first within each request type" : "Oldest first"}
+              {activeTab === "inventory" && !showInbox ? "Oldest first within each request type" : "Oldest first"}
             </p>
           </div>
           <WorkflowAssistPanel model={approvalWorkflowAssist} />
-        {activeTab === "receipts" ? (
+        {showInbox ? (
+        <>
+          <ApprovalsInbox
+            items={inboxItems}
+            loading={loading}
+            actingRowId={actingRowId}
+            focusedRowId={focusedRowId}
+            notes={{
+              drilling: drillingNotes,
+              requisition: requisitionNotes,
+              inventory: inventoryNotes,
+              "inventory-batch": {},
+              receipt: {}
+            }}
+            onNoteChange={(kind, rowId, value) => {
+              if (kind === "drilling") onDrillingNoteChange(rowId, value);
+              else if (kind === "requisition") onRequisitionNoteChange(rowId, value);
+              else if (kind === "inventory") onInventoryNoteChange(rowId, value);
+            }}
+            onApprove={approveItem}
+            onReject={rejectItem}
+            onOpenBatch={onOpenInventoryBatchReview}
+          />
+          {drillingPager && (activeTab === "all" || activeTab === "drilling") ? <ListPager {...drillingPager} noun="drilling reports" /> : null}
+          {requisitionPager && (activeTab === "all" || activeTab === "requisitions") ? <ListPager {...requisitionPager} noun="requisitions" /> : null}
+        </>
+        ) : activeTab === "receipts" ? (
         <div
           id={APPROVAL_SECTION_IDS.receipts}
           className={`overflow-hidden rounded-xl border border-slate-200 ${
@@ -178,7 +277,7 @@ export function ApprovalsWorkspaceCard({
             </div>
             <Link
               href="/purchasing/receipt-follow-up"
-              className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              className="text-sm font-medium text-link underline-offset-2 hover:underline"
             >
               Open Purchase Follow-up
             </Link>
@@ -191,12 +290,15 @@ export function ApprovalsWorkspaceCard({
             <div className="max-h-[280px] overflow-auto">
               <DataTable
                 compact
-                columns={["Submitted", "Supplier / Receipt", "Type", "Operational Context", "Total Amount", "Pending Age", "Review"]}
+                columns={["Submitted", "Supplier / Receipt", "Type and context", "Total", "Review"]}
                 rows={sortedReceiptSubmissionRows.map((row) => {
                   const pendingMeta = getPendingAgeMeta(getReceiptSubmissionPendingDate(row));
                   const isHighValue = highValueReceiptThreshold > 0 && row.summary.total >= highValueReceiptThreshold;
                   return [
-                    formatReceiptSubmissionDate(row.submittedAt, row.reportDate),
+                    <div key={`submitted-${row.id}`} className="space-y-1 whitespace-nowrap">
+                      <p className="font-medium text-ink-900">{formatReceiptSubmissionDate(row.submittedAt, row.reportDate)}</p>
+                      {pendingMeta ? <StatusBadge label={pendingMeta.label} tone={pendingMeta.badgeTone} /> : null}
+                    </div>,
                     <div key={`supplier-${row.id}`}>
                       <p className="font-medium text-ink-900">{row.summary.supplierName || "-"}</p>
                       <p className="text-xs text-slate-600">
@@ -204,41 +306,37 @@ export function ApprovalsWorkspaceCard({
                         {row.summary.traReceiptNumber ? ` • TRA: ${row.summary.traReceiptNumber}` : ""}
                       </p>
                     </div>,
-                    <div key={`type-${row.id}`} className="flex flex-wrap items-center gap-1">
-                      <StatusBadge
-                        label={row.classification.tag}
-                        tone={
-                          row.classification.tag === "MAINTENANCE"
-                            ? "amber"
-                            : row.classification.tag === "EXPENSE"
-                              ? "gray"
-                              : "blue"
-                        }
-                      />
-                      <StatusBadge
-                        label={
-                          row.classification.priority === "HIGH"
-                            ? "High priority"
-                            : row.classification.priority === "LOW"
-                              ? "Low priority"
-                              : "Medium priority"
-                        }
-                        tone={
-                          row.classification.priority === "HIGH"
-                            ? "amber"
-                            : row.classification.priority === "LOW"
-                              ? "gray"
-                              : "amber"
-                        }
-                      />
-                    </div>,
-                    <div key={`context-${row.id}`} className="text-xs text-ink-800">
-                      <span className="font-medium">{row.classification.contextLabel}</span>
-                      {row.classification.tag === "STOCK" ? (
-                        <span className="text-slate-600">
-                          {" "}• {row.classification.stockUse === "URGENT_USE" ? "Urgent use" : "Warehouse stock"}
-                        </span>
-                      ) : null}
+                    <div key={`type-${row.id}`} className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <StatusBadge
+                          label={row.classification.tag}
+                          tone={
+                            row.classification.tag === "MAINTENANCE"
+                              ? "amber"
+                              : row.classification.tag === "EXPENSE"
+                                ? "gray"
+                                : "blue"
+                          }
+                        />
+                        <StatusBadge
+                          label={
+                            row.classification.priority === "HIGH"
+                              ? "High priority"
+                              : row.classification.priority === "LOW"
+                                ? "Low priority"
+                                : "Medium priority"
+                          }
+                          tone={row.classification.priority === "LOW" ? "gray" : "amber"}
+                        />
+                      </div>
+                      <p className="text-xs text-ink-800">
+                        <span className="font-medium">{row.classification.contextLabel}</span>
+                        {row.classification.tag === "STOCK" ? (
+                          <span className="text-slate-600">
+                            {" "}• {row.classification.stockUse === "URGENT_USE" ? "Urgent use" : "Warehouse stock"}
+                          </span>
+                        ) : null}
+                      </p>
                     </div>,
                     <div key={`total-${row.id}`} className="flex items-center justify-end gap-1">
                       <span className="font-semibold text-ink-900">
@@ -248,11 +346,10 @@ export function ApprovalsWorkspaceCard({
                       </span>
                       {isHighValue ? <StatusBadge label="High value" tone="amber" /> : null}
                     </div>,
-                    pendingMeta ? <StatusBadge key={`age-${row.id}`} label={pendingMeta.label} tone={pendingMeta.badgeTone} /> : "-",
                     <Link
                       key={`review-${row.id}`}
                       href={`/purchasing/receipt-follow-up?submissionId=${encodeURIComponent(row.id)}`}
-                      className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                      className="gf-btn-primary"
                     >
                       Review
                     </Link>
@@ -298,66 +395,39 @@ export function ApprovalsWorkspaceCard({
               <div className="max-h-[620px] overflow-auto">
                 <DataTable
                   compact
-                  columns={[
-                    "Submitted",
-                    "Requisition",
-                    "Type",
-                    "Path",
-                    "Context",
-                    "Estimated Total",
-                    "Pending Age",
-                    "Submitted By",
-                    "Comment",
-                    "Actions"
-                  ]}
+                  columns={["Submitted", "Requisition", "Context and total", "Waiting", "Actions"]}
                   rows={sortedRequisitionRows.map((row) => {
                     const pendingMeta = getPendingAgeMeta(row.submittedAt);
                     const canReview = canReviewRequisitionRow(row);
                     const rejectionRowId = makeApprovalFocusRowId("requisition", row.id);
                     const showRejectionReason = openRejectionRows.has(rejectionRowId);
                     return [
-                      formatReceiptSubmissionDate(row.submittedAt, row.submittedAt),
-                      row.requisitionCode,
-                      formatRequisitionType(row.type),
-                      formatLiveProjectSpendType(row.liveProjectSpendType),
-                      formatRequisitionContext(row.type, row.context, row.contextLabels),
-                      <span key={`${row.id}-estimated`} className="inline-block w-full text-right">
-                        {formatMoneyOrHidden(row.totals.estimatedTotalCost, formatCurrency)}
-                      </span>,
+                      dateCell(`${row.id}-submitted`, formatReceiptSubmissionDate(row.submittedAt, row.submittedAt), row.submittedBy.name),
+                      <div key={`${row.id}-req`}>
+                        <p className="font-medium text-ink-900">{row.requisitionCode}</p>
+                        <p className="text-xs text-slate-600">
+                          {formatRequisitionType(row.type)} • {formatLiveProjectSpendType(row.liveProjectSpendType)}
+                        </p>
+                      </div>,
+                      <div key={`${row.id}-context`}>
+                        <p>{formatRequisitionContext(row.type, row.context, row.contextLabels)}</p>
+                        <p className="text-xs font-semibold text-ink-900">{formatMoneyOrHidden(row.totals.estimatedTotalCost, formatCurrency)}</p>
+                      </div>,
                       pendingMeta ? <StatusBadge key={`${row.id}-pending`} label={pendingMeta.label} tone={pendingMeta.badgeTone} /> : "-",
-                      row.submittedBy.name || "-",
-                      canReview && showRejectionReason ? <input
-                        key={`${row.id}-comment`}
-                        type="text"
-                        value={requisitionNotes[row.id] || ""}
-                        onChange={(event) => onRequisitionNoteChange(row.id, event.target.value)}
-                        placeholder="Reason required to reject"
-                        className="w-52 rounded-md border border-slate-200 px-2 py-1 text-xs"
-                      /> : "—",
-                      canReview ? <div key={`${row.id}-actions`} className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          disabled={actingRowId === row.id}
-                          onClick={() => onRequisitionStatus(row.id, "approve")}
-                          className="gf-btn-primary"
-                        >
-                          Approve
-                        </button>
-                        <button
-                          type="button"
-                          disabled={actingRowId === row.id}
-                          onClick={() => {
+                      canReview ? stacked(
+                        `${row.id}-actions`,
+                        showRejectionReason ? reasonBox(`${row.id}-comment`, requisitionNotes[row.id] || "", "Reason required to reject", (value) => onRequisitionNoteChange(row.id, value)) : null,
+                        <div className="flex flex-wrap items-center gap-3">
+                          {approveButton("Approve", actingRowId === row.id, () => onRequisitionStatus(row.id, "approve"))}
+                          {rejectLink(actingRowId === row.id, () => {
                             if (showRejectionReason) {
                               onRequisitionStatus(row.id, "reject");
                               return;
                             }
-                            setOpenRejectionRows((current) => new Set(current).add(rejectionRowId));
-                          }}
-                          className="rounded-md border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          Reject
-                        </button>
-                      </div> : "View only"
+                            openReject(rejectionRowId);
+                          })}
+                        </div>
+                      ) : "View only"
                     ];
                   })}
                   rowIds={sortedRequisitionRows.map((row) => `ai-focus-${makeApprovalFocusRowId("requisition", row.id)}`)}
@@ -402,78 +472,44 @@ export function ApprovalsWorkspaceCard({
               <div className="max-h-[620px] overflow-auto">
                 <DataTable
                   compact
-                  columns={[
-                    "Date",
-                    "Project",
-                    "Client",
-                    "Rig",
-                    "Hole Number",
-                    "Meters Drilled",
-                    "Work Hours",
-                    "Submitted By",
-                    "Pending Age",
-                    "Status",
-                    "Consumables",
-                    "Comment",
-                    "Actions"
-                  ]}
+                  columns={["Submitted", "Project and rig", "Report", "Waiting", "Actions"]}
                   rows={sortedDrillingRows.map((row) => {
                     const pendingMeta = getPendingAgeMeta(getDrillingPendingDate(row));
                     const rejectionRowId = makeApprovalFocusRowId("drilling", row.id);
                     const showRejectionReason = openRejectionRows.has(rejectionRowId);
+                    const consumables = row.pendingConsumables?.map((line) => `${formatNumber(line.quantity)} × ${line.itemName}`).join(", ");
+                    const canApprove = canDecideDrillingRow(row, "approve");
+                    const canReject = canDecideDrillingRow(row, "reject");
                     return [
-                      new Date(row.date).toISOString().slice(0, 10),
-                      row.project.name,
-                      row.client.name,
-                      row.rig.rigCode,
-                      row.holeNumber,
-                      <span key={`${row.id}-meters`} className="inline-block w-full text-right">
-                        {formatNumber(row.totalMetersDrilled)}
-                      </span>,
-                      <span key={`${row.id}-work`} className="inline-block w-full text-right">
-                        {row.workHours.toFixed(1)}
-                      </span>,
-                      row.submittedBy?.fullName || "-",
+                      dateCell(`${row.id}-submitted`, formatApprovalDate(row.date) ?? "-", row.submittedBy?.fullName),
+                      <div key={`${row.id}-project`}>
+                        <p className="font-medium text-ink-900">{row.project.name}</p>
+                        <p className="text-xs text-slate-600">
+                          {row.client.name} • {row.rig.rigCode}
+                        </p>
+                      </div>,
+                      <div key={`${row.id}-report`}>
+                        <p>
+                          Hole {row.holeNumber} • <span className="font-semibold">{formatNumber(row.totalMetersDrilled)} m</span> • {row.workHours.toFixed(1)} h
+                        </p>
+                        {consumables ? <p className="text-xs text-slate-600">Consumables: {consumables}</p> : null}
+                      </div>,
                       pendingMeta ? <StatusBadge key={`${row.id}-pending`} label={pendingMeta.label} tone={pendingMeta.badgeTone} /> : "-",
-                      <StatusBadge key={`${row.id}-status`} label="Submitted" tone="blue" />,
-                      row.pendingConsumables?.map((line) => `${formatNumber(line.quantity)} × ${line.itemName}`).join(", ") || "-",
-                      showRejectionReason ? <input
-                        key={`${row.id}-comment`}
-                        type="text"
-                        value={drillingNotes[row.id] || ""}
-                        onChange={(event) => onDrillingNoteChange(row.id, event.target.value)}
-                        placeholder="Rejection reason (required, min 3 characters)"
-                        className="w-52 rounded-md border border-slate-200 px-2 py-1 text-xs"
-                      /> : "—",
-                      canDecideDrillingRow(row, "approve") || canDecideDrillingRow(row, "reject") ? (
-                      <div key={`${row.id}-actions`} className="flex flex-wrap gap-2">
-                        {canDecideDrillingRow(row, "approve") ? (
-                        <button
-                          type="button"
-                          disabled={actingRowId === row.id}
-                          onClick={() => onDrillingStatus(row.id, "approve")}
-                          className="gf-btn-primary"
-                        >
-                          Approve
-                        </button>
-                        ) : null}
-                        {canDecideDrillingRow(row, "reject") ? (
-                        <button
-                          type="button"
-                          disabled={actingRowId === row.id}
-                          onClick={() => {
-                            if (showRejectionReason) {
-                              onDrillingStatus(row.id, "reject");
-                              return;
-                            }
-                            setOpenRejectionRows((current) => new Set(current).add(rejectionRowId));
-                          }}
-                          className="rounded-md border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          Reject
-                        </button>
-                        ) : null}
-                      </div>
+                      canApprove || canReject ? stacked(
+                        `${row.id}-actions`,
+                        showRejectionReason ? reasonBox(`${row.id}-comment`, drillingNotes[row.id] || "", "Rejection reason (required, min 3 characters)", (value) => onDrillingNoteChange(row.id, value)) : null,
+                        <div className="flex flex-wrap items-center gap-3">
+                          {canApprove ? approveButton("Approve", actingRowId === row.id, () => onDrillingStatus(row.id, "approve")) : null}
+                          {canReject
+                            ? rejectLink(actingRowId === row.id, () => {
+                                if (showRejectionReason) {
+                                  onDrillingStatus(row.id, "reject");
+                                  return;
+                                }
+                                openReject(rejectionRowId);
+                              })
+                            : null}
+                        </div>
                       ) : "View only"
                     ];
                   })}
@@ -523,83 +559,50 @@ export function ApprovalsWorkspaceCard({
                 ) : (
                   <DataTable
                     compact
-                    columns={[
-                      "Date",
-                      "Requested For",
-                      "Item",
-                      "Qty",
-                      "Pending Age",
-                      "Requester",
-                      "Project",
-                      "Rig/Location",
-                      "Maintenance",
-                      "Reason",
-                      "Status",
-                      "Comment",
-                      "Actions"
-                    ]}
+                    columns={["Submitted", "Item", "For", "Waiting", "Actions"]}
                     rows={sortedInventoryRows.map((row) => {
                       const pendingMeta = getPendingAgeMeta(getInventoryPendingDate(row));
+                      const issue = row.status === "READY_TO_ISSUE";
+                      const canApprove = canDecideInventoryRow(row, issue ? "issue" : "approve");
+                      const canReject = canDecideInventoryRow(row, "reject");
+                      const rejectionRowId = makeApprovalFocusRowId("inventory", row.id);
+                      const showRejectionReason = openRejectionRows.has(rejectionRowId);
                       return [
-                        new Date(row.createdAt).toISOString().slice(0, 10),
-                        row.requestedForDate ? new Date(row.requestedForDate).toISOString().slice(0, 10) : "-",
-                        row.item.name,
-                        <span key={`${row.id}-qty`} className="inline-block w-full text-right">
-                          {formatNumber(row.quantity)}
+                        dateCell(
+                          `${row.id}-submitted`,
+                          formatApprovalDate(row.createdAt) ?? "-",
+                          [row.requestedBy?.fullName, row.requestedForDate ? `for ${formatApprovalDate(row.requestedForDate)}` : null].filter(Boolean).join(" • ")
+                        ),
+                        <span key={`${row.id}-item`} className="font-medium text-ink-900">
+                          {formatNumber(row.quantity)} × {row.item.name}
                         </span>,
-                        pendingMeta ? <StatusBadge key={`${row.id}-pending`} label={pendingMeta.label} tone={pendingMeta.badgeTone} /> : "-",
-                        row.requestedBy?.fullName || "-",
-                        row.project?.name || "-",
-                        row.rig?.rigCode || row.location?.name || "-",
-                        row.maintenanceRequest?.requestCode || "-",
-                        <span key={`${row.id}-reason`} className="inline-block max-w-[300px]">
-                          {row.reason}
-                        </span>,
+                        <div key={`${row.id}-for`}>
+                          <p>{[row.project?.name, row.rig?.rigCode || row.location?.name, row.maintenanceRequest?.requestCode].filter(Boolean).join(" • ") || "-"}</p>
+                          <p className="max-w-[300px] text-xs text-slate-600">{row.reason}</p>
+                        </div>,
                         <div key={`${row.id}-status`} className="flex flex-wrap items-center gap-1">
+                          {pendingMeta ? <StatusBadge label={pendingMeta.label} tone={pendingMeta.badgeTone} /> : null}
                           <StatusBadge
-                            label={
-                              row.status === "READY_TO_ISSUE"
-                                ? "Ready to issue"
-                                : row.status === "PENDING"
-                                  ? "Pending"
-                                  : "Submitted"
-                            }
-                            tone={row.status === "READY_TO_ISSUE" ? "green" : row.status === "PENDING" ? "amber" : "blue"}
+                            label={issue ? "Ready to issue" : row.status === "PENDING" ? "Pending" : "Submitted"}
+                            tone={issue ? "green" : row.status === "PENDING" ? "amber" : "blue"}
                           />
                           {inventoryRowWarnings[row.id] ? <StatusBadge label={inventoryRowWarnings[row.id]} tone="red" /> : null}
                         </div>,
-                        <input
-                          key={`${row.id}-comment`}
-                          type="text"
-                          value={inventoryNotes[row.id] || ""}
-                          onChange={(event) => onInventoryNoteChange(row.id, event.target.value)}
-                          placeholder="Optional note"
-                          className="w-52 rounded-md border border-slate-200 px-2 py-1 text-xs"
-                        />,
-                        canDecideInventoryRow(row, row.status === "READY_TO_ISSUE" ? "issue" : "approve") ||
-                        canDecideInventoryRow(row, "reject") ? (
-                        <div key={`${row.id}-actions`} className="flex flex-wrap gap-2">
-                          {canDecideInventoryRow(row, row.status === "READY_TO_ISSUE" ? "issue" : "approve") ? (
-                          <button
-                            type="button"
-                            disabled={actingRowId === row.id}
-                            onClick={() => onInventoryStatus(row.id, row.status === "READY_TO_ISSUE" ? "issue" : "approve")}
-                            className="rounded-md border border-emerald-200 px-2 py-1 text-xs text-emerald-700 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            {row.status === "READY_TO_ISSUE" ? "Issue item" : "Approve"}
-                          </button>
-                          ) : null}
-                          {canDecideInventoryRow(row, "reject") ? (
-                          <button
-                            type="button"
-                            disabled={actingRowId === row.id}
-                            onClick={() => onInventoryStatus(row.id, "reject")}
-                            className="rounded-md border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            Reject
-                          </button>
-                          ) : null}
-                        </div>
+                        canApprove || canReject ? stacked(
+                          `${row.id}-actions`,
+                          showRejectionReason ? reasonBox(`${row.id}-comment`, inventoryNotes[row.id] || "", "Reason (optional)", (value) => onInventoryNoteChange(row.id, value)) : null,
+                          <div className="flex flex-wrap items-center gap-3">
+                            {canApprove ? approveButton(issue ? "Issue item" : "Approve", actingRowId === row.id, () => onInventoryStatus(row.id, issue ? "issue" : "approve")) : null}
+                            {canReject
+                              ? rejectLink(actingRowId === row.id, () => {
+                                  if (showRejectionReason) {
+                                    onInventoryStatus(row.id, "reject");
+                                    return;
+                                  }
+                                  openReject(rejectionRowId);
+                                })
+                              : null}
+                          </div>
                         ) : "View only"
                       ];
                     })}
@@ -631,47 +634,29 @@ export function ApprovalsWorkspaceCard({
                 ) : (
                   <DataTable
                     compact
-                    columns={[
-                      "Submitted",
-                      "Batch",
-                      "Lines",
-                      "Pending Age",
-                      "Requester",
-                      "Project",
-                      "Rig/Location",
-                      "Status",
-                      "Review"
-                    ]}
+                    columns={["Submitted", "Batch", "For", "Waiting", "Review"]}
                     rows={sortedInventoryBatchRows.map((row) => {
                       const pendingMeta = getPendingAgeMeta(getInventoryBatchPendingDate(row));
                       return [
-                        new Date(row.createdAt).toISOString().slice(0, 10),
-                        row.batchCode,
-                        `${formatNumber(row.summary.lineCount)} lines • Qty ${formatNumber(row.summary.totalQuantity)}`,
-                        pendingMeta ? (
-                          <StatusBadge
-                            key={`${row.id}-pending`}
-                            label={pendingMeta.label}
-                            tone={pendingMeta.badgeTone}
-                          />
-                        ) : (
-                          "-"
-                        ),
-                        row.requestedBy?.fullName || "-",
-                        row.project?.name || "-",
-                        row.rig?.rigCode || row.location?.name || "-",
-                        <StatusBadge
-                          key={`${row.id}-status`}
-                          label={row.status === "PENDING" ? "Pending" : "Submitted"}
-                          tone={row.status === "PENDING" ? "amber" : "blue"}
-                        />,
+                        dateCell(`${row.id}-submitted`, formatApprovalDate(row.createdAt) ?? "-", row.requestedBy?.fullName),
+                        <div key={`${row.id}-batch`}>
+                          <p className="font-medium text-ink-900">{row.batchCode}</p>
+                          <p className="text-xs text-slate-600">
+                            {formatNumber(row.summary.lineCount)} lines • Qty {formatNumber(row.summary.totalQuantity)}
+                          </p>
+                        </div>,
+                        [row.project?.name, row.rig?.rigCode || row.location?.name].filter(Boolean).join(" • ") || "-",
+                        <div key={`${row.id}-status`} className="flex flex-wrap items-center gap-1">
+                          {pendingMeta ? <StatusBadge label={pendingMeta.label} tone={pendingMeta.badgeTone} /> : null}
+                          <StatusBadge label={row.status === "PENDING" ? "Pending" : "Submitted"} tone={row.status === "PENDING" ? "amber" : "blue"} />
+                        </div>,
                         canDecideInventoryRow(row, "approve") || canDecideInventoryRow(row, "reject") ? (
                         <button
                           key={`${row.id}-review`}
                           type="button"
                           disabled={actingRowId === row.id}
                           onClick={() => onOpenInventoryBatchReview(row.id)}
-                          className="rounded-md border border-brand-300 bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-800 hover:bg-brand-100 disabled:cursor-not-allowed disabled:opacity-60"
+                          className="gf-btn-primary"
                         >
                           Review batch
                         </button>
