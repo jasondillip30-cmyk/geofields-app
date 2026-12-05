@@ -16,6 +16,9 @@ The guard reads only the process environment. It does not load `.env`, `.env.pro
 
 Run the unit tests (no database required) with `npm run test:assert-local-db`.
 
+The operator company scripts (`scripts/suspend-company.ts` and `scripts/companies-created-per-day.ts`) also call this guard first. See [company-operator-scripts.md](company-operator-scripts.md). Running either against production needs Jason's approval.
+
+
 ## Banned-host rule (no real database or storage hosts in the repo)
 
 No tracked file may name a real database or storage host. The only allowed spelling is the literal fake host `example.neon.tech` (guard tests use hosts such as `ep-fake-alpha-00000000.example.neon.tech`). Whole files are never exempt, so a real-looking host pasted into a guard test fails.
