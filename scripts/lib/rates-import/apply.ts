@@ -120,7 +120,7 @@ export async function applyRateSheet(db: ScopedPrismaClient, sheet: RateSheet, c
       await recordAuditLog({
         db: tx, module: "rates-import", entityType: "company", entityId: ctx.companyId, action: "import",
         description: `${ctx.actor.name} imported ${plan.toAddRates.length} rate line(s) and set contract terms on ${plan.contractSets.length} project(s) (batch ${batchId}) across ${plan.perProject.size} project(s). Insert-only; no invoice, subscription or project created.`,
-        after: { sheetSha256: ctx.sheetSha256, batchId, signOff: code, ...summary }, actor: ctx.actor
+        after: { sheetSha256: ctx.sheetSha256, batchId, ...summary }, actor: ctx.actor
       });
       return { summary, batchId, signOff: code, plan, createdRates, contractsSet };
     },

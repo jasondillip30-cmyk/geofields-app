@@ -24,6 +24,8 @@ Columns: `row, source, kind, project, client, item_code, label, unit, rate, curr
 `kind` is `rate` (one line) or `contract` (the header). `action` is `add | skip | hold | review` (`review` blocks). A rate row leaves the contract columns empty and
 the reverse. `extract` fills the project when a sheet's title block (Client, Job No / project) matches exactly one existing project; otherwise the row is `review`.
 
+Numbers are compared in normal form: 70, 70.0 and 70.00 are the same value (against stored rows and within the sheet), so formatting never makes a conflict.
+
 ## Mapping and rules
 | Sheet | Stored | Rule |
 |---|---|---|
@@ -47,7 +49,7 @@ for the same code that differs in rate, unit or dates is a REVIEW row (`differsF
 ## Sign-off, audit, manifest
 - `--execute` always needs `--actor` (an active Admin of that company, exact email) and `--sign-off`. The code binds the sheet **and** the plan (rows, values, converted
   rates), is printed by the dry run only when there are no ERROR rows, and is checked against the plan rebuilt inside the apply transaction: a changed sheet, stored value or FX rate makes it stale.
-- Audit (`module rates-import`): one entry per touched project (before/after contract values use cost-key names, which the audit API hides from non-Admins) and one for the batch. No amounts in descriptions.
+- Audit (`module rates-import`): one entry per touched project (before/after contract values use cost-key names, which the audit API hides from non-Admins) and one for the batch (sheet hash, batch id and counts; the sign-off code is not stored there, it is stale after the apply). No amounts in descriptions.
 - Manifest `<sheet>.rates-manifest.json` (0600, never overwritten) only when rows were created or contract terms set; an idempotent re-run writes nothing, not even an audit entry.
 - stdout: counts and row ids only (no names, no amounts).
 

@@ -21,6 +21,9 @@ assert.equal(parseRateArgs(["import", "--company=acme", "--sheet=/tmp/x.csv", "-
 // ---- decimals and units ----
 assert.equal(parseDecimal("1,250.5"), "1250.5");
 assert.equal(parseDecimal("85"), "85");
+// F-M2: normal form, so 70 / 70.0 / 70.00 are one value
+assert.deepEqual(["70.00", "70.0", "70", "070.000", "1,250.50", "0.50", "100.00", "0.00", "85.0000000", "1.100000"].map((v) => parseDecimal(v)), ["70", "70", "70", "70", "1250.5", "0.5", "100", "0", "85", "1.1"]);
+assert.equal(parseDecimal("1.1000001"), null, "more than 6 significant decimals is still refused");
 for (const bad of ["", "-1", "1e3", "1.2345678", "abc", "1,25", "0x10", " "]) assert.equal(parseDecimal(bad), null, bad);
 assert.ok(decEq("85", 85.0) && decEq("1930.215", 1930.215) && !decEq("85", "85.01"));
 assert.equal(convertToUsd("230000", "2300", 6), "100");
@@ -136,6 +139,26 @@ p = buildRatePlan(sheet([C(), C({ row: "r0002", ratePerM: "99" })]), existing())
 assert.match(p.errors[0].message, /two different contract rows/);
 p = buildRatePlan(sheet([C(), C({ row: "r0002" })]), existing());
 assert.deepEqual([p.errors.length, p.duplicates, p.contractSets.length], [0, ["r0002"], 1]);
+// F-M2: the same number written differently is not a conflict (stored vs sheet, and within the sheet)
+p = buildRatePlan(sheet([R({ rate: "85.00" })]), existing({ rates: [stored()] }));
+assert.deepEqual([p.exists, p.differs.length, p.toAddRates.length], [["r0001"], 0, 0], "stored 85 vs sheet 85.00");
+p = buildRatePlan(sheet([R({ rate: "85.0" }), R({ row: "r0002", rate: "85" }), R({ row: "r0003", rate: "85.00" })]), existing());
+assert.deepEqual([p.errors, p.toAddRates.length, p.duplicates], [[], 1, ["r0002", "r0003"]], "85.0 / 85 / 85.00 in one sheet: duplicates, not an error");
+p = buildRatePlan(sheet([R({ rate: "70.00" }), R({ row: "r0002", rate: "70" })]), existing());
+assert.deepEqual([p.errors.length, p.duplicates], [0, ["r0002"]]);
+p = buildRatePlan(sheet([R({ rate: "70.00" }), R({ row: "r0002", rate: "70.01" })]), existing());
+assert.match(p.errors[0].message, /only one line per item code/, "a real difference is still a conflict");
+p = buildRatePlan(sheet([R({ itemCode: "METER_DRILLED_0_50", depthFrom: "0", depthTo: "50.0" }), R({ row: "r0002", itemCode: "METER_DRILLED_0_50", depthFrom: "0.00", depthTo: "50" })]), existing());
+assert.deepEqual([p.errors.length, p.duplicates, p.toAddRates[0].depthTo], [0, ["r0002"], "50"]);
+p = buildRatePlan(sheet([R({ rate: "230000.00", currency: "TZS" })]), existing({ rates: [stored({ unitRate: 100, originalAmount: "230000", originalCurrency: "TZS", fxRate: "2300" })] }));
+assert.deepEqual([p.exists, p.differs.length], [["r0001"], 0], "non-USD original amount 230000 vs 230000.00");
+p = buildRatePlan(sheet([C({ project: "Set Pit", ratePerM: "50.00", estMetres: "1000.0" })]), existing());
+assert.deepEqual([p.exists, p.differs.length, p.contractSets.length], [["r0001"], 0, 0], "stored contract 50 / 1000 vs sheet 50.00 / 1000.0");
+p = buildRatePlan(sheet([C({ ratePerM: "85.0", estMetres: "2500" }), C({ row: "r0002", ratePerM: "85", estMetres: "2500.00" })]), existing());
+assert.deepEqual([p.errors.length, p.duplicates, p.contractSets.length], [0, ["r0002"], 1], "two contract rows for one project that differ only in formatting");
+p = buildRatePlan(sheet([C({ ratePerM: "85" }), C({ row: "r0002", ratePerM: "85.5" })]), existing());
+assert.match(p.errors[0].message, /two different contract rows/, "a real difference is still an error");
+assert.equal(ratesSignOff("a".repeat(64), buildRatePlan(sheet([R({ rate: "85.00" })]), existing())), ratesSignOff("a".repeat(64), buildRatePlan(sheet([R({ rate: "85" })]), existing())), "formatting does not change the sign-off code's plan");
 // summary: counts only
 assert.deepEqual(ratePlanSummary(buildRatePlan(sheet([R(), C({ row: "r0002" }), R({ row: "r0003", action: "skip" })]), existing())), { ratesToAdd: 1, contractsToSet: 1, alreadyStored: 0, duplicateRows: 0, differsFromStored: 0, withheldNoFx: 0, unitReview: 0, skipped: 1, held: 0, errors: 0, projects: 1 });
 // sign-off binds sheet + plan

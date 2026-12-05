@@ -37,13 +37,17 @@ const normCode = (value: string) => value.trim().toUpperCase().replace(/[^A-Z0-9
 
 // ---- exact decimals (no float arithmetic) ----
 const POW = (k: number) => 10n ** BigInt(k);
+/** A plain decimal in NORMAL form (F-M2): thousands commas removed, trailing fractional zeros dropped, so 70, 70.0 and 70.00 are one value and compare equal as text too. At most maxDp significant decimals. */
 export function parseDecimal(text: string, maxDp = 6): string | null {
   const t = text.trim();
   if (!t) return null;
   const clean = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t) ? t.replace(/,/g, "") : t;
   const m = /^(\d+)(?:\.(\d+))?$/.exec(clean);
-  if (!m || (m[2] ?? "").length > maxDp) return null;
-  return m[2] ? `${m[1].replace(/^0+(?=\d)/, "")}.${m[2]}` : m[1].replace(/^0+(?=\d)/, "");
+  if (!m) return null;
+  const whole = m[1].replace(/^0+(?=\d)/, "");
+  const frac = (m[2] ?? "").replace(/0+$/, "");
+  if (frac.length > maxDp) return null;
+  return frac ? `${whole}.${frac}` : whole;
 }
 export const decEq = (a: string | number, b: string | number) => { const x = toDec(a), y = toDec(b); return x.n * POW(y.s) === y.n * POW(x.s); };
 const isZero = (a: string | number) => toDec(a).n === 0n;

@@ -120,7 +120,9 @@ async function main() {
     assert.deepEqual(JSON.parse(projAudit.beforeValueJson!), { contractType: "PER_METER", contractRatePerM: "0", contractDayRate: "0", contractLumpSumValue: "0" });
     assert.equal(JSON.parse(projAudit.afterValueJson!).contractRatePerM, "85");
     assert.deepEqual(JSON.parse(projAudit.afterValueJson!).rateItemCodes.sort(), ["METER_DRILLED", "WORK_TIME"]);
-    assert.equal(JSON.parse(compAudit.afterValueJson!).signOff, code);
+    const batchAfter = JSON.parse(compAudit.afterValueJson!);
+    assert.ok(!("signOff" in batchAfter) && !JSON.stringify(batchAfter).includes(code), "F-M2: the batch audit row does not carry the sign-off code (it is stale after the apply)");
+    assert.deepEqual([batchAfter.batchId, batchAfter.ratesToAdd, batchAfter.contractsToSet], ["rte-" + SHA("a").slice(0, 12), 2, 1]);
     assert.ok(!/85|40/.test((projAudit.description ?? "") + (compAudit.description ?? "").replace(/rte-[0-9a-f]{12}/g, "")), "no amounts in the audit descriptions");
 
     // ---- idempotent re-run: nothing written, not even an audit entry; the same code is now stale ----
@@ -130,6 +132,13 @@ async function main() {
     const again = await apply(sheetA(rows), ratesSignOff(SHA("a"), dry2));
     assert.deepEqual([again.batchId, again.createdRates.length, again.contractsSet.length], [null, 0, 0]);
     assert.deepEqual(await counts(), after1, "idempotent re-run wrote nothing, no audit");
+
+    // ---- F-M2: the same numbers written differently are not a conflict (stored 85 / 40 / contract 85, 2500 vs 85.00 / 40.0 / 85.0, 2500.00) ----
+    const fmt = [R({ rate: "85.00" }), R({ row: "r0002", itemCode: "WORK_TIME", unit: "hr", rate: "40.0", effectiveFrom: "2021-06-01" }), C({ ratePerM: "85.0", estMetres: "2500.00" }), R({ row: "r0003", rate: "85" })];
+    const dryFmt = await asA(() => dryRunRateSheet(db, sheetA(fmt)));
+    assert.deepEqual([dryFmt.differs.length, dryFmt.errors.length, dryFmt.toAddRates.length, dryFmt.contractSets.length, dryFmt.exists.length, dryFmt.duplicates], [0, 0, 0, 0, 3, ["r0003"]], "no conflict from formatting");
+    assert.equal((await apply(sheetA(fmt), ratesSignOff(SHA("f"), dryFmt), SHA("f"))).batchId, null);
+    assert.deepEqual(await counts(), after1, "nothing written, no audit");
 
     // ---- insert-only: stored lines and set contracts are never overwritten ----
     const diff = [R({ row: "r0001", rate: "99" }), C({ project: "Set Pit", ratePerM: "60", estMetres: "1000" }), C({ row: "r0010", project: "Rate Pit", ratePerM: "70" }), R({ row: "r0011", itemCode: "WORK_TIME", unit: "hr", rate: "41", effectiveFrom: "2021-06-01" })];
