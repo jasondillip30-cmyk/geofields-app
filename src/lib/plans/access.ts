@@ -1,6 +1,6 @@
 // Pure plan/trial/pilot/read-only rules (Jason 5 Dec + Frankie brief). No Prisma. SUSPENDED stays refused;
-// trial expiry is read-only (views and exports still work) while status remains ACTIVE. Pilot expiry returns
-// the company to choose-a-plan, not read-only. mark-paid never unsuspends.
+// trial expiry is read-only (views and exports still work) while status remains ACTIVE. Pilot expiry is read-only (views and exports still work) and Admins are sent to /choose-plan.
+// The setup sandbox for new companies stays writable. mark-paid never unsuspends.
 import { SINGLE_COMPANY_ID } from "@/lib/db/company-context";
 import { isPricedPlanCode, planByCode, selfServeTrialCodes, type PlanInterval, type PricedPlanCode } from "@/lib/plans/catalog";
 
@@ -230,16 +230,26 @@ export function evaluateWrite(row: CompanyPlanSnapshot, now: Date, flagOn: boole
   const mutating = !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
   if (!mutating) return { ok: true, status: 200 };
   if (isPlanWrite(path)) return { ok: true, status: 200 };
-  if (access.kind === "read_only") {
+  if (access.kind === "read_only" || access.kind === "choose_plan") {
     if (isExportPath(path)) return { ok: true, status: 200 };
+    if (access.kind === "choose_plan") {
+      return { ok: false, status: 403, code: "choose_plan", message: "The complimentary pilot has ended. Choose a plan to continue live work." };
+    }
     return { ok: false, status: 403, code: "upgrade_required", message: "Your trial has ended. This company is read-only. Upgrade or request an invoice to keep writing." };
   }
-  if (access.kind === "sandbox" || access.kind === "choose_plan") {
+  if (access.kind === "sandbox") {
     if (isSetupWrite(path) || isExportPath(path)) return { ok: true, status: 200 };
-    const message = access.kind === "choose_plan"
-      ? "The complimentary pilot has ended. Choose a plan to continue live work."
-      : "Start a trial to use live production features.";
-    return { ok: false, status: 403, code: access.kind === "choose_plan" ? "choose_plan" : "start_trial", message };
+    return { ok: false, status: 403, code: "start_trial", message: "Start a trial to use live production features." };
   }
   return { ok: true, status: 200 };
+}
+
+/** Admins of an expired-pilot (choose_plan) company are sent to /choose-plan. The page itself is not redirected. */
+export function choosePlanAdminRedirect(input: { role: string; accessKind: string; pathname: string }): string | null {
+  if (input.accessKind !== "choose_plan") return null;
+  if (input.role !== "ADMIN") return null;
+  const path = input.pathname.split(/[?#]/)[0];
+  if (!path.startsWith("/") || path.startsWith("//")) return null;
+  if (path === "/choose-plan" || path.startsWith("/api/") || path === "/login") return null;
+  return "/choose-plan";
 }

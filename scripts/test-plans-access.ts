@@ -14,6 +14,7 @@ import {
   countdownForUser,
   defaultSingleCompanyPilot,
   evaluateWrite,
+  choosePlanAdminRedirect,
   extendTrial,
   rigCapRefusal,
   startTrial,
@@ -105,7 +106,15 @@ const pilotEnded = { ...pilot, pilotEndsAt: new Date("2026-12-01T00:00:00.000Z")
 assert.equal(companyAccess(pilotEnded, now, true).kind, "choose_plan");
 assert.notEqual(companyAccess(pilotEnded, now, true).kind, "read_only");
 assert.equal(evaluateWrite(pilotEnded, now, true, "POST", "/api/drill-reports").ok, false);
+assert.equal(evaluateWrite(pilotEnded, now, true, "POST", "/api/clients").ok, false, "expired pilot is read-only; setup writes stop");
+assert.equal(evaluateWrite(pilotEnded, now, true, "POST", "/api/clients").code, "choose_plan");
+assert.equal(evaluateWrite(pilotEnded, now, true, "GET", "/api/clients").ok, true, "reads still work after the pilot ends");
+assert.equal(evaluateWrite(pilotEnded, now, true, "POST", "/api/reports/export").ok, true, "exports still work after the pilot ends");
 assert.equal(evaluateWrite(pilotEnded, now, true, "POST", "/api/plans/start-trial").ok, true);
+assert.equal(choosePlanAdminRedirect({ role: "ADMIN", accessKind: "choose_plan", pathname: "/clients" }), "/choose-plan");
+assert.equal(choosePlanAdminRedirect({ role: "ADMIN", accessKind: "choose_plan", pathname: "/choose-plan" }), null);
+assert.equal(choosePlanAdminRedirect({ role: "MANAGER", accessKind: "choose_plan", pathname: "/clients" }), null);
+assert.equal(choosePlanAdminRedirect({ role: "ADMIN", accessKind: "sandbox", pathname: "/clients" }), null);
 
 // F-PL4: mark-paid on an expired pilot (GeoFields path after 2027-01-31T23:59:59+03:00) clears choose_plan.
 const afterGeoPilot = new Date("2027-01-31T21:00:00.000Z"); // 2027-01-31T23:59:59+03:00 + 1s

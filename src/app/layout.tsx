@@ -13,6 +13,9 @@ import { PROTECTED_PAGE_HEADER, SESSION_COOKIE_NAME } from "@/lib/auth/session-c
 import { resolveActiveSessionToken } from "@/lib/auth/active-session";
 import { BRAND } from "@/lib/brand";
 import type { UserRole } from "@/lib/types";
+import { isCompanyPlansEnabled } from "@/lib/feature-flags";
+import { choosePlanAdminRedirect, companyAccess } from "@/lib/plans/access";
+import { loadCompanyPlan } from "@/lib/plans/company-plans";
 
 // Redesign A: Outfit is the one UI font (brand guide; replaces the earlier two-font pairing). Loaded with next/font/google, as before.
 const outfit = Outfit({
@@ -80,6 +83,13 @@ async function resolveInitialRoleUser(): Promise<{
       return null;
     }
     const session = active.session;
+    if (isCompanyPlansEnabled()) {
+      const path = (await headers()).get(PROTECTED_PAGE_HEADER) ?? "";
+      const row = await loadCompanyPlan(session.companyId);
+      const access = companyAccess(row, new Date(), true);
+      const target = choosePlanAdminRedirect({ role: session.role, accessKind: access.kind, pathname: path });
+      if (target) redirect(target);
+    }
 
     return {
       id: session.userId,
