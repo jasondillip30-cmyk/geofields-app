@@ -4,7 +4,7 @@
 // decides that later).
 //
 // Rules:
-// - Rate in force on date D: same itemCode, effectiveFrom <= D (NULL = the project start date) and (effectiveTo NULL or D <= effectiveTo).
+// - Rate in force on date D: same itemCode, effectiveFrom <= D (NULL = the project start date) and (effectiveTo NULL or D <= effectiveTo); with several, the latest start wins (see ratesInForce).
 // - A summary yields up to two billable lines: METER_DRILLED x metres (unit m) and WORK_TIME x work hours (unit hr). A line counts only when a
 //   rate with its itemCode is in force. If at least one line has such a rate, the amount is the sum of quantity x unitRate over the lines whose
 //   unit also matches (synonyms: m / metre / meter / metres / meters; hr / hour / hours / hrs); a code match with a different unit is listed as
@@ -31,18 +31,25 @@ export function canonicalUnit(unit: string): string {
 }
 export const normalizeItemCode = (code: string) => code.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
 
-/** The rate lines in force on isoDate (YYYY-MM-DD). With several dated lines for one code (overlaps are blocked at import), the latest start wins. */
-export function ratesInForce(rates: readonly RateLine[], isoDate: string, projectStart: string): RateLine[] {
-  const byCode = new Map<string, RateLine & { from: string }>();
+/**
+ * The rate lines in force on isoDate (YYYY-MM-DD): ONE line per item code, always.
+ * In force = effectiveFrom <= D (NULL = the project start date) and (effectiveTo NULL or D <= effectiveTo); both ends inclusive.
+ * Overlap rule (dated rate history, migration 20261204180000): when several lines of one code are in force on D, the one with the LATEST start wins
+ * (a newer line supersedes an older open-ended one without closing it). A tie on the start day can only be a NULL-from line and a line dated exactly the
+ * project start: the line with an explicit date wins. The table's unique indexes forbid any further tie; if two identical rows were ever passed the first stays.
+ */
+export function ratesInForce<T extends RateLine>(rates: readonly T[], isoDate: string, projectStart: string): T[] {
+  const byCode = new Map<string, { row: T; from: string; explicit: boolean }>();
   for (const r of rates) {
     const from = r.effectiveFrom ?? projectStart;
     if (from > isoDate) continue;
     if (r.effectiveTo && isoDate > r.effectiveTo) continue;
     const code = normalizeItemCode(r.itemCode);
+    const explicit = r.effectiveFrom != null;
     const cur = byCode.get(code);
-    if (!cur || from > cur.from) byCode.set(code, { ...r, itemCode: code, from });
+    if (!cur || from > cur.from || (from === cur.from && explicit && !cur.explicit)) byCode.set(code, { row: { ...r, itemCode: code }, from, explicit });
   }
-  return [...byCode.values()].map(({ from: _from, ...r }) => r);
+  return [...byCode.values()].map((x) => x.row);
 }
 
 // ---- exact money (Scout F1): scaled BigInt decimals, ROUND_HALF_UP to cents; never a float product ----

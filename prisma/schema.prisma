@@ -440,7 +440,9 @@ model ProjectBillingRateItem {
   updatedAt          DateTime  @updatedAt
   project            Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
-  @@unique([projectId, itemCode])
+  /// Dated rate history (migration 20261204180000): one line per code per start date. The SQL-only partial unique
+  /// "ProjectBillingRateItem_project_item_start_key" ON (projectId, itemCode) WHERE effectiveFrom IS NULL allows at most one "from the project start" line per
+  /// code (Prisma cannot express it; `migrate diff` will propose dropping it: never keep that line). The old unique (projectId, itemCode) is gone.
   @@unique([projectId, itemCode, effectiveFrom])
   @@unique([companyId, id])
   @@index([projectId, sortOrder, createdAt])
