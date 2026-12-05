@@ -1,12 +1,14 @@
-// Wave 1 release switches (staff-batch-plan section 2.1): Google sign-in, new-company creation and the 2FA QR code are OFF.
-// Nothing here needs a flag: there is no route or page that reaches them, and the one env-driven piece (Google) is
-// off unless all three GOOGLE_* variables are set. This test fails if someone wires one of them in without a decision.
-// No database.
+// Wave 1 release switches (staff-batch-plan section 2.1), updated for post-launch "Create a company" (Jason, Dec 5):
+// Google sign-in and the 2FA QR code stay OFF (no route / no encoder). Company creation now has a route, gated by
+// ENABLE_COMPANY_SIGNUP, which is OFF by default; turning the default on, or creating a Company row from anywhere
+// but company-create.ts, fails this test. The one env-driven Google piece stays off unless all three GOOGLE_*
+// variables are set. No database.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
 import { googleConfigFromEnv } from "../src/lib/auth/accounts/google";
+import { isCompanySignupEnabled } from "../src/lib/feature-flags";
 
 const files = execFileSync("git", ["ls-files", "src"], { encoding: "utf8" }).split("\n").filter((f) => /\.(ts|tsx)$/.test(f));
 
@@ -18,11 +20,24 @@ assert.deepEqual(users, [], "no route, page or other library reaches Google sign
 assert.ok(!files.some((f) => /^src\/app\/.*google/i.test(f)), "no Google route or page");
 assert.ok(!files.some((f) => /^src\/(app|components)\/.*(google-sign|sign-in-with-google|google-button)/i.test(f)), "no Google button");
 
-// 2. New-company creation: no route, page or library creates a Company row.
-assert.ok(!files.some((f) => /^src\/app\/api\/(companies|company|admin\/compan)/i.test(f)), "no company API route");
-assert.ok(!files.some((f) => /^src\/app\/(companies|company|new-company|create-company|onboarding)/i.test(f)), "no company creation page");
+// 2. New-company creation: the route exists and is gated by ENABLE_COMPANY_SIGNUP (OFF by default; Jason's OK at
+// deploy time to turn it on). The picker and form are hidden when the flag is off. Only company-create.ts writes a
+// Company row.
+delete process.env.ENABLE_COMPANY_SIGNUP;
+assert.equal(isCompanySignupEnabled(), false, "ENABLE_COMPANY_SIGNUP is OFF by default");
+for (const v of ["0", "false", "", "off"]) {
+  process.env.ENABLE_COMPANY_SIGNUP = v;
+  assert.equal(isCompanySignupEnabled(), false, `flag stays OFF for ${JSON.stringify(v)}`);
+}
+delete process.env.ENABLE_COMPANY_SIGNUP;
+const companyRoute = "src/app/api/companies/route.ts";
+assert.ok(files.includes(companyRoute), "POST /api/companies exists");
+const routeText = readFileSync(companyRoute, "utf8");
+assert.match(routeText, /isCompanySignupEnabled\(\)/, "the route checks the flag");
+assert.match(routeText, /status:\s*404/, "when the flag is OFF the route answers 404");
+assert.match(routeText, /createCompanyForAccount/, "creates through the accounts helper");
 const creators = files.filter((f) => /\bcompany\.(create|createMany|upsert)\(|INSERT INTO "Company"/.test(readFileSync(f, "utf8")));
-assert.deepEqual(creators, [], "nothing in src creates a Company");
+assert.deepEqual(creators, ["src/lib/auth/accounts/company-create.ts"], "only company-create.ts creates a Company row");
 
 // 3. 2FA QR code: the enrolment page shows the setup key only, and there is no QR encoder in the dependencies.
 const security = readFileSync("src/app/account/security/page.tsx", "utf8");
@@ -33,4 +48,4 @@ assert.deepEqual(deps.filter((d) => /qrcode|qr-code|qr\.js|qrious|react-qr|node-
 assert.ok(!files.some((f) => /qr-?code(-image|-svg|-canvas)?\.(ts|tsx)$/i.test(f) && !/receipt|inventory/i.test(f)), "no QR component outside receipts");
 assert.ok(existsSync("src/app/account/security/page.tsx"));
 
-console.log("wave 1 switches passed: Google sign-in has no route and no config, no company can be created, the 2FA QR code is not built");
+console.log("wave 1 switches passed: Google sign-in has no route and no config, company creation is flag-gated OFF by default and only company-create.ts writes a Company, the 2FA QR code is not built");
