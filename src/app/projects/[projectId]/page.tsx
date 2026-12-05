@@ -9,7 +9,7 @@ import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { formatCurrency } from "@/lib/utils";
 import { requirePagePermission } from "@/lib/auth/page-session";
-import { projectPageMoney, projectPageQuery } from "@/lib/cost-visibility-pages";
+import { pageMoneyVisible, projectPageMoney, projectPageQuery } from "@/lib/cost-visibility-pages";
 import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { prisma } from "@/lib/prisma";
 import { formatProjectContractRateDisplay } from "@/lib/project-contract-display";
@@ -28,7 +28,7 @@ async function ProjectWorkspacePage({
   const session = await requirePagePermission("projects:view"); // DB-checked session, role permission and company context for the scoped client
   const { projectId } = await params;
   // dec4 §1 cost toggle, decided on the server BEFORE any query: when costs are hidden the contract fields and the rate-line rates are never selected.
-  const costsVisible = await canSeeCosts(session.role);
+  const costsVisible = pageMoneyVisible(session.role, await canSeeCosts(session.role)); // F-ST1: finance:view AND the toggle
   const shape = projectPageQuery(costsVisible);
   const found = await prisma.project.findUnique({
     where: { id: projectId },

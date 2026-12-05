@@ -2,10 +2,22 @@
 // component, to the browser; a client AccessGate only hides it. So money is left out on the server when canSeeCosts is false.
 import type { UserRole } from "@prisma/client";
 
-/** Rig profile: revenue, expenses, profit and estimated costs. Mechanic and Field never see them (unchanged); everyone else follows the toggle. */
+import { canAccessWithCosts, DEFAULT_COST_VISIBILITY } from "@/lib/cost-visibility";
+
+/**
+ * F-ST1 (Scout): may this role see MONEY on a server page? Needs finance:view in the role matrix AND the cost toggle ON. The toggle only takes
+ * away; ON never grants a permission the role does not have (docs/cost-visibility.md), so a STAFF role with costs ON still sees no money.
+ * `costsVisible` is the canSeeCosts(role) value.
+ */
+export function pageMoneyVisible(role: UserRole | string | null | undefined, costsVisible: boolean) {
+  if (!role || !(role in DEFAULT_COST_VISIBILITY)) return false; // unknown role: fail closed (canAccess would throw)
+  return canAccessWithCosts(role as UserRole, "finance:view", costsVisible);
+}
+
+/** Rig profile: revenue, expenses, profit and estimated costs. Mechanic and Field never see them (unchanged); everyone else needs finance:view AND the toggle. */
 export function rigFinancialsVisible(role: UserRole | string, costsVisible: boolean) {
   if (role === "MECHANIC" || role === "FIELD") return false;
-  return costsVisible;
+  return pageMoneyVisible(role, costsVisible);
 }
 
 type RateLine = { unit: string; unitRate: number };
