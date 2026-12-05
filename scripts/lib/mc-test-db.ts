@@ -178,6 +178,7 @@ export async function seedSyntheticRows(db: PrismaClient, options: { rowsPerTabl
         const fk = tableFks.find((f) => f.columns[0] === name);
         let value: string | null = null;
         if (name === "companyId") value = options.companyId ?? null;
+        else if (table === "InvoiceRequest" && name === "status") value = n === 1 ? "open" : "paid"; // unique: one open request per company (set before the column default would skip this)
         else if (fk && (fillOptionalFks || col.is_nullable === "NO")) value = (ids.get(fk.refTable) ?? [])[n - 1] ?? (ids.get(fk.refTable) ?? [])[0] ?? null;
         else if (fk) value = null;
         else if (col.is_nullable === "YES" || col.column_default !== null) value = null;
@@ -185,7 +186,6 @@ export async function seedSyntheticRows(db: PrismaClient, options: { rowsPerTabl
         else if (table === "JoinLink" && name === "role") value = "FIELD"; // DB CHECK: never ADMIN or MANAGER
         else if (table === "CostVisibilitySetting" && name === "role") value = ["ADMIN", "MANAGER", "OFFICE", "STAFF", "MECHANIC", "FIELD"][(n - 1) % 6]; // unique per company + role
         else if (table === "CostVisibilitySetting" && name === "visible") value = "true"; // keep costs visible: seeded rows must not hide costs from later route checks
-        else if (table === "InvoiceRequest" && name === "status") value = n === 1 ? "open" : "paid"; // unique: one open request per company
         else if (col.data_type === "USER-DEFINED") value = enumFirst.get(col.udt_name) ?? null;
         else if (["int2", "int4", "int8", "float4", "float8", "numeric"].includes(col.udt_name)) value = String(n);
         else if (col.udt_name === "bool") value = "false";
