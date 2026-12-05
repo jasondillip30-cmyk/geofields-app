@@ -1,4 +1,4 @@
-// Wave 1 post-deploy contract step: 100300 (validate composite FKs) then 100500 (drop the companyId default).
+// Post-deploy contract step: 100300 (validate composite FKs), 100500 (drop the companyId default), then the Wave 2 rate-history step (drop the old rate-line unique).
 //   node --import tsx scripts/migrate-contract.ts                       read-only gate check (the default; writes nothing)
 //   node --import tsx scripts/migrate-contract.ts --apply               apply what is pending (local disposable DB)
 //   node --import tsx scripts/migrate-contract.ts --apply --allow-production --confirm-new-app-live-and-smoked   (production, Jason-gated)

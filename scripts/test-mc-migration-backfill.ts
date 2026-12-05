@@ -17,6 +17,7 @@ const A = "20261203100000_mc_company_expand";
 const B1 = "20261203100100_mc_company_backfill_not_null";
 const B2 = "20261203100200_mc_composite_tenant_fks";
 const DROP_DEFAULT = "20261203100500_mc_drop_company_default";
+const RATE_HISTORY = "20261204180000_wave2_rate_history";
 const B3 = "20261203100300_mc_validate_composite_tenant_fks";
 const ROLLBACK_DIR = path.join(process.cwd(), "prisma/rollback");
 const CONTRACT_PATH = path.join(process.cwd(), CONTRACT_DIR);
@@ -72,7 +73,7 @@ async function main() {
     assert.deepEqual(after, { ...before, Client: before.Client + 1 }, "row counts unchanged by the backfill");
     // Pre-deploy state: 100300/100500 are NOT in prisma/migrations, so the deploy above applied neither: the default is still on every tenant table
     // (the live app that does not send companyId keeps working) and the composite FKs are still NOT VALID.
-    for (const name of [B3, DROP_DEFAULT]) {
+    for (const name of [B3, DROP_DEFAULT, RATE_HISTORY]) {
       assert.ok(!fs.existsSync(path.join(MIG_DIR, name)), `${name} must stay out of prisma/migrations (the pre-deploy deploy would apply it)`);
       assert.ok(inContractDir(name), `${name} is in ${CONTRACT_DIR}`);
       assert.equal(Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM "_prisma_migrations" WHERE migration_name = $1`, name))[0].n), 0, `${name} is not applied by the pre-deploy deploy`);
@@ -150,8 +151,8 @@ async function main() {
     //    with the data intact, and the migrations can then be applied again.
     const mcMigrations = fs.readdirSync(MIG_DIR).filter((n) => n >= MC_MIGRATION_PREFIX && /^\d{14}_/.test(n)).sort();
     const downs = fs.readdirSync(ROLLBACK_DIR).filter((f) => f.endsWith(".down.sql")).sort().reverse();
-    const contractUps = [B3, DROP_DEFAULT];
-    assert.ok(contractUps.every((n) => !mcMigrations.includes(n) && inContractDir(n)), "100300 and 100500 are in the contract dir, not in prisma/migrations");
+    const contractUps = [B3, DROP_DEFAULT, RATE_HISTORY];
+    assert.ok(contractUps.every((n) => !mcMigrations.includes(n) && inContractDir(n)), "100300, 100500 and the rate-history step are in the contract dir, not in prisma/migrations");
     assert.deepEqual(downs.map((f) => f.replace(/\.down\.sql$/, "")).sort(), [...mcMigrations, ...contractUps].sort(), "every multi-company migration, including the two contract ones, has a down file");
     const withData = await counts(db, preTables);
     for (const down of downs) executeSqlFile(scratch.url, path.join(ROLLBACK_DIR, down));

@@ -16,6 +16,8 @@ export type FxLookup = (currency: string, isoDate: string) => FxQuote | null;
 export type ExistingRate = {
   projectId: string; itemCode: string; unit: string; unitRate: string; effectiveFrom: string | null; effectiveTo: string | null;
   originalAmount: string | null; originalCurrency: string | null; fxRate: string | null;
+  /** Absent = active. An inactive line never prices and is never "the current line" for the import (see plan.ts). */
+  isActive?: boolean;
 };
 export type Existing = {
   projects: Array<{ id: string; name: string; clientId: string; clientName: string; startDate: string; contract: ContractValues }>;

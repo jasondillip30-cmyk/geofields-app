@@ -26,6 +26,7 @@ interface BillingRateItemInput {
   effectiveTo?: Date | string | null;
   originalCurrency?: string | null;
   fxRate?: unknown | null;
+  isActive?: boolean;
 }
 
 export interface ProjectRevenueLineItem {
@@ -68,6 +69,7 @@ function revenueByRateInForce(
   projectStart: Date | string
 ): ProjectRevenueCalculationResult {
   const rateLines: Array<RateLine & { label: string; held: boolean }> = rateItems
+    .filter((item) => item.isActive !== false)
     .map((item) => {
       const itemCode = normalizeItemCode(item.itemCode);
       const label = typeof item.label === "string" ? item.label.trim() : "";

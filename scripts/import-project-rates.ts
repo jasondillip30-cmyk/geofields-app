@@ -24,7 +24,7 @@ let base: PrismaClient | null = null;
 function printPlan(plan: RatePlan) {
   console.info(JSON.stringify({ summary: ratePlanSummary(plan) }, null, 2));
   // Row ids only (values can be customer text or money; the review sheet is the place for them).
-  for (const d of plan.differs.slice(0, 200)) console.info(`REVIEW ${d.row}: a stored ${d.what === "rate" ? "rate line" : "contract"} differs from the sheet; not written (replacing stored terms is a separate audited step)`);
+  for (const d of plan.differs.slice(0, 200)) console.info(`REVIEW ${d.row}: ${d.what === "inactive" ? "the stored line for this item code and start date is INACTIVE (removed or archived in project setup)" : `a stored ${d.what === "rate" ? "rate line" : "contract"} differs from the sheet`}; not written (replacing stored terms is a separate audited step)`);
   for (const u of plan.unitReview.slice(0, 200)) console.info(`REVIEW ${u.row}: the unit is not the built-in unit for this item code; not written`);
   for (const u of plan.heldFx.slice(0, 200)) console.info(`REVIEW ${u.row}: not in USD and no booked FX rate for the date; not written (re-run once the rate is booked)`);
   for (const e of plan.errors.slice(0, 200)) console.info(`ERROR ${e.row}: ${e.message}`);

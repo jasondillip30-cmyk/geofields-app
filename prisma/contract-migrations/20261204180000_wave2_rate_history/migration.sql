@@ -8,8 +8,10 @@
 --      one line per code per start date.
 --   3. The old unique on (projectId, itemCode) is dropped, AFTER the new one exists, so the table is never without a uniqueness rule for undated lines.
 --
--- Backward compatible with the Wave 1 app and the earlier Wave 2 code: nothing reads or writes by the old key (no upsert / findUnique on it), and the
--- old code only ever inserts one undated line per code, which the new rules allow. Existing rows are not rewritten; existing data already satisfies
+-- CONTRACT STEP: this file lives in prisma/contract-migrations/, so the pre-deploy `prisma migrate deploy` never applies it. scripts/migrate-contract.ts applies it
+-- (after 100300 and 100500, in that order) from the deployed tree AFTER the rate-history code is live. The new code works on the old schema (it only fails to ADD a second
+-- line for a code, with a clear refusal, until this ran); the old code works on the new schema: nothing reads or writes by the old key (no upsert / findUnique on it),
+-- and the old code only ever inserts one undated line per code, which the new rules allow. Existing rows are not rewritten; existing data already satisfies
 -- the new indexes (it satisfied the stricter old one).
 -- Locks: ProjectBillingRateItem is a small table (rate lines, tens per project). The CREATE UNIQUE INDEX holds a SHARE lock while it builds (reads
 -- continue, writes wait), the DROP INDEX a brief ACCESS EXCLUSIVE (metadata only); lock_timeout makes it fail fast rather than queue behind a long

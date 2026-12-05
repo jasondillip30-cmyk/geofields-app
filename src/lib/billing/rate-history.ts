@@ -4,7 +4,7 @@
 // Pure: no database.
 import { normalizeItemCode } from "./summary-billable";
 
-export type DatedRateRow = { itemCode: string; effectiveFrom?: Date | string | null; effectiveTo?: Date | string | null };
+export type DatedRateRow = { itemCode: string; effectiveFrom?: Date | string | null; effectiveTo?: Date | string | null; isActive?: boolean };
 
 export const isoDay = (d: Date | string) => (typeof d === "string" ? d.slice(0, 10) : d.toISOString().slice(0, 10));
 
@@ -20,6 +20,11 @@ export function pickCardRows<T extends DatedRateRow>(rows: readonly T[], isoToda
     const code = normalizeItemCode(row.itemCode);
     const cand: Cand = { row, from: row.effectiveFrom ? isoDay(row.effectiveFrom) : projectStart, to: row.effectiveTo ? isoDay(row.effectiveTo) : null, explicit: row.effectiveFrom != null };
     groups.set(code, [...(groups.get(code) ?? []), cand]);
+  }
+  // Inactive lines never count while the code has an active one; a code with only inactive lines still shows its (archived) card line.
+  for (const [code, cands] of groups) {
+    const active = cands.filter((c) => c.row.isActive !== false);
+    if (active.length > 0) groups.set(code, active);
   }
   const later = (a: Cand, b: Cand) => a.from > b.from || (a.from === b.from && a.explicit && !b.explicit);
   const chosen = new Set<T>();

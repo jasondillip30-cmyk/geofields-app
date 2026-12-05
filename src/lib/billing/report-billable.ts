@@ -14,7 +14,7 @@
 //   flagged beforeProjectStart so it is not a silent 0. The flag is carried next to the other review flags (noRate, unitMismatch, held).
 import { addDec, canonicalUnit, decToCents, mulDec, normalizeItemCode, ratesInForce, toDec, type RateLine } from "./summary-billable";
 
-export type ReportRateRow = { itemCode: string; unit: string; unitRate: number; effectiveFrom: Date | string | null; effectiveTo: Date | string | null; originalCurrency?: string | null; fxRate?: unknown | null };
+export type ReportRateRow = { itemCode: string; unit: string; unitRate: number; effectiveFrom: Date | string | null; effectiveTo: Date | string | null; originalCurrency?: string | null; fxRate?: unknown | null; isActive?: boolean };
 export type ReportLine = { itemCode: string; unit: string; quantity: number };
 export type ReportBillable = {
   /** Fixed 2-decimal text, half-up. */
@@ -70,7 +70,7 @@ export function priceReportBillable(input: {
     const amount = ok ? decToCents(mulDec(toDec(metres), toDec(rate))) : "0.00";
     return { amount, basis: amount !== "0.00" ? "CONTRACT" : "NONE", noRate: [], unitMismatch: [], held: [] };
   }
-  const rateLines: Array<RateLine & { held: boolean }> = (input.rates ?? []).map((r) => ({
+  const rateLines: Array<RateLine & { held: boolean }> = (input.rates ?? []).filter((r) => r.isActive !== false).map((r) => ({
     itemCode: r.itemCode, unit: r.unit, unitRate: r.unitRate, effectiveFrom: r.effectiveFrom ? isoDay(r.effectiveFrom) : null, effectiveTo: r.effectiveTo ? isoDay(r.effectiveTo) : null,
     // Same test as the drilling-summary loader: a non-USD original with no booked FX rate is held.
     held: Boolean(r.originalCurrency && r.originalCurrency.trim().toUpperCase() !== "USD" && (r.fxRate === null || r.fxRate === undefined))

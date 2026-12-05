@@ -11,7 +11,7 @@ import { PrismaClient } from "@prisma/client";
 
 import { backfillAccounts } from "./lib/account-backfill";
 import {
-  CONFIRM_FLAG, CONTRACT_CFK_WHERE, CONTRACT_DIR, CONTRACT_MIGRATIONS, DROP_DEFAULT, EXPECTED_CFK_COUNT, TENANT_TABLE_COUNT, VALIDATE_FKS,
+  CONFIRM_FLAG, CONTRACT_CFK_WHERE, CONTRACT_DIR, CONTRACT_MIGRATIONS, DROP_DEFAULT, EXPECTED_CFK_COUNT, RATE_HISTORY, TENANT_TABLE_COUNT, VALIDATE_FKS,
   assertContractExcluded, assertContractTarget, contractTenantTables, loadContractTree, parseContractArgs, runContract
 } from "./lib/contract-migrations";
 import { assertMcTestDatabaseUrl, createScratchDb, executeSqlFile, migrateDeploy, migrateResolveRolledBack, schemaDrift, seedSyntheticRows } from "./lib/mc-test-db";
@@ -21,7 +21,7 @@ const quiet = () => undefined;
 const names = CONTRACT_MIGRATIONS.map((m) => m.name);
 
 function staticChecks() {
-  assert.deepEqual(loadContractTree(ROOT), [VALIDATE_FKS, DROP_DEFAULT], "the contract dir holds exactly 100300 then 100500, byte for byte");
+  assert.deepEqual(loadContractTree(ROOT), [VALIDATE_FKS, DROP_DEFAULT, RATE_HISTORY], "the contract dir holds exactly 100300, 100500, then the rate-history step, byte for byte");
   assertContractExcluded(ROOT);
   for (const n of names) {
     assert.ok(!fs.existsSync(path.join(ROOT, "prisma/migrations", n)), `${n} is not in prisma/migrations (the pre-deploy deploy cannot see it)`);
@@ -71,7 +71,7 @@ function staticChecks() {
 }
 
 const hasNames = async (db: PrismaClient) => (await db.$queryRawUnsafe<Array<{ migration_name: string; ok: boolean }>>(
-  `SELECT migration_name, finished_at IS NOT NULL AND rolled_back_at IS NULL AS ok FROM "_prisma_migrations" WHERE migration_name IN ('${VALIDATE_FKS}', '${DROP_DEFAULT}') ORDER BY 1`)).filter((r) => r.ok).map((r) => r.migration_name);
+  `SELECT migration_name, finished_at IS NOT NULL AND rolled_back_at IS NULL AS ok FROM "_prisma_migrations" WHERE migration_name IN ('${VALIDATE_FKS}', '${DROP_DEFAULT}', '${RATE_HISTORY}') ORDER BY 1`)).filter((r) => r.ok).map((r) => r.migration_name);
 const defaults = async (db: PrismaClient) => Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'companyId' AND column_default IS NOT NULL`))[0].n);
 const tenantNotNull = async (db: PrismaClient) => Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'companyId' AND is_nullable = 'NO' AND table_name = ANY($1)`, contractTenantTables(ROOT)))[0].n);
 const unvalidated = async (db: PrismaClient) => Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM pg_constraint WHERE conname LIKE 'cfk\\_%' AND NOT convalidated`))[0].n);
@@ -90,6 +90,7 @@ async function main() {
     assert.ok(!pre.includes("100300") && !pre.includes("100500"));
     assert.deepEqual(await hasNames(db), [], "the pre-deploy deploy applied neither contract migration");
     assert.equal(await defaults(db), TENANT_TABLE_COUNT, "the transitional default is still on all 42 tables");
+    assert.equal(Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'ProjectBillingRateItem_projectId_itemCode_key'`))[0].n), 1, "the pre-deploy keeps the old (projectId, itemCode) unique (the new code works on it)");
     assert.ok((await unvalidated(db)) > 0, "the composite FKs are still NOT VALID after the pre-deploy");
     // Old code (bfb2bde) inserts without companyId: it must still work between pre-deploy and the contract step.
     await db.$executeRawUnsafe(`INSERT INTO "Client" (id, name, "updatedAt") VALUES ('old_app_client', 'Old App Client', now())`);
@@ -146,13 +147,13 @@ async function main() {
     r = await run(db, s1.url, []);
     assert.equal(r.exitCode, 0, JSON.stringify(failing(r)));
 
-    // Apply: both, in order, nothing else. (Out of order for Prisma too: 100600+ were applied before these two.)
+    // Apply: all three, in order, nothing else. (Out of order for Prisma too: 100600+ were applied before these two.)
     r = await run(db, s1.url, ["--apply"]);
     assert.equal(r.exitCode, 0, JSON.stringify(r.output));
     assert.equal(r.output.result, "applied");
     assert.deepEqual(await hasNames(db), names);
-    const order = await db.$queryRawUnsafe<Array<{ migration_name: string }>>(`SELECT migration_name FROM "_prisma_migrations" WHERE migration_name IN ('${VALIDATE_FKS}', '${DROP_DEFAULT}') ORDER BY finished_at, migration_name`);
-    assert.deepEqual(order.map((o) => o.migration_name), names, "100300 applied before 100500");
+    const order = await db.$queryRawUnsafe<Array<{ migration_name: string }>>(`SELECT migration_name FROM "_prisma_migrations" WHERE migration_name IN ('${VALIDATE_FKS}', '${DROP_DEFAULT}', '${RATE_HISTORY}') ORDER BY finished_at, migration_name`);
+    assert.deepEqual(order.map((o) => o.migration_name), names, "100300, then 100500, then the rate-history step");
     assert.equal(await defaults(db), 0, "no companyId default is left");
     assert.equal(await unvalidated(db), 0, "every composite FK is validated");
     assert.equal(Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM pg_constraint WHERE ${CONTRACT_CFK_WHERE}`))[0].n), EXPECTED_CFK_COUNT, "the 106 contract-step rows (later expand tables are not counted)");
@@ -169,6 +170,10 @@ async function main() {
     assert.deepEqual(await hasNames(db), names);
 
     // Down files (newest first), as in the runbook; then the step applies again.
+    const oldUnique = async () => Number((await db.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'ProjectBillingRateItem_projectId_itemCode_key'`))[0].n);
+    assert.equal(await oldUnique(), 0, "the rate-history step dropped the old (projectId, itemCode) unique");
+    executeSqlFile(s1.url, path.join(ROOT, "prisma/rollback", `${RATE_HISTORY}.down.sql`));
+    assert.equal(await oldUnique(), 1, "RATE_HISTORY.down puts the old unique back");
     executeSqlFile(s1.url, path.join(ROOT, "prisma/rollback", `${DROP_DEFAULT}.down.sql`));
     executeSqlFile(s1.url, path.join(ROOT, "prisma/rollback", `${VALIDATE_FKS}.down.sql`));
     assert.deepEqual(await hasNames(db), [], "the down files remove the history rows");

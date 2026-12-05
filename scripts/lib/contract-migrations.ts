@@ -1,4 +1,4 @@
-// Wave 1 contract step (Sentinel "Contract migrations 100300/100500 ship with Wave 1"): the two migrations that may only run AFTER the new app
+// Wave 1 contract step (Sentinel "Contract migrations 100300/100500 ship with Wave 1"), plus the Wave 2 rate-history step: the migrations that may only run AFTER the new app
 // is live and smoked live in prisma/contract-migrations/, OUTSIDE prisma/migrations. `prisma migrate deploy` (the pre-deploy step) only reads
 // prisma/migrations, so it can never apply them: that is the exclusion, by construction, with no flag to forget.
 // scripts/migrate-contract.ts is the only way to apply them. Everything here fails closed: unknown option, wrong tree, unlisted host,
@@ -18,10 +18,13 @@ type Env = Record<string, string | undefined>;
 export const CONTRACT_DIR = "prisma/contract-migrations";
 export const VALIDATE_FKS = "20261203100300_mc_validate_composite_tenant_fks";
 export const DROP_DEFAULT = "20261203100500_mc_drop_company_default";
-/** Exactly these two, in this order, with exactly these bytes (the same bytes a later `git mv` into prisma/migrations keeps, so the checksum matches). */
+/** Wave 2 dated rate history: drops the (projectId, itemCode) unique on ProjectBillingRateItem. Runs from the deployed tree after the rate-history code is live, after 100300 and 100500. */
+export const RATE_HISTORY = "20261204180000_wave2_rate_history";
+/** Exactly these three, in this order, with exactly these bytes (the same bytes a later `git mv` into prisma/migrations keeps, so the checksum matches). */
 export const CONTRACT_MIGRATIONS = [
   { name: VALIDATE_FKS, sha256: "6692aa2a436c27f43bb5825d347196e7a651106805903badd71bf215d6193060" },
-  { name: DROP_DEFAULT, sha256: "afa6d15a37fbb801865c7cb332864b5e5d549d2ac0ac073833485ee3e3c36db7" }
+  { name: DROP_DEFAULT, sha256: "afa6d15a37fbb801865c7cb332864b5e5d549d2ac0ac073833485ee3e3c36db7" },
+  { name: RATE_HISTORY, sha256: "c2da40e73ffaa4baf5198b79b2d86c4091d872fecfc91251c8c57bdded2a745a" }
 ] as const;
 export const COMPANY_ONE = "cmp_geofields";
 export const TENANT_TABLE_COUNT = 42;
@@ -64,7 +67,7 @@ export function assertContractExcluded(root = process.cwd()): void {
   if (present.length > 0) throw new Error(`Refused: ${present.join(", ")} found in prisma/migrations. They must stay in ${CONTRACT_DIR} so the pre-deploy \`prisma migrate deploy\` cannot apply them (100500 breaks the live app that still relies on the companyId default).`);
 }
 
-/** The contract dir holds exactly the two expected migrations, unmodified. Returns their names in apply order. */
+/** The contract dir holds exactly the three expected migrations, unmodified. Returns their names in apply order. */
 export function loadContractTree(root = process.cwd()): string[] {
   const dir = path.join(root, CONTRACT_DIR);
   if (!fs.existsSync(dir)) throw new Error(`Refused: ${CONTRACT_DIR} is missing.`);

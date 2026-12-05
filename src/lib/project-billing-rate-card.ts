@@ -121,8 +121,8 @@ export function parseProjectBillingRateItemsInput(value: unknown): {
 /**
  * Save the project setup's rate card. With dated rate history (migration 20261204180000) a code can hold several dated lines, but the setup form only shows
  * and edits ONE line per code (the card row, see pickCardRows). So this works per code and keeps history: the card row is edited in place; a code with no
- * line gets a plain "from the project start" line; a code the form no longer lists is removed with all its dated lines (the form's remove = remove the item).
- * Other dated lines of an edited code are never touched. A rate or unit change clears the FX provenance of the edited line (it no longer describes the rate).
+ * line gets a plain "from the project start" line; a code the form no longer lists keeps all its lines, set INACTIVE (never priced, never in force).
+ * Other dated lines of an edited code are never touched (except archive/restore of the whole code: inactive stops all its lines, listing a fully-inactive code as active restores them). A rate or unit change clears the FX provenance of the edited line (it no longer describes the rate).
  */
 export async function replaceProjectBillingRateItems(
   tx: ScopedTransactionClient,
@@ -137,9 +137,11 @@ export async function replaceProjectBillingRateItems(
   for (const row of existing) byCode.set(row.itemCode, [...(byCode.get(row.itemCode) ?? []), row]);
 
   const keep = new Set(items.map((entry) => entry.itemCode));
+  // A code the form no longer lists is REMOVED from the setup, but its lines (the dated history included) are kept, INACTIVE: they never price, never count as in force, and
+  // the import never treats them as the current line. Nothing is deleted, so a removal can be undone by listing the code again.
   const removedCodes = [...byCode.keys()].filter((code) => !keep.has(code));
   if (removedCodes.length > 0) {
-    await tx.projectBillingRateItem.deleteMany({ where: { projectId, itemCode: { in: removedCodes } } });
+    await tx.projectBillingRateItem.updateMany({ where: { projectId, itemCode: { in: removedCodes }, isActive: true }, data: { isActive: false } });
   }
 
   const toCreate: Array<Omit<Prisma.ProjectBillingRateItemCreateManyInput, "companyId">> = [];
@@ -155,6 +157,13 @@ export async function replaceProjectBillingRateItems(
       isActive: entry.isActive
     };
     const rows = byCode.get(entry.itemCode);
+    // Archiving a code (inactive) stops the whole code; listing a code again as active when ALL its lines are inactive (a removal or an archive) restores all of them.
+    if (rows && !entry.isActive) {
+      await tx.projectBillingRateItem.updateMany({ where: { projectId, itemCode: entry.itemCode, isActive: true }, data: { isActive: false } });
+    } else if (rows && entry.isActive && rows.every((row) => !row.isActive)) {
+      await tx.projectBillingRateItem.updateMany({ where: { projectId, itemCode: entry.itemCode }, data: { isActive: true } });
+      for (const row of rows) row.isActive = true;
+    }
     const card = rows ? pickCardRows(rows, today, start)[0] : undefined;
     if (!card) {
       toCreate.push({ projectId, itemCode: entry.itemCode, ...fields });

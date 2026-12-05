@@ -12,6 +12,7 @@
 // - Dated rate history (migration 20261204180000): a code may have several lines, one per start date (blank start = the project start date). A line
 //   whose start date is NEW for that code is added (it supersedes the earlier one from that date; nothing stored is changed). A line on a start date the
 //   code already has: same values = exists (no-op), different values = differs (REVIEW, never written; replacing a stored line is the audited-replace step).
+//   A stored line that is INACTIVE is never the current line: a row on its start date is REVIEW (what "inactive"), not a no-op, and it is never reactivated here.
 //   Inside the sheet, two rows for one code and start date must match (an exact repeat is a duplicate, a different one is an ERROR).
 // - No invoice, subscription, payment, revenue, client or project row is ever planned.
 import { createHash } from "node:crypto";
@@ -73,7 +74,7 @@ export type PlannedContract = { row: string; projectId: string; before: Contract
 export type RatePlan = {
   toAddRates: PlannedRate[]; contractSets: PlannedContract[];
   exists: string[]; duplicates: string[]; skipped: string[]; held: string[];
-  differs: Array<{ row: string; what: "rate" | "contract"; itemCode?: string }>;
+  differs: Array<{ row: string; what: "rate" | "contract" | "inactive"; itemCode?: string }>;
   heldFx: Array<{ row: string; itemCode?: string }>;
   unitReview: Array<{ row: string; itemCode: string }>;
   errors: Array<{ row: string; message: string }>;
@@ -199,8 +200,11 @@ export function buildRatePlan(sheet: RateSheet, existing: Existing): RatePlan {
 
     // Only a stored line on the SAME start date is compared; a new start date for the code is a new history line and falls through to the insert.
     const stored = existing.rates.filter((x) => x.projectId === project.id && x.itemCode === itemCode && (x.effectiveFrom ?? project.startDate) === fromKey);
+    // An INACTIVE stored line (e.g. a code removed in project setup) is not "the current line": it prices nothing, so a sheet row on its start date is never a no-op and
+    // never reactivates it. It is a REVIEW row (differs, what "inactive"); reactivating is a setup action. A NEW start date for such a code is still inserted as an active line.
+    if (stored.length > 0 && stored.every((x) => x.isActive === false)) { plan.differs.push({ row: r.row, what: "inactive", itemCode }); return; }
     if (stored.length > 0) {
-      const same = stored.some((x) => canonicalUnit(x.unit) === unit.canon && x.effectiveTo === to &&
+      const same = stored.filter((x) => x.isActive !== false).some((x) => canonicalUnit(x.unit) === unit.canon && x.effectiveTo === to &&
         (currency === "USD" ? (!x.originalCurrency || x.originalCurrency.toUpperCase() === "USD") && decEq(x.unitRate, rate) : x.originalCurrency?.toUpperCase() === currency && x.originalAmount !== null && decEq(x.originalAmount, rate)));
       if (same) plan.exists.push(r.row); else plan.differs.push({ row: r.row, what: "rate", itemCode });
       return;

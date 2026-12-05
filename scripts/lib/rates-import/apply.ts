@@ -28,7 +28,7 @@ export async function loadRatesExisting(db: ScopedDb, fx?: FxLookup): Promise<Ex
   const [projects, rates] = await Promise.all([
     db.project.findMany({ select: { id: true, name: true, clientId: true, client: { select: { name: true } }, startDate: true, contractType: true, contractRatePerM: true, contractDayRate: true, contractLumpSumValue: true, estimatedMeters: true, estimatedDays: true } }),
     // Every line, active or not: the (projectId, itemCode, effectiveFrom) unique covers inactive lines too.
-    db.projectBillingRateItem.findMany({ select: { projectId: true, itemCode: true, unit: true, unitRate: true, effectiveFrom: true, effectiveTo: true, originalAmount: true, originalCurrency: true, fxRate: true } })
+    db.projectBillingRateItem.findMany({ select: { projectId: true, itemCode: true, unit: true, unitRate: true, effectiveFrom: true, effectiveTo: true, originalAmount: true, originalCurrency: true, fxRate: true, isActive: true } })
   ]);
   return {
     projects: projects.map((p) => ({
@@ -37,7 +37,7 @@ export async function loadRatesExisting(db: ScopedDb, fx?: FxLookup): Promise<Ex
     })),
     rates: rates.map((r) => ({
       projectId: r.projectId, itemCode: r.itemCode, unit: r.unit, unitRate: String(r.unitRate), effectiveFrom: day(r.effectiveFrom), effectiveTo: day(r.effectiveTo),
-      originalAmount: r.originalAmount == null ? null : r.originalAmount.toString(), originalCurrency: r.originalCurrency, fxRate: r.fxRate == null ? null : r.fxRate.toString()
+      originalAmount: r.originalAmount == null ? null : r.originalAmount.toString(), originalCurrency: r.originalCurrency, fxRate: r.fxRate == null ? null : r.fxRate.toString(), isActive: r.isActive
     })),
     ...(fx ? { fx } : {})
   };
@@ -81,14 +81,21 @@ export async function applyRateSheet(db: ScopedPrismaClient, sheet: RateSheet, c
       }
       for (let i = 0; i < plan.toAddRates.length; i += 500) {
         const chunk = plan.toAddRates.slice(i, i + 500);
-        await tx.projectBillingRateItem.createMany({
-          data: chunk.map((a) => ({
-            companyId: ctx.companyId, projectId: a.projectId, itemCode: a.itemCode, label: a.label, unit: a.unit, unitRate: Number(a.unitRate), drillingStageLabel: a.stage,
-            depthBandStartM: a.depthFrom === null ? null : Number(a.depthFrom), depthBandEndM: a.depthTo === null ? null : Number(a.depthTo), sortOrder: a.sortOrder, isActive: true,
-            effectiveFrom: a.effectiveFrom ? dateOf(a.effectiveFrom) : null, effectiveTo: a.effectiveTo ? dateOf(a.effectiveTo) : null,
-            originalAmount: a.originalAmount, originalCurrency: a.originalCurrency, fxRate: a.fxRate, fxRateDate: a.fxRateDate ? dateOf(a.fxRateDate) : null, fxSource: a.fxSource
-          })) as never
-        });
+        try {
+          await tx.projectBillingRateItem.createMany({
+            data: chunk.map((a) => ({
+              companyId: ctx.companyId, projectId: a.projectId, itemCode: a.itemCode, label: a.label, unit: a.unit, unitRate: Number(a.unitRate), drillingStageLabel: a.stage,
+              depthBandStartM: a.depthFrom === null ? null : Number(a.depthFrom), depthBandEndM: a.depthTo === null ? null : Number(a.depthTo), sortOrder: a.sortOrder, isActive: true,
+              effectiveFrom: a.effectiveFrom ? dateOf(a.effectiveFrom) : null, effectiveTo: a.effectiveTo ? dateOf(a.effectiveTo) : null,
+              originalAmount: a.originalAmount, originalCurrency: a.originalCurrency, fxRate: a.fxRate, fxRateDate: a.fxRateDate ? dateOf(a.fxRateDate) : null, fxSource: a.fxSource
+            })) as never
+          });
+        } catch (e) {
+          // On a database that has not had the contract step (20261204180000_wave2_rate_history) the old (projectId, itemCode) unique still allows ONE line per code:
+          // refuse clearly instead of surfacing a raw constraint error. The transaction rolls back; nothing is written.
+          if ((e as { code?: string }).code === "P2002") throw new Error("Safety stop: a second dated line for an item code needs the rate-history contract step (20261204180000_wave2_rate_history, applied by scripts/migrate-contract.ts after this code is live). Nothing was written.");
+          throw e;
+        }
       }
       const createdRates: RateApplyResult["createdRates"] = [];
       if (plan.toAddRates.length > 0) {

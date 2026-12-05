@@ -14,7 +14,7 @@
 //   project). Nothing to bill = basis NONE, amount 0.
 
 export type BillableBasis = "LINES" | "PER_METER" | "DAY_RATE" | "LUMP_SUM" | "NONE";
-export type RateLine = { itemCode: string; unit: string; unitRate: number; effectiveFrom: string | null; effectiveTo: string | null; held?: boolean };
+export type RateLine = { itemCode: string; unit: string; unitRate: number; effectiveFrom: string | null; effectiveTo: string | null; held?: boolean; /** false = never in force (a removed or archived line). Absent = active. */ isActive?: boolean };
 export type ContractTerms = { contractType: "PER_METER" | "DAY_RATE" | "LUMP_SUM"; contractRatePerM: number; contractDayRate: number; projectStart: string };
 export type SummaryMeasures = { isoDate: string; metres: string | null; workHours: string | null; packMoves?: string | null };
 /** missingSource: a rate is in force for a code whose quantity the summary cannot supply (STANDBY: the import has no standby-hours field). notWhole: RIG_MOVE rate in force but the pack-move value is not a whole number of moves. Both add 0 and are REVIEW lines. */
@@ -41,6 +41,7 @@ export const normalizeItemCode = (code: string) => code.trim().toUpperCase().rep
 export function ratesInForce<T extends RateLine>(rates: readonly T[], isoDate: string, projectStart: string): T[] {
   const byCode = new Map<string, { row: T; from: string; explicit: boolean }>();
   for (const r of rates) {
+    if (r.isActive === false) continue; // an inactive line is never in force, whatever its dates
     const from = r.effectiveFrom ?? projectStart;
     if (from > isoDate) continue;
     if (r.effectiveTo && isoDate > r.effectiveTo) continue;
