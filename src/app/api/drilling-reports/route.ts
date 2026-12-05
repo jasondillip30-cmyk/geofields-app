@@ -5,7 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
-import { calculateDrillReportBillableAmount } from "@/lib/drill-report-billable-amount";
+import { priceReportBillable, reportRateSelect } from "@/lib/billing/report-billable";
 import {
   parseDrillReportBillableLinesInput,
   replaceDrillReportBillableLines,
@@ -142,6 +142,7 @@ async function handleGET(request: NextRequest) {
       where,
       select: {
         projectId: true,
+        date: true,
         totalMetersDrilled: true,
         billableAmount: true,
         approvalStatus: true,
@@ -251,6 +252,7 @@ async function handlePOST(request: NextRequest) {
         status: true,
         endDate: true,
         closedAt: true,
+        startDate: true,
         contractType: true,
         contractRatePerM: true,
         assignedRigId: true,
@@ -365,15 +367,14 @@ async function handlePOST(request: NextRequest) {
 
   const totalMetersFromInput = offlineScope ? 0 : toNumber(body?.totalMetersDrilled);
   const totalMetersDrilled = totalMetersFromInput > 0 ? totalMetersFromInput : Math.max(0, toMeter - fromMeter);
-  const billableAmount = roundCurrency(
-    calculateDrillReportBillableAmount({
-      billableLines: validatedBillableLinesResult.lines,
-      activeRateItems,
-      fallbackMeters: totalMetersDrilled,
-      fallbackContractRate: project.contractRatePerM
-    })
-  );
   const reportDate = new Date(date);
+  // Wave 2 live pricing: the rate lines in force on the report date (effectiveFrom/To; NULL from = project start), exact half-up money. See docs/billing-live-pricing.md.
+  const pricing = priceReportBillable({
+    reportDate, projectStart: project.startDate, lines: validatedBillableLinesResult.lines,
+    rates: await prisma.projectBillingRateItem.findMany({ where: { projectId, isActive: true }, select: reportRateSelect }),
+    metres: totalMetersDrilled, contractRatePerM: project.contractRatePerM
+  });
+  const billableAmount = Number(pricing.amount);
   let created: Awaited<ReturnType<typeof prisma.drillReport.findUniqueOrThrow>>;
   try {
     created = await prisma.$transaction(async (tx) => {
@@ -433,7 +434,7 @@ async function handlePOST(request: NextRequest) {
         entityId: inserted.id,
         action: "create",
         description: `${auth.session.name} created Drilling Report ${inserted.id}.`,
-        after: reportAuditSnapshot(inserted),
+        after: { ...reportAuditSnapshot(inserted), billableBasis: pricing.basis, unpriced: { noRate: pricing.noRate, unitMismatch: pricing.unitMismatch, held: pricing.held } },
         actor: auditActorFromSession(auth.session)
       });
 
@@ -539,6 +540,7 @@ function calculateStats(
 async function enrichReportsWithEffectiveBillableAmount<
   T extends {
     projectId: string;
+    date: Date;
     totalMetersDrilled: number;
     billableAmount: number;
     workHours: number;
@@ -550,49 +552,24 @@ async function enrichReportsWithEffectiveBillableAmount<
     return reports;
   }
 
+  // The list shows the amount recomputed at read time (as before), now from the rate lines in force on EACH report's date (a later dated rate does not
+  // re-price an earlier report). The stored DrillReport.billableAmount is only written by create and edit.
   const projectIds = Array.from(new Set(reports.map((report) => report.projectId)));
-  const activeRateItems = await prisma.projectBillingRateItem.findMany({
-    where: {
-      projectId: {
-        in: projectIds
-      },
-      isActive: true
-    },
-    select: {
-      projectId: true,
-      itemCode: true,
-      unit: true,
-      unitRate: true
-    }
-  });
+  const [activeRateItems, projects] = await Promise.all([
+    prisma.projectBillingRateItem.findMany({ where: { projectId: { in: projectIds }, isActive: true }, select: reportRateSelect }),
+    prisma.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, startDate: true } })
+  ]);
+  const startByProject = new Map(projects.map((project) => [project.id, project.startDate]));
+  const ratesByProject = new Map<string, typeof activeRateItems>();
+  for (const item of activeRateItems) ratesByProject.set(item.projectId, [...(ratesByProject.get(item.projectId) ?? []), item]);
 
-  const rateItemsByProjectId = activeRateItems.reduce<
-    Map<string, Array<{ itemCode: string; unit: string; unitRate: number }>>
-  >((accumulator, item) => {
-    const current = accumulator.get(item.projectId) || [];
-    current.push({
-      itemCode: item.itemCode,
-      unit: item.unit,
-      unitRate: item.unitRate
-    });
-    accumulator.set(item.projectId, current);
-    return accumulator;
-  }, new Map());
-
-  return reports.map((report) => {
-    const effectiveBillable = roundCurrency(
-      calculateDrillReportBillableAmount({
-        billableLines: report.billableLines,
-        activeRateItems: rateItemsByProjectId.get(report.projectId) || [],
-        fallbackMeters: report.totalMetersDrilled,
-        fallbackContractRate: report.project.contractRatePerM
-      })
-    );
-    return {
-      ...report,
-      billableAmount: effectiveBillable
-    };
-  }) as T[];
+  return reports.map((report) => ({
+    ...report,
+    billableAmount: Number(priceReportBillable({
+      reportDate: report.date, projectStart: startByProject.get(report.projectId) ?? report.date, lines: report.billableLines,
+      rates: ratesByProject.get(report.projectId) ?? [], metres: report.totalMetersDrilled, contractRatePerM: report.project.contractRatePerM
+    }).amount)
+  })) as T[];
 }
 
 function roundCurrency(value: number) {

@@ -6,7 +6,7 @@ import { redactCostFields } from "@/lib/cost-visibility";
 import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { canUseElevatedDrillingEdit } from "@/lib/auth/approval-policy";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
-import { calculateDrillReportBillableAmount } from "@/lib/drill-report-billable-amount";
+import { priceReportBillable, reportRateSelect } from "@/lib/billing/report-billable";
 import {
   parseDrillReportBillableLinesInput,
   replaceDrillReportBillableLines,
@@ -178,6 +178,7 @@ async function handlePATCH(
         status: true,
         endDate: true,
         closedAt: true,
+        startDate: true,
         contractRatePerM: true,
         assignedRigId: true,
         backupRigId: true
@@ -192,11 +193,7 @@ async function handlePATCH(
         projectId,
         isActive: true
       },
-      select: {
-        itemCode: true,
-        unit: true,
-        unitRate: true
-      }
+      select: reportRateSelect
     })
   ]);
 
@@ -277,16 +274,13 @@ async function handlePATCH(
 
   const totalMetersFromInput = toNumber(body?.totalMetersDrilled);
   const totalMetersDrilled = totalMetersFromInput > 0 ? totalMetersFromInput : Math.max(0, toMeter - fromMeter);
-  const billableAmount = roundCurrency(
-    calculateDrillReportBillableAmount({
-      billableLines: validatedBillableLinesResult.lines,
-      activeRateItems,
-      fallbackMeters: totalMetersDrilled,
-      fallbackContractRate: project.contractRatePerM
-    })
-  );
-
   const reportDate = new Date(date);
+  // Wave 2 live pricing: the rate lines in force on the (new) report date, recomputed because the report itself is being edited. See docs/billing-live-pricing.md.
+  const pricing = priceReportBillable({
+    reportDate, projectStart: project.startDate, lines: validatedBillableLinesResult.lines, rates: activeRateItems,
+    metres: totalMetersDrilled, contractRatePerM: project.contractRatePerM
+  });
+  const billableAmount = Number(pricing.amount);
   let updated: Awaited<ReturnType<typeof prisma.drillReport.findUniqueOrThrow>>;
   try {
     updated = await prisma.$transaction(async (tx) => {
@@ -344,7 +338,7 @@ async function handlePATCH(
         action: "edit",
         description: `${auth.session.name} edited Drilling Report ${reportId}.`,
         before: reportAuditSnapshot(existing),
-        after: reportAuditSnapshot(next),
+        after: { ...reportAuditSnapshot(next), billableBasis: pricing.basis, unpriced: { noRate: pricing.noRate, unitMismatch: pricing.unitMismatch, held: pricing.held } },
         actor: auditActorFromSession(auth.session)
       });
 

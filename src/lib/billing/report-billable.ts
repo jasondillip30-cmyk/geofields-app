@@ -1,0 +1,72 @@
+// Wave 2 live pricing (dec4 spec §2): billableAmount for a LIVE drill report, priced with the ProjectBillingRateItem lines in force on the report date.
+// Reuses the M1 helpers in summary-billable.ts (ratesInForce, canonicalUnit, exact BigInt decimals, half-up cents); no pricing logic is repeated here.
+// Pure: no database.
+//
+// Rules (unchanged where the old calculator had them, see docs/billing-live-pricing.md):
+// - Rate in force on date D: same itemCode, active, effectiveFrom <= D (NULL = the project start date) and (effectiveTo NULL or D <= effectiveTo); with several dated
+//   lines for one code the latest start wins.
+// - The report has billable lines: each line is quantity x the rate in force, summed exactly, rounded half-up to cents once. A line with no rate in force, or whose
+//   unit does not match the rate's unit, adds 0 and is listed (unpriced); it never falls back to the contract rate and never takes another date's rate.
+// - A line whose rate in force is HELD (non-USD with no booked fxRate) leaves the whole report unpriced (amount 0, basis NONE), exactly like the drilling summaries:
+//   it is never priced as USD, never falls back, and the other lines are not billed alone.
+// - The report has NO billable lines: the legacy contract fallback, which is the old behaviour: metres x Project.contractRatePerM (whatever the contract type).
+import { addDec, canonicalUnit, decToCents, mulDec, normalizeItemCode, ratesInForce, toDec, type RateLine } from "./summary-billable";
+
+export type ReportRateRow = { itemCode: string; unit: string; unitRate: number; effectiveFrom: Date | string | null; effectiveTo: Date | string | null; originalCurrency?: string | null; fxRate?: unknown | null };
+export type ReportLine = { itemCode: string; unit: string; quantity: number };
+export type ReportBillable = {
+  /** Fixed 2-decimal text, half-up. */
+  amount: string;
+  basis: "LINES" | "CONTRACT" | "NONE";
+  /** Line item codes with no rate in force on the report date (add 0). */
+  noRate: string[];
+  /** Line item codes whose unit differs from the rate in force (add 0). */
+  unitMismatch: string[];
+  /** Line item codes whose rate in force is held (non-USD, no booked FX rate): the report is left unpriced. */
+  held: string[];
+};
+
+const isoDay = (d: Date | string) => (typeof d === "string" ? d.slice(0, 10) : d.toISOString().slice(0, 10));
+
+export function priceReportBillable(input: {
+  reportDate: Date | string;
+  projectStart: Date | string;
+  lines: readonly ReportLine[] | null | undefined;
+  rates: readonly ReportRateRow[] | null | undefined;
+  metres: number;
+  contractRatePerM: number;
+}): ReportBillable {
+  const lines = Array.isArray(input.lines) ? input.lines : [];
+  if (lines.length === 0) {
+    // Legacy contract fallback (the old calculator's behaviour, kept): metres x contractRatePerM; a bad value is 0.
+    const metres = Number(input.metres ?? 0), rate = Number(input.contractRatePerM ?? 0);
+    const ok = Number.isFinite(metres) && metres >= 0 && Number.isFinite(rate) && rate >= 0;
+    const amount = ok ? decToCents(mulDec(toDec(metres), toDec(rate))) : "0.00";
+    return { amount, basis: amount !== "0.00" ? "CONTRACT" : "NONE", noRate: [], unitMismatch: [], held: [] };
+  }
+  const rateLines: Array<RateLine & { held: boolean }> = (input.rates ?? []).map((r) => ({
+    itemCode: r.itemCode, unit: r.unit, unitRate: r.unitRate, effectiveFrom: r.effectiveFrom ? isoDay(r.effectiveFrom) : null, effectiveTo: r.effectiveTo ? isoDay(r.effectiveTo) : null,
+    // Same test as the drilling-summary loader: a non-USD original with no booked FX rate is held.
+    held: Boolean(r.originalCurrency && r.originalCurrency.trim().toUpperCase() !== "USD" && (r.fxRate === null || r.fxRate === undefined))
+  })).filter((r) => Number.isFinite(Number(r.unitRate)) && Number(r.unitRate) >= 0 && r.unit.trim() !== "");
+  const inForce = new Map(ratesInForce(rateLines, isoDay(input.reportDate), isoDay(input.projectStart)).map((r) => [r.itemCode, r as RateLine & { held: boolean }]));
+
+  const noRate: string[] = [], unitMismatch: string[] = [], held: string[] = [];
+  let total = { n: 0n, s: 0 };
+  for (const line of lines) {
+    const code = normalizeItemCode(line.itemCode);
+    if (!code) continue;
+    const quantity = Number(line.quantity ?? 0);
+    if (!Number.isFinite(quantity) || quantity < 0) continue;
+    const rate = inForce.get(code);
+    if (!rate) { noRate.push(code); continue; }
+    if (rate.held) { held.push(code); continue; }
+    if (canonicalUnit(line.unit) !== canonicalUnit(rate.unit)) { unitMismatch.push(code); continue; }
+    total = addDec(total, mulDec(toDec(quantity), toDec(rate.unitRate)));
+  }
+  if (held.length > 0) return { amount: "0.00", basis: "NONE", noRate, unitMismatch, held };
+  return { amount: decToCents(total), basis: "LINES", noRate, unitMismatch, held };
+}
+
+/** The columns the pricer needs from ProjectBillingRateItem (active lines only: an inactive line is never in force). */
+export const reportRateSelect = { projectId: true, itemCode: true, unit: true, unitRate: true, effectiveFrom: true, effectiveTo: true, originalCurrency: true, fxRate: true } as const;
