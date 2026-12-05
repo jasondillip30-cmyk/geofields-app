@@ -72,4 +72,21 @@ assert.equal(cappedAmp, "&".repeat(MAIL_DISPLAY_NAME_MAX), "cap is after cleanup
 assert.equal(cappedAmp.length, MAIL_DISPLAY_NAME_MAX);
 assert.ok(escapeMailHtml(cappedAmp).length > MAIL_DISPLAY_NAME_MAX, "escaped HTML may be longer; the display name itself stays at 80");
 
-console.log("invite mail name sanitise passed: links stripped, 80 cap after cleanup, subject and fields plain text, HTML escaped once at the mailer");
+// F-CC4: NFKC + strip zero-width/bidi/C0 first, then links (IP+path, [.] obfuscation, fullwidth dots, leftovers).
+assert.equal(sanitizeMailDisplayName("Acme 192.0.2.10/login Ltd"), "Acme Ltd", "IP host with a path");
+assert.equal(sanitizeMailDisplayName("Acme evil\uFF0Eexample Ltd"), "Acme Ltd", "fullwidth dot");
+assert.equal(sanitizeMailDisplayName("Acme evil\u3002example Ltd"), "Acme Ltd", "ideographic full stop");
+assert.equal(sanitizeMailDisplayName("Acme evil\u200b.example Ltd"), "Acme Ltd", "zero-width in a domain");
+assert.equal(sanitizeMailDisplayName("Acme evil[.]example Ltd"), "Acme Ltd", "[.] obfuscation");
+assert.doesNotMatch(sanitizeMailDisplayName("Acme \u202eevil.example\u202c Ltd"), /evil/i, "bidi controls dropped");
+assert.equal(sanitizeMailDisplayName("Acme /login/reset Ltd"), "Acme Ltd", "path leftover");
+assert.equal(sanitizeMailDisplayName("Acme :8443/x Ltd"), "Acme Ltd", "port/path leftover");
+assert.equal(sanitizeMailDisplayName("Acme mailto: Ltd"), "Acme Ltd", "mailto: leftover");
+assert.equal(sanitizeMailDisplayName("Acme ftp:// /file Ltd"), "Acme Ltd", "ftp leftover and /file");
+assert.equal(sanitizeMailDisplayName("Acme b\u00fccher.example Ltd"), "Acme Ltd", "IDN domain");
+assert.equal(sanitizeMailDisplayName("Acme\u0000 Co"), "Acme Co", "NUL and other C0 are stripped");
+assert.equal(sanitizeMailDisplayName("Acme\u0007 Drilling"), "Acme Drilling", "other C0 stripped");
+assert.equal(sanitizeMailDisplayName("Acme Inc."), "Acme Inc.");
+assert.equal(sanitizeMailDisplayName("St. Louis Drilling"), "St. Louis Drilling");
+
+console.log("invite mail name sanitise passed: links stripped, 80 cap after cleanup, subject and fields plain text, HTML escaped once at the mailer, F-CC4 forms stripped");
