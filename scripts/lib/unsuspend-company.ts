@@ -19,7 +19,7 @@ export type UnsuspendResult = {
   toStatus: "ACTIVE";
   reason: string;
   forced: boolean;
-  lockedReason: string | null;
+  lockedReason: "NON_PAYMENT" | null;
 };
 
 async function priorLockedReason(db: PrismaClient, company: { id: string; lockedReason: string | null }): Promise<string | null> {
@@ -42,7 +42,7 @@ function asSnapshot(company: {
   id: string;
   status: string;
   lockedAt: Date | null;
-  lockedReason: string | null;
+  lockedReason: "NON_PAYMENT" | null;
   planCode: string | null;
   planInterval: string | null;
   trialStartedAt: Date | null;

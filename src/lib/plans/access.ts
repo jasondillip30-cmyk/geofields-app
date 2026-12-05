@@ -161,7 +161,7 @@ export function planLockAfterUnsuspend(
   now: Date,
   flagOn: boolean,
   priorLockedReason: string | null = row.lockedReason
-): { lockedAt: Date | null; lockedReason: string | null } {
+): { lockedAt: Date | null; lockedReason: "NON_PAYMENT" | null } {
   if (!flagOn) return { lockedAt: null, lockedReason: null };
   const access = companyAccess(
     {
