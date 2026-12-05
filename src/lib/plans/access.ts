@@ -37,6 +37,21 @@ export type CompanyAccess =
 
 export type WriteDecision = { ok: boolean; status: number; code?: string; message?: string };
 
+export class PlanDomainError extends Error {
+  constructor(message: string, public status = 400) {
+    super(message);
+    this.name = "PlanDomainError";
+  }
+}
+
+export function planRouteError(error: unknown, fallback: string) {
+  if (error instanceof PlanDomainError) {
+    return { message: error.message, status: error.status };
+  }
+  return { message: fallback, status: 400 };
+}
+
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function defaultSingleCompanyPilot(_now: Date): CompanyPlanSnapshot {
@@ -95,20 +110,20 @@ export function daysLeftFrom(access: CompanyAccess, now: Date): number | null {
 }
 
 export function startTrial(row: CompanyPlanSnapshot, planCode: string, interval: PlanInterval, activeRigs: number, now: Date): CompanyPlanSnapshot {
-  if (row.status !== "ACTIVE") throw new Error("This company is not available.");
-  if (row.lockedReason === "NON_PAYMENT") throw new Error("This company is locked for non-payment.");
-  if (row.paidAt) throw new Error("This company is already marked paid.");
-  if (row.trialStartedAt) throw new Error("This company has already used its self-serve trial.");
+  if (row.status !== "ACTIVE") throw new PlanDomainError("This company is not available.");
+  if (row.lockedReason === "NON_PAYMENT") throw new PlanDomainError("This company is locked for non-payment.");
+  if (row.paidAt) throw new PlanDomainError("This company is already marked paid.");
+  if (row.trialStartedAt) throw new PlanDomainError("This company has already used its self-serve trial.");
   if (row.planCode === "pilot" && (!row.pilotEndsAt || row.pilotEndsAt.getTime() > now.getTime())) {
-    throw new Error("This company is on the complimentary pilot.");
+    throw new PlanDomainError("This company is on the complimentary pilot.");
   }
   if (!selfServeTrialCodes().includes(planCode as PricedPlanCode)) {
-    throw new Error("Business and Enterprise go to a Book a demo / guided pilot instead of a self-serve trial.");
+    throw new PlanDomainError("Business and Enterprise go to a Book a demo / guided pilot instead of a self-serve trial.");
   }
   const cap = planByCode(planCode).rigCap;
-  if (cap != null && activeRigs > cap) throw new Error(`This plan allows up to ${cap} rigs. Remove rigs or upgrade to a larger plan.`);
+  if (cap != null && activeRigs > cap) throw new PlanDomainError(`This plan allows up to ${cap} rigs. Remove rigs or upgrade to a larger plan.`);
   const already = companyAccess(row, now, true);
-  if (already.kind === "trial") throw new Error("A trial is already in progress.");
+  if (already.kind === "trial") throw new PlanDomainError("A trial is already in progress.");
   return {
     ...row,
     planCode,
@@ -120,10 +135,10 @@ export function startTrial(row: CompanyPlanSnapshot, planCode: string, interval:
 }
 
 export function extendTrial(row: CompanyPlanSnapshot, now: Date): CompanyPlanSnapshot {
-  if (row.status !== "ACTIVE") throw new Error("This company is not available.");
-  if (row.lockedReason === "NON_PAYMENT") throw new Error("This company is locked for non-payment.");
-  if (row.trialExtensionUsedAt) throw new Error("The trial extension has already been used once.");
-  if (!row.trialEndsAt) throw new Error("There is no trial to extend.");
+  if (row.status !== "ACTIVE") throw new PlanDomainError("This company is not available.");
+  if (row.lockedReason === "NON_PAYMENT") throw new PlanDomainError("This company is locked for non-payment.");
+  if (row.trialExtensionUsedAt) throw new PlanDomainError("The trial extension has already been used once.");
+  if (!row.trialEndsAt) throw new PlanDomainError("There is no trial to extend.");
   const from = row.trialEndsAt.getTime() > now.getTime() ? row.trialEndsAt : now;
   return {
     ...row,

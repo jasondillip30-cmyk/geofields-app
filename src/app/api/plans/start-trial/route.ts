@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { withCompanyRequest } from "@/lib/db/company-context";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { isCompanyPlansEnabled } from "@/lib/feature-flags";
+import { planRouteError } from "@/lib/plans/access";
 import { startCompanyTrial } from "@/lib/plans/company-plans";
 import { isPricedPlanCode, type PlanInterval } from "@/lib/plans/catalog";
 
@@ -18,8 +19,8 @@ async function handlePOST(request: NextRequest) {
     const row = await startCompanyTrial(auth.session.companyId, planCode, interval as PlanInterval, { id: auth.session.userId, name: auth.session.name });
     return NextResponse.json({ data: row }, { status: 201 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not start the trial.";
-    return NextResponse.json({ message }, { status: 400 });
+    const { message, status } = planRouteError(error, "Could not start the trial.");
+    return NextResponse.json({ message }, { status });
   }
 }
 

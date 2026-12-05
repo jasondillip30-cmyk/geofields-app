@@ -15,6 +15,8 @@ import {
   defaultSingleCompanyPilot,
   evaluateWrite,
   choosePlanAdminRedirect,
+  planRouteError,
+  PlanDomainError,
   extendTrial,
   rigCapRefusal,
   startTrial,
@@ -134,6 +136,8 @@ assert.equal(rigCapRefusal(base({ planCode: "professional", paidAt: now }), 10),
 assert.ok(rigCapRefusal(base({ planCode: "professional", paidAt: now }), 11));
 
 assert.equal(evaluateWrite(trial, now, false, "POST", "/api/drill-reports").ok, true, "guards are off when the flag is off");
+assert.equal(planRouteError(new PlanDomainError("This company is locked for non-payment."), "fallback").message, "This company is locked for non-payment.");
+assert.equal(planRouteError(new Error("P1014 secret detail"), "Could not update billing state.").message, "Could not update billing state.");
 
 // Unsuspend restores ACTIVE sessions but re-applies the plan read-only lock when the plan rules require it.
 const expiredThenSuspended = { ...expired, status: "SUSPENDED" as const, lockedAt: now, lockedReason: "MANUAL" };

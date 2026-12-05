@@ -9,6 +9,7 @@ import {
   applyMarkPaid,
   applyMarkUnpaid,
   companyAccess,
+  PlanDomainError,
   defaultSingleCompanyPilot,
   extendTrial,
   startTrial,
@@ -36,7 +37,7 @@ function asSnapshot(row: CompanyPlanSnapshot): CompanyPlanSnapshot {
 
 export async function loadCompanyPlan(companyId: string, now = new Date()): Promise<CompanyPlanSnapshot> {
   const row = await unscopedPrisma.company.findUnique({ where: { id: companyId }, select: SELECT });
-  if (!row) throw new Error("Company not found.");
+  if (!row) throw new PlanDomainError("Company not found.");
   if (companyId === SINGLE_COMPANY_ID && !row.planCode) {
     const seeded = defaultSingleCompanyPilot(now);
     await unscopedPrisma.company.update({
@@ -55,7 +56,7 @@ async function save(companyId: string, next: CompanyPlanSnapshot, audit: { actio
     await tx.$queryRaw`SELECT id FROM "Company" WHERE id = ${companyId} FOR UPDATE`;
     const current = await tx.company.findUniqueOrThrow({ where: { id: companyId }, select: { status: true } });
     if (TERMINAL_STATUS.has(current.status) && next.status !== current.status) {
-      throw new Error(
+      throw new PlanDomainError(
         current.status === "SUSPENDED"
           ? "Refusing to mark paid: this company is suspended."
           : `Refusing to mark paid: this company is ${current.status.toLowerCase()}.`
@@ -77,13 +78,13 @@ async function save(companyId: string, next: CompanyPlanSnapshot, audit: { actio
         where: { id: companyId, status: current.status as "SUSPENDED" | "OFFBOARDING" | "DELETED" },
         data
       });
-      if (result.count !== 1) throw new Error("Refusing to mark paid: this company changed while the update ran.");
+      if (result.count !== 1) throw new PlanDomainError("Refusing to mark paid: this company changed while the update ran.");
     } else {
       const result = await tx.company.updateMany({
         where: { id: companyId, status: { notIn: ["SUSPENDED", "OFFBOARDING", "DELETED"] } },
         data: { ...data, status: next.status as "ACTIVE" | "PENDING_PAYMENT" | "LOCKED_UNPAID" }
       });
-      if (result.count !== 1) throw new Error("Refusing to mark paid: this company changed while the update ran.");
+      if (result.count !== 1) throw new PlanDomainError("Refusing to mark paid: this company changed while the update ran.");
     }
     await tx.auditLog.create({
       data: {
@@ -116,7 +117,9 @@ export async function extendCompanyTrial(companyId: string, actor: { id?: string
 }
 
 export async function requestInvoice(companyId: string, planCode: string, interval: PlanInterval, actor: { accountId?: string; name?: string }) {
-  if (!isPricedPlanCode(planCode)) throw new Error("Choose a priced plan to request an invoice.");
+  if (!isPricedPlanCode(planCode)) throw new PlanDomainError("Choose a priced plan to request an invoice.");
+  const open = await prisma.invoiceRequest.findFirst({ where: { status: "open" }, select: { id: true } });
+  if (open) throw new PlanDomainError("You already have an open invoice request.", 409);
   const created = await prisma.invoiceRequest.create({
     data: { planCode, planInterval: interval, status: "open", requestedByName: actor.name ?? null, requestedByAccountId: actor.accountId ?? null }
   });
@@ -129,6 +132,13 @@ export async function requestInvoice(companyId: string, planCode: string, interv
     actor: { name: actor.name ?? "plans", role: null }
   });
   return created;
+}
+
+export async function listCompanyInvoiceRequests() {
+  return prisma.invoiceRequest.findMany({
+    orderBy: { createdAt: "desc" },
+    select: { id: true, planCode: true, planInterval: true, status: true, createdAt: true, resolvedAt: true }
+  });
 }
 
 export async function listOpenInvoiceRequests() {
@@ -147,9 +157,9 @@ async function resolveOpenInvoices(companyId: string, resolvedByName: string, no
 }
 
 function refuseTerminal(status: string, verb: "paid" | "unpaid") {
-  if (status === "SUSPENDED") throw new Error(`Refusing to mark ${verb}: this company is suspended.`);
+  if (status === "SUSPENDED") throw new PlanDomainError(`Refusing to mark ${verb}: this company is suspended.`);
   if (status === "OFFBOARDING" || status === "DELETED") {
-    throw new Error(`Refusing to mark ${verb}: this company is ${status.toLowerCase()}.`);
+    throw new PlanDomainError(`Refusing to mark ${verb}: this company is ${status.toLowerCase()}.`);
   }
 }
 

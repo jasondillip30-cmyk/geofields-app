@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { withCompanyRequest } from "@/lib/db/company-context";
 import { isCompanyPlansEnabled } from "@/lib/feature-flags";
+import { planRouteError } from "@/lib/plans/access";
 import { extendCompanyTrial } from "@/lib/plans/company-plans";
 import { requirePlatformAdmin } from "@/lib/plans/platform-admin";
 
@@ -16,8 +17,8 @@ async function handlePOST(request: NextRequest) {
     const row = await extendCompanyTrial(companyId, { id: auth.accountId, name: auth.name });
     return NextResponse.json({ data: row });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not extend the trial.";
-    return NextResponse.json({ message }, { status: 400 });
+    const { message, status } = planRouteError(error, "Could not extend the trial.");
+    return NextResponse.json({ message }, { status });
   }
 }
 

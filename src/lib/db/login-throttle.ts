@@ -473,3 +473,20 @@ export async function reserveCompanyCreate(keys: { account: string; ip: string |
   if (keys.ip) caps.set(keys.ip, COMPANY_CREATE_THROTTLE.maxPerIp);
   return reserveThrottleKeys(caps, COMPANY_CREATE_THROTTLE.windowMs, COMPANY_CREATE_THROTTLE.windowMs, random);
 }
+
+export const INVOICE_REQUEST_THROTTLE = { windowMs: 15 * 60 * 1000, maxPerCompany: 5, maxPerIp: 10 } as const;
+export const INVOICE_REQUEST_THROTTLED_MESSAGE = "Too many invoice requests. Try again later.";
+
+export function invoiceRequestThrottleKeys(input: { companyId: string; ip: string | null | undefined }) {
+  const ip = throttleIpBucket(input.ip);
+  return {
+    company: "ir:" + sha256(`v2|invoice-request|company|${input.companyId}`),
+    ip: ip ? "iri:" + sha256(`v2|invoice-request|ip|${ip}`) : null
+  };
+}
+
+export async function reserveInvoiceRequest(keys: { company: string; ip: string | null }, random: () => number = Math.random): Promise<boolean> {
+  const caps = new Map<string, number>([[keys.company, INVOICE_REQUEST_THROTTLE.maxPerCompany]]);
+  if (keys.ip) caps.set(keys.ip, INVOICE_REQUEST_THROTTLE.maxPerIp);
+  return reserveThrottleKeys(caps, INVOICE_REQUEST_THROTTLE.windowMs, INVOICE_REQUEST_THROTTLE.windowMs, random);
+}

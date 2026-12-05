@@ -26,6 +26,7 @@ import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 import { suspendCompany } from "./lib/suspend-company";
 import { unsuspendCompany } from "./lib/unsuspend-company";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
+import { invoiceRequestThrottleKeys, reserveInvoiceRequest } from "../src/lib/db/login-throttle";
 
 async function main() {
   assertMcTestDatabaseUrl();
@@ -112,6 +113,19 @@ async function main() {
 
     const invoice = await requestInvoiceRoute(fx.req("/api/plans/request-invoice", tAdmin, "POST", { planCode: "starter", interval: "monthly" }));
     assert.equal(invoice.status, 201, await invoice.clone().text());
+    const invoice2 = await requestInvoiceRoute(fx.req("/api/plans/request-invoice", tAdmin, "POST", { planCode: "professional", interval: "annual" }));
+    assert.equal(invoice2.status, 409, "one open invoice request per company: " + (await invoice2.clone().text()));
+    const mine = await (await import("../src/app/api/plans/request-invoice/route")).GET(fx.req("/api/plans/request-invoice", tAdmin));
+    assert.equal(mine.status, 200, await mine.clone().text());
+    const mineBody = await mine.json();
+    assert.equal(mineBody.data.length, 1);
+    assert.equal(mineBody.data[0].status, "open");
+    assert.equal(mineBody.data[0].planCode, "starter");
+    const keys = invoiceRequestThrottleKeys({ companyId: acme, ip: "203.0.113.9" });
+    let allowed = 0;
+    while (allowed < 20 && (await reserveInvoiceRequest(keys))) allowed += 1;
+    assert.ok(allowed >= 1 && allowed <= 5, "invoice request throttle caps attempts per company");
+    assert.equal(await reserveInvoiceRequest(keys), false);
 
     const pwdOnly = await listInvoices(new NextRequest("http://localhost/api/platform/invoice-requests", { headers: { cookie: "gf_session=" + tPlatformPwd } }));
     assert.equal(pwdOnly.status, 403, "platform admins need TOTP in the session: " + (await pwdOnly.clone().text()));

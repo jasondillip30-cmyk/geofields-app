@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { withCompanyRequest } from "@/lib/db/company-context";
 import { setBillingProvider } from "@/lib/billing/provider";
 import { isCompanyPlansEnabled } from "@/lib/feature-flags";
+import { planRouteError } from "@/lib/plans/access";
 import { manualBillingProvider } from "@/lib/plans/company-plans";
 import { requirePlatformAdmin } from "@/lib/plans/platform-admin";
 
@@ -23,8 +24,8 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ com
     else return NextResponse.json({ message: "action must be mark_paid or mark_unpaid." }, { status: 400 });
     return NextResponse.json({ ok: true });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not update billing state.";
-    return NextResponse.json({ message }, { status: 400 });
+    const { message, status } = planRouteError(error, "Could not update billing state.");
+    return NextResponse.json({ message }, { status });
   }
 }
 

@@ -2,14 +2,18 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { withCompanyRequest } from "@/lib/db/company-context";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { loginClientIp, invoiceRequestThrottleKeys, reserveInvoiceRequest, INVOICE_REQUEST_THROTTLED_MESSAGE } from "@/lib/db/login-throttle";
 import { isCompanyPlansEnabled } from "@/lib/feature-flags";
 import { isPricedPlanCode, type PlanInterval } from "@/lib/plans/catalog";
 import { requestInvoice } from "@/lib/plans/company-plans";
+import { planRouteError } from "@/lib/plans/access";
 
 async function handlePOST(request: NextRequest) {
   if (!isCompanyPlansEnabled()) return NextResponse.json({ message: "Not found." }, { status: 404 });
   const auth = await requireApiPermission(request, "settings:manage");
   if (!auth.ok) return auth.response;
+  const allowed = await reserveInvoiceRequest(invoiceRequestThrottleKeys({ companyId: auth.session.companyId, ip: loginClientIp(request) }));
+  if (!allowed) return NextResponse.json({ message: INVOICE_REQUEST_THROTTLED_MESSAGE }, { status: 429 });
   const body = await request.json().catch(() => null);
   const planCode = typeof body?.planCode === "string" ? body.planCode : "";
   const interval = body?.interval === "annual" ? "annual" : "monthly";
@@ -20,9 +24,19 @@ async function handlePOST(request: NextRequest) {
       data: { id: row.id, message: "We'll contact you to invoice. No payment was taken." }
     }, { status: 201 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not record the invoice request.";
-    return NextResponse.json({ message }, { status: 400 });
+    const { message, status } = planRouteError(error, "Could not record the invoice request.");
+    return NextResponse.json({ message }, { status });
   }
 }
 
+async function handleGET(request: NextRequest) {
+  if (!isCompanyPlansEnabled()) return NextResponse.json({ message: "Not found." }, { status: 404 });
+  const auth = await requireApiPermission(request, "settings:manage");
+  if (!auth.ok) return auth.response;
+  const { listCompanyInvoiceRequests } = await import("@/lib/plans/company-plans");
+  const rows = await listCompanyInvoiceRequests();
+  return NextResponse.json({ data: rows });
+}
+
 export const POST = withCompanyRequest(handlePOST);
+export const GET = withCompanyRequest(handleGET);
