@@ -1,5 +1,6 @@
 // Plans config and ENABLE_COMPANY_PLANS (OFF by default). No database.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 
 import { isCompanyPlansEnabled } from "../src/lib/feature-flags";
 import {
@@ -51,4 +52,19 @@ const codes = PLAN_CATALOG.map((p) => p.code) as PlanCode[];
 assert.deepEqual(codes.filter((c) => c !== "pilot").sort(), ["business", "enterprise", "professional", "starter"]);
 for (const plan of PLAN_CATALOG) assert.equal(plan.currency, "USD");
 
-console.log("plans config + ENABLE_COMPANY_PLANS passed: OFF by default, Atlas prices, 15% annual, self-serve trial on Starter and Professional only");
+const choosePage = fs.readFileSync("src/app/choose-plan/page.tsx", "utf8");
+assert.match(choosePage, /\bnotFound\s*\(/);
+assert.doesNotMatch(choosePage, /^\s*"use client"/m, "choose-plan must be a server component so notFound() can return a real 404");
+const invoicesPage = fs.readFileSync("src/app/platform/invoices/page.tsx", "utf8");
+assert.match(invoicesPage, /\bnotFound\s*\(/);
+assert.doesNotMatch(invoicesPage, /^\s*"use client"/m, "platform invoices must be a server component so notFound() can return a real 404");
+const settingsPage = fs.readFileSync("src/app/settings/page.tsx", "utf8");
+assert.match(settingsPage, /isCompanyPlansEnabled\(\) \? <PlanSettingsCard/);
+assert.doesNotMatch(settingsPage, /^\s*"use client"/m);
+const chooseForm = fs.readFileSync("src/app/choose-plan/choose-plan-form.tsx", "utf8");
+assert.match(chooseForm, /access\.kind === "pilot" \|\| data\.access\.kind === "paid"/, "no trial button for pilot or paid companies");
+assert.doesNotMatch(chooseForm, /Request 30-day extension/);
+assert.match(chooseForm, /Pilot/);
+assert.match(fs.readFileSync("docs/company-plans.md", "utf8"), /404 Not found/);
+
+console.log("plans config + ENABLE_COMPANY_PLANS passed: OFF by default, Atlas prices, 15% annual, self-serve trial on Starter and Professional only, flag-off 404, no trial button on pilot/paid");
