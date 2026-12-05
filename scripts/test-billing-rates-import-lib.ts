@@ -82,9 +82,13 @@ assert.deepEqual([p.errors.length, p.skipped, p.held, p.toAddRates.length], [0, 
 p = buildRatePlan(sheet([R(), R({ row: "r0002" })]), existing());
 assert.deepEqual([p.errors.length, p.toAddRates.length, p.duplicates], [0, 1, ["r0002"]]);
 p = buildRatePlan(sheet([R(), R({ row: "r0002", rate: "90" })]), existing());
-assert.match(p.errors[0].message, /only one line per item code/);
+assert.match(p.errors[0].message, /different line for this item code and start date/);
 p = buildRatePlan(sheet([R(), R({ row: "r0002", effectiveFrom: "2022-01-01" })]), existing());
-assert.match(p.errors[0].message, /only one line per item code/, "a second dated line for one code cannot be stored while the old unique stays");
+assert.deepEqual([p.errors.length, p.toAddRates.map((a) => [a.row, a.effectiveFrom])], [0, [["r0001", null], ["r0002", "2022-01-01"]]], "dated rate history: a second line for one code on a NEW start date is added");
+p = buildRatePlan(sheet([R({ effectiveFrom: "2022-01-01" }), R({ row: "r0002", effectiveFrom: "2022-01-01", rate: "90" })]), existing());
+assert.match(p.errors[0].message, /different line for this item code and start date/, "same code and start date with different values inside the sheet is still an error");
+p = buildRatePlan(sheet([R(), R({ row: "r0002", effectiveFrom: "2020-01-01", rate: "90" })]), existing());
+assert.match(p.errors[0].message, /different line for this item code and start date/, "a blank start and the explicit project start date are the SAME line");
 // a known unit that is not the built-in unit is REVIEW, not written
 p = buildRatePlan(sheet([R({ unit: "hr" })]), existing());
 assert.deepEqual([p.errors.length, p.unitReview, p.toAddRates.length], [0, [{ row: "r0001", itemCode: "METER_DRILLED" }], 0]);
@@ -99,7 +103,22 @@ assert.deepEqual([p.exists, p.differs, p.toAddRates.length], [["r0001"], [], 0],
 p = buildRatePlan(sheet([R({ rate: "90" })]), existing({ rates: [stored()] }));
 assert.deepEqual([p.exists, p.differs, p.toAddRates.length], [[], [{ row: "r0001", what: "rate", itemCode: "METER_DRILLED" }], 0], "a different stored rate is never overwritten");
 p = buildRatePlan(sheet([R({ effectiveFrom: "2021-01-01" })]), existing({ rates: [stored()] }));
-assert.equal(p.differs.length, 1, "different effective date: review");
+assert.deepEqual([p.differs.length, p.toAddRates.map((a) => a.effectiveFrom)], [0, ["2021-01-01"]], "a NEW start date for a stored code inserts a history line (the stored line is untouched)");
+p = buildRatePlan(sheet([R({ effectiveFrom: "2021-01-01", rate: "90" })]), existing({ rates: [stored(), stored({ effectiveFrom: "2021-01-01" })] }));
+assert.deepEqual([p.differs, p.toAddRates.length, p.exists], [[{ row: "r0001", what: "rate", itemCode: "METER_DRILLED" }], 0, []], "the SAME start date with a different value stays REVIEW");
+p = buildRatePlan(sheet([R({ effectiveFrom: "2021-01-01" })]), existing({ rates: [stored(), stored({ effectiveFrom: "2021-01-01" })] }));
+assert.deepEqual([p.exists, p.differs.length, p.toAddRates.length], [["r0001"], 0, 0], "the same start date and the same value is a no-op");
+p = buildRatePlan(sheet([R({ effectiveFrom: "2021-01-01", rate: "90" })]), existing({ rates: [stored()] }));
+assert.deepEqual([p.differs.length, p.toAddRates.map((a) => [a.effectiveFrom, a.unitRate])], [0, [["2021-01-01", "90"]]], "a later line with a different rate is the point of history: inserted");
+p = buildRatePlan(sheet([R({ effectiveFrom: "2020-01-01" })]), existing({ rates: [stored()] }));
+assert.deepEqual([p.exists, p.toAddRates.length], [["r0001"], 0], "an explicit project-start date equals a stored blank start (same line, same value)");
+p = buildRatePlan(sheet([R({ effectiveFrom: "2020-01-01", rate: "90" })]), existing({ rates: [stored()] }));
+assert.deepEqual([p.differs.length, p.toAddRates.length], [1, 0], "an explicit project-start date with a different value than the stored blank start stays REVIEW (never two lines on one start day)");
+p = buildRatePlan(sheet([R({ effectiveFrom: "2021-06-01", effectiveTo: "2021-06-30", rate: "99" })]), existing({ rates: [stored(), stored({ effectiveFrom: "2021-01-01", unitRate: "88" })] }));
+assert.deepEqual([p.differs.length, p.toAddRates.length], [0, 1], "an exception window inside an earlier open line is a new start date: inserted (overlap is allowed; the latest start wins)");
+// other codes and other projects never collide with a code's history
+p = buildRatePlan(sheet([R({ itemCode: "WORK_TIME", unit: "hr", rate: "40", effectiveFrom: "2021-01-01" })]), existing({ rates: [stored({ effectiveFrom: "2021-01-01" })] }));
+assert.deepEqual([p.differs.length, p.toAddRates.length], [0, 1], "a stored date for METER_DRILLED does not collide with WORK_TIME");
 p = buildRatePlan(sheet([R({ unit: "hr", itemCode: "WORK_TIME", rate: "40" })]), existing({ rates: [stored({ itemCode: "WORK_TIME", unit: "hour", unitRate: 40 })] }));
 assert.deepEqual(p.exists, ["r0001"]);
 // non-USD
@@ -147,7 +166,7 @@ assert.deepEqual([p.errors, p.toAddRates.length, p.duplicates], [[], 1, ["r0002"
 p = buildRatePlan(sheet([R({ rate: "70.00" }), R({ row: "r0002", rate: "70" })]), existing());
 assert.deepEqual([p.errors.length, p.duplicates], [0, ["r0002"]]);
 p = buildRatePlan(sheet([R({ rate: "70.00" }), R({ row: "r0002", rate: "70.01" })]), existing());
-assert.match(p.errors[0].message, /only one line per item code/, "a real difference is still a conflict");
+assert.match(p.errors[0].message, /different line for this item code and start date/, "a real difference is still a conflict");
 p = buildRatePlan(sheet([R({ itemCode: "METER_DRILLED_0_50", depthFrom: "0", depthTo: "50.0" }), R({ row: "r0002", itemCode: "METER_DRILLED_0_50", depthFrom: "0.00", depthTo: "50" })]), existing());
 assert.deepEqual([p.errors.length, p.duplicates, p.toAddRates[0].depthTo], [0, ["r0002"], "50"]);
 p = buildRatePlan(sheet([R({ rate: "230000.00", currency: "TZS" })]), existing({ rates: [stored({ unitRate: 100, originalAmount: "230000", originalCurrency: "TZS", fxRate: "2300" })] }));

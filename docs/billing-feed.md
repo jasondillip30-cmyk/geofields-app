@@ -7,7 +7,7 @@ and screen do not return it (a later cost-visibility toggle decides who may see 
 ## Schema (migration `20261204150000_wave2_billing_feed`, additive; rollback in `prisma/rollback/`)
 - `ProjectBillingRateItem`: `effectiveFrom` / `effectiveTo` (DATE, NULL from = project start, NULL to = open-ended), FX provenance
   (`originalAmount`, `originalCurrency`, `fxRate`, `fxRateDate`, `fxSource`), CHECK to >= from, unique (projectId, itemCode, effectiveFrom).
-  The old unique (projectId, itemCode) stays until a contract step drops it, so for now one line per code.
+  The old unique (projectId, itemCode) was dropped by `20261204180000_wave2_rate_history`: a code can now have several dated lines (see `docs/billing-rate-history.md`).
 - `DrillingSummary.billableBasis` (`LINES` / `PER_METER` / `DAY_RATE` / `LUMP_SUM` / `NONE`; NULL = never priced). `DrillingSummary_billing_check`
   (imported only, amount >= 0, known basis, NULL basis => amount 0) replaces `DrillingSummary_entry_check` (which forced amount 0).
 - `DrillingSummary_refuse_update`: same audited replace path; additionally a priced amount/basis changes only together with a measured field

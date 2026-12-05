@@ -43,8 +43,7 @@ with the FX rate for its effective date (`FxLookup`: units of currency per USD, 
 the rate is booked. On this build no FX source is wired into the CLI (the `FxRate` table lives on `feat/wave2-fxrate`, not merged here), so every non-USD row is withheld
 until it is; the converter and provenance storage are covered by tests with an injected lookup.
 
-**One line per item code (for now).** The old unique `(projectId, itemCode)` still exists (the billing-feed migration keeps it until a contract step drops it). So a stored line
-for the same code that differs in rate, unit or dates is a REVIEW row (`differsFromStored`), and two different lines for one code in the sheet are an ERROR.
+**Dated rate history.** A code may have several lines, one per start date (blank start = the project start date). A line whose start date is new for that code is **added** (it supersedes the earlier line from that date; nothing stored is changed). A line on a start date the code already has: same values = `alreadyStored` (no-op); different values = REVIEW (`differsFromStored`, never written). A blank start and an explicit project-start date are the same line. In the sheet, two rows for one code and start date must match (an exact repeat is a duplicate, a different one is an ERROR). Overlapping windows are allowed; the rate in force is the latest start (`docs/billing-rate-history.md`). Needs migration `20261204180000_wave2_rate_history` applied first.
 
 ## Sign-off, audit, manifest
 - `--execute` always needs `--actor` (an active Admin of that company, exact email) and `--sign-off`. The code binds the sheet **and** the plan (rows, values, converted

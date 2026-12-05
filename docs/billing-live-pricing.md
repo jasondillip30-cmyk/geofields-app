@@ -32,3 +32,5 @@ Same item code, active, `effectiveFrom <= D` (**NULL = the project start date**)
 Money in the list, stats, POST echo and PATCH echo is redacted exactly as before by `redactCostFields` when costs are OFF for the role (`test-mc-live-pricing-db` asserts the Manager's list equals the Admin's list run through `redactCostFields`, and the POST/PATCH/audit responses carry no amounts). The cost toggle (feat/wave2-cost-toggle) is untouched. The audit `after` payload gained `billableBasis` (a cost key, hidden from roles with costs OFF) and `unpriced` (item codes and the before-start flag only, not hidden).
 
 Tests: `scripts/test-billing-live-pricing-lib.ts` (pure), `scripts/test-mc-live-pricing-db.ts` (routes on Postgres).
+
+**Dated rate history.** With several lines per code (`20261204180000_wave2_rate_history`) the rate in force is still exactly one line per code: the latest start wins; see `docs/billing-rate-history.md`.
