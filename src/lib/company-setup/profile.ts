@@ -3,6 +3,8 @@
 // read-only on the scoped client, written once at creation by src/lib/auth/accounts/company-create.ts).
 import type { CompanyStatus } from "@prisma/client";
 
+import { isIso3166Alpha2 } from "@/lib/company-setup/iso-3166-1-alpha-2";
+
 /**
  * The status a self-serve company starts in. Jason, Dec 5: "New companies start active with no payment lock for
  * now". Spec multi-company.md 3.6 originally said PENDING_PAYMENT; change this one constant to go back.
@@ -12,7 +14,7 @@ export const NEW_COMPANY_INITIAL_STATUS: CompanyStatus = "ACTIVE";
 export const COMPANY_CURRENCIES = ["USD", "TZS"] as const;
 export type CompanyCurrency = (typeof COMPANY_CURRENCIES)[number];
 
-/** Countries offered in the form (ISO 3166-1 alpha-2). Any other valid two-letter code is accepted too. */
+/** Countries offered in the form. The API accepts any officially assigned ISO 3166-1 alpha-2 code (F-CC5). */
 export const COMPANY_COUNTRY_OPTIONS: ReadonlyArray<{ code: string; name: string }> = [
   { code: "TZ", name: "Tanzania" }, { code: "KE", name: "Kenya" }, { code: "UG", name: "Uganda" }, { code: "RW", name: "Rwanda" },
   { code: "BI", name: "Burundi" }, { code: "CD", name: "DR Congo" }, { code: "ZM", name: "Zambia" }, { code: "MW", name: "Malawi" },
@@ -74,7 +76,7 @@ export function parseCompanyDetails(body: unknown): { ok: true; value: CompanyDe
   const name = errors.name ? null : text(record.name, NAME_MAX);
   if (!errors.name && (!name || name.length < 2)) errors.name = "Enter the company name (2 to 120 characters).";
   const countryRaw = typeof record.country === "string" ? record.country.trim().toUpperCase() : "";
-  if (!/^[A-Z]{2}$/.test(countryRaw)) errors.country = "Choose the country.";
+  if (!isIso3166Alpha2(countryRaw)) errors.country = "Choose the country.";
   const currency = typeof record.defaultCurrency === "string" ? record.defaultCurrency.trim().toUpperCase() : "";
   if (!(COMPANY_CURRENCIES as readonly string[]).includes(currency)) errors.defaultCurrency = "Choose USD or TZS.";
   const timezone = typeof record.timezone === "string" ? record.timezone.trim() : "";

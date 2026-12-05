@@ -3,7 +3,8 @@
 // default, and the wizard state machine (details never skippable, skip/resume, import marker, checklist totals).
 import assert from "node:assert/strict";
 
-import { companyCodeFromName, companyNameKey, NEW_COMPANY_INITIAL_STATUS, parseCompanyDetails, readCompanyProfile } from "../src/lib/company-setup/profile";
+import { COMPANY_COUNTRY_OPTIONS, companyCodeFromName, companyNameKey, NEW_COMPANY_INITIAL_STATUS, parseCompanyDetails, readCompanyProfile } from "../src/lib/company-setup/profile";
+import { ISO_3166_1_ALPHA_2, isIso3166Alpha2 } from "../src/lib/company-setup/iso-3166-1-alpha-2";
 import { applySetupAction, buildSetupChecklist, EMPTY_SETUP_WIZARD_STATE, OPTIONAL_SETUP_STEPS, parseSetupWizardState } from "../src/lib/company-setup/wizard";
 import { isCompanySignupEnabled } from "../src/lib/feature-flags";
 
@@ -23,6 +24,18 @@ assert.equal(bad.ok, false);
 if (!bad.ok) assert.deepEqual(Object.keys(bad.errors).sort(), ["country", "defaultCurrency", "name", "timezone"]);
 assert.equal(parseCompanyDetails(null).ok, false);
 assert.equal(parseCompanyDetails({ name: "Acme", country: "TZ", defaultCurrency: "TZS", timezone: "UTC" }).ok, true);
+
+for (const code of ["ZZ", "XX", "AA", "UK", "EU", "T1"]) {
+  const got = parseCompanyDetails({ name: "Acme", country: code, defaultCurrency: "TZS", timezone: "UTC" });
+  assert.equal(got.ok, false, `country ${code} is not an official ISO 3166-1 alpha-2 code`);
+  if (!got.ok) assert.ok(got.errors.country);
+}
+for (const code of ["TZ", "KE", "GB", "US", "CD", "ZA"]) {
+  assert.equal(parseCompanyDetails({ name: "Acme", country: code, defaultCurrency: "TZS", timezone: "UTC" }).ok, true, code);
+}
+assert.equal(ISO_3166_1_ALPHA_2.length, 249);
+assert.equal(new Set(ISO_3166_1_ALPHA_2).size, 249, "no duplicate codes");
+for (const { code } of COMPANY_COUNTRY_OPTIONS) assert.ok(isIso3166Alpha2(code), `UI country ${code} is official`);
 const validBase = { country: "TZ", defaultCurrency: "TZS", timezone: "UTC" };
 const controlNames = [
   "Delta \u001b[2J\u001b[31mRED\u001b[0m Ltd",
