@@ -28,6 +28,7 @@ import { canAccess } from "../src/lib/auth/permissions";
 import { canAccessWithCosts, DEFAULT_COST_VISIBILITY, redactCostFields } from "../src/lib/cost-visibility";
 import fs from "node:fs";
 import { projectPageMoney, rigFinancialsVisible } from "../src/lib/cost-visibility-pages";
+import { dashboardFinancialKpiValues, normalizeDashboardSummaryPayload } from "../src/components/dashboard/company-dashboard-helpers";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
 
@@ -222,6 +223,9 @@ async function main() {
     assert.deepEqual(moneyLeaves(dash.body), [], "dashboard with costs OFF: no money in any numeric leaf");
     assert.doesNotMatch(JSON.stringify(dash.body), /4321|5555|7351|Profit|recognizedSpend|categoryTotals|profitForecast|contractRate|"hidden"/, "money blocks are dropped on the server, not masked");
     assert.equal(dash.body!.snapshot.totalRigs >= 1, true, "operational numbers stay");
+    // Scout F-CT5: the client must not treat the omitted snapshot money as $0 / 0.0%.
+    const tilesOff = dashboardFinancialKpiValues(true, normalizeDashboardSummaryPayload(dash.body as never));
+    assert.deepEqual([tilesOff.hidden, tilesOff.revenue, tilesOff.expenses, tilesOff.profit, tilesOff.margin], [true, "Hidden", "Hidden", "Hidden", "Hidden"], "dashboard tiles with costs OFF");
     // the same calls work for an Admin whose costs are ON (company B's Admin has no data here, so check the projects list and invoices only)
     assert.equal((await as(adminB.id, "/api/projects", projectsApi.GET as never)).status, 200);
     assert.equal((await as(users.ADMIN.id, "/api/admin/cost-visibility", costRoute.GET as never)).status, 200, "the setting stays reachable");

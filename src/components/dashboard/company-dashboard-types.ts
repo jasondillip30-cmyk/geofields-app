@@ -18,6 +18,8 @@ export interface RecommendationItem {
 }
 
 export interface DashboardSummary {
+  /** Set when the server omitted money because costs are hidden (dec4 §1, Scout F-CT5). */
+  costsHidden?: boolean;
   snapshot: {
     totalClients: number;
     totalProjects: number;

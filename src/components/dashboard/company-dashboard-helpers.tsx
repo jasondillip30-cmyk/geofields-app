@@ -4,6 +4,7 @@ import {
 import type { DashboardSummary, RecommendationItem } from "./company-dashboard-types";
 import { emptySummary } from "./company-dashboard-types";
 import { localDateInputValue } from "@/lib/local-date";
+import { formatCurrency } from "@/lib/utils";
 
 export const recommendationToneClass: Record<RecommendationItem["tone"], string> = {
   danger: "border-red-200 bg-red-50 text-red-900",
@@ -89,13 +90,78 @@ export function isDashboardSummaryPayload(payload: unknown): payload is Partial<
   return true;
 }
 
+
+const MONEY_SNAPSHOT_KEYS = ["totalRevenue", "totalExpenses", "grossProfit"] as const;
+
+export const HIDDEN_FINANCIAL = "Hidden" as const;
+
+/** True when session costs are off, the server flagged costsHidden, or any snapshot money field was omitted (never treat a missing figure as 0). */
+export function dashboardHidesFinancials(
+  costsVisible: boolean | null | undefined,
+  payload: { costsHidden?: boolean; snapshot?: object | null }
+) {
+  if (costsVisible === false || payload.costsHidden === true) return true;
+  const snap = payload.snapshot;
+  if (snap && typeof snap === "object" && MONEY_SNAPSHOT_KEYS.some((key) => !(key in snap))) return true;
+  return false;
+}
+
+export type DashboardFinancialKpis =
+  | {
+      hidden: true;
+      revenue: typeof HIDDEN_FINANCIAL;
+      expenses: typeof HIDDEN_FINANCIAL;
+      profit: typeof HIDDEN_FINANCIAL;
+      margin: typeof HIDDEN_FINANCIAL;
+    }
+  | {
+      hidden: false;
+      revenue: string;
+      expenses: string;
+      profit: string;
+      margin: string;
+      profitTone: "good" | "danger";
+      marginTone: "good" | "warn" | "danger";
+    };
+
+/** Values for the Revenue / Expenses / Profit / Margin tiles. Hidden costs never render as $0 or 0.0%. */
+export function dashboardFinancialKpiValues(
+  costsVisible: boolean | null | undefined,
+  payload: { costsHidden?: boolean; snapshot?: { totalRevenue?: number; totalExpenses?: number; grossProfit?: number } | null }
+): DashboardFinancialKpis {
+  if (dashboardHidesFinancials(costsVisible, payload)) {
+    return {
+      hidden: true,
+      revenue: HIDDEN_FINANCIAL,
+      expenses: HIDDEN_FINANCIAL,
+      profit: HIDDEN_FINANCIAL,
+      margin: HIDDEN_FINANCIAL
+    };
+  }
+  const revenue = payload.snapshot?.totalRevenue ?? 0;
+  const expenses = payload.snapshot?.totalExpenses ?? 0;
+  const profit = payload.snapshot?.grossProfit ?? 0;
+  const marginPct = revenue <= 0 ? 0 : (profit / revenue) * 100;
+  return {
+    hidden: false,
+    revenue: formatCurrency(revenue),
+    expenses: formatCurrency(expenses),
+    profit: formatCurrency(profit),
+    margin: `${marginPct.toFixed(1)}%`,
+    profitTone: profit >= 0 ? "good" : "danger",
+    marginTone: marginPct >= 40 ? "good" : marginPct >= 15 ? "warn" : "danger"
+  };
+}
+
 export function normalizeDashboardSummaryPayload(payload: Partial<DashboardSummary>): DashboardSummary {
   const snapshot = payload.snapshot ?? {};
   const profitForecast: Partial<DashboardSummary["profitForecast"]> = payload.profitForecast ?? {};
+  const costsHidden = dashboardHidesFinancials(undefined, payload);
 
   return {
     ...emptySummary,
     ...payload,
+    costsHidden: costsHidden || undefined,
     snapshot: {
       ...emptySummary.snapshot,
       ...snapshot

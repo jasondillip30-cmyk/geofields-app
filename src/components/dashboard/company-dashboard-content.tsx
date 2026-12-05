@@ -19,8 +19,10 @@ import {
 } from "@/components/layout/analytics-empty-state";
 import { isDashboardSmartRecommendationsEnabled, isForecastingEnabled } from "@/lib/feature-flags";
 import { formatCurrency, formatNumber } from "@/lib/utils";
+import { useRole } from "@/components/layout/role-provider";
 import {
   buildDevFallbackSummary,
+  dashboardFinancialKpiValues,
   DashboardEmptyState,
   DashboardSummarySkeleton,
   extractRecommendationRigName,
@@ -314,6 +316,11 @@ export function CompanyDashboard() {
     };
   }, [loadSummary]);
 
+  const { costsVisible } = useRole();
+  const financialKpis = useMemo(
+    () => dashboardFinancialKpiValues(costsVisible, summary),
+    [costsVisible, summary]
+  );
   const leaderboardRows = useMemo(
     () =>
       summary.projectAssignments.map((project) => [
@@ -321,9 +328,9 @@ export function CompanyDashboard() {
         project.location,
         project.status,
         project.assignedRigCode,
-        project.contractRateLabel || `${project.contractRatePerM}/m`
+        financialKpis.hidden ? "Hidden" : project.contractRateLabel || `${project.contractRatePerM}/m`
       ]),
-    [summary.projectAssignments]
+    [financialKpis.hidden, summary.projectAssignments]
   );
   const rigForecastRows = useMemo(
     () =>
@@ -479,22 +486,6 @@ export function CompanyDashboard() {
     () => summary.rigStatusData.find((entry) => entry.status.toUpperCase() === "BREAKDOWN")?.value || 0,
     [summary.rigStatusData]
   );
-  const grossMarginPct = useMemo(() => {
-    const revenue = summary.snapshot?.totalRevenue ?? 0;
-    if (revenue <= 0) {
-      return 0;
-    }
-    return ((summary.snapshot?.grossProfit ?? 0) / revenue) * 100;
-  }, [summary.snapshot?.grossProfit, summary.snapshot?.totalRevenue]);
-  const grossMarginTone = useMemo<"good" | "warn" | "danger">(() => {
-    if (grossMarginPct >= 40) {
-      return "good";
-    }
-    if (grossMarginPct >= 15) {
-      return "warn";
-    }
-    return "danger";
-  }, [grossMarginPct]);
   const hasAnyOperationalData = useMemo(
     () =>
       summary.financialTrend.length > 0 ||
@@ -622,30 +613,30 @@ export function CompanyDashboard() {
               />
               <MetricCard
                 label={hasScopeFilters ? "Revenue (Scope)" : "Revenue"}
-                value={getScopedKpiValue(formatCurrency(summary.snapshot?.totalRevenue ?? 0), isFilteredEmpty)}
-                tone="good"
-                href={buildHref("/spending")}
+                value={financialKpis.hidden ? financialKpis.revenue : getScopedKpiValue(financialKpis.revenue, isFilteredEmpty)}
+                tone={financialKpis.hidden ? "neutral" : "good"}
+                href={financialKpis.hidden ? undefined : buildHref("/spending")}
                 change={getScopedKpiHelper(undefined, isFilteredEmpty)}
               />
               <MetricCard
                 label={hasScopeFilters ? "Expenses (Scope)" : "Expenses"}
-                value={getScopedKpiValue(formatCurrency(summary.snapshot?.totalExpenses ?? 0), isFilteredEmpty)}
-                tone="warn"
-                href={buildHref("/spending")}
+                value={financialKpis.hidden ? financialKpis.expenses : getScopedKpiValue(financialKpis.expenses, isFilteredEmpty)}
+                tone={financialKpis.hidden ? "neutral" : "warn"}
+                href={financialKpis.hidden ? undefined : buildHref("/spending")}
                 change={getScopedKpiHelper(undefined, isFilteredEmpty)}
               />
               <MetricCard
                 label={hasScopeFilters ? "Profit (Scope)" : "Profit"}
-                value={getScopedKpiValue(formatCurrency(summary.snapshot?.grossProfit ?? 0), isFilteredEmpty)}
-                tone={(summary.snapshot?.grossProfit ?? 0) >= 0 ? "good" : "danger"}
-                href={buildHref("/spending/profit")}
+                value={financialKpis.hidden ? financialKpis.profit : getScopedKpiValue(financialKpis.profit, isFilteredEmpty)}
+                tone={financialKpis.hidden ? "neutral" : financialKpis.profitTone}
+                href={financialKpis.hidden ? undefined : buildHref("/spending/profit")}
                 change={getScopedKpiHelper(undefined, isFilteredEmpty)}
               />
               <MetricCard
                 label={hasScopeFilters ? "Margin (Scope)" : "Margin"}
-                value={getScopedKpiValue(`${grossMarginPct.toFixed(1)}%`, isFilteredEmpty)}
-                tone={grossMarginTone}
-                href={buildHref("/spending/profit")}
+                value={financialKpis.hidden ? financialKpis.margin : getScopedKpiValue(financialKpis.margin, isFilteredEmpty)}
+                tone={financialKpis.hidden ? "neutral" : financialKpis.marginTone}
+                href={financialKpis.hidden ? undefined : buildHref("/spending/profit")}
                 change={getScopedKpiHelper(undefined, isFilteredEmpty)}
               />
             </div>
@@ -743,16 +734,16 @@ export function CompanyDashboard() {
                 />
                 <MetricCard
                   label="Forecasted Profit (7 Days)"
-                  value={getScopedKpiValue(formatCurrency(summary.profitForecast?.forecastNext7Profit ?? 0), isFilteredEmpty)}
-                  tone={forecast7Tone}
-                  href={buildHref("/forecasting")}
+                  value={financialKpis.hidden ? "Hidden" : getScopedKpiValue(formatCurrency(summary.profitForecast?.forecastNext7Profit ?? 0), isFilteredEmpty)}
+                  tone={financialKpis.hidden ? "neutral" : forecast7Tone}
+                  href={financialKpis.hidden ? undefined : buildHref("/forecasting")}
                   change={getScopedKpiHelper(undefined, isFilteredEmpty)}
                 />
                 <MetricCard
                   label="Forecasted Profit (30 Days)"
-                  value={getScopedKpiValue(formatCurrency(summary.profitForecast?.forecastNext30Profit ?? 0), isFilteredEmpty)}
-                  tone={forecast30Tone}
-                  href={buildHref("/forecasting")}
+                  value={financialKpis.hidden ? "Hidden" : getScopedKpiValue(formatCurrency(summary.profitForecast?.forecastNext30Profit ?? 0), isFilteredEmpty)}
+                  tone={financialKpis.hidden ? "neutral" : forecast30Tone}
+                  href={financialKpis.hidden ? undefined : buildHref("/forecasting")}
                   change={getScopedKpiHelper(undefined, isFilteredEmpty)}
                 />
                 <MetricCard
