@@ -1,8 +1,8 @@
 /** Platform operators (internal invoice list, mark-paid, and trial extension). Account ids only, never logged. */
 import { NextResponse, type NextRequest } from "next/server";
 
+import { getAccountSummary } from "@/lib/auth/accounts/accounts";
 import { requireSignedInAccount } from "@/lib/auth/api-guard";
-import { unscopedPrisma } from "@/lib/db/unscoped";
 
 export function isPlatformAdmin(accountId: string, env: NodeJS.ProcessEnv = process.env): boolean {
   const raw = env.PLATFORM_ADMIN_ACCOUNT_IDS ?? "";
@@ -22,10 +22,7 @@ export async function requirePlatformAdmin(request: NextRequest): Promise<Platfo
   const auth = await requireSignedInAccount(request, { verifiedEmail: true });
   if (!auth.ok) return auth;
   if (!isPlatformAdmin(auth.accountId)) return { ok: false, response: NextResponse.json({ message: "Not found." }, { status: 404 }) };
-  const account = await unscopedPrisma.account.findUnique({
-    where: { id: auth.accountId },
-    select: { totpEnrolledAt: true, firstName: true, surname: true }
-  });
+  const account = await getAccountSummary(auth.accountId);
   const amr = auth.account?.amr ?? auth.company?.amr ?? [];
   if (!account?.totpEnrolledAt || !amr.includes("totp")) {
     return {
