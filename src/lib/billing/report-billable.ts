@@ -32,7 +32,7 @@ export type ReportBillable = {
 
 export const isoDay = (d: Date | string) => (typeof d === "string" ? d.slice(0, 10) : d.toISOString().slice(0, 10));
 
-/** A stored amount (including a priced 0) is shown as-is. Only a missing amount (legacy rows that were never priced) is recomputed at list time. */
+/** A stored amount (including a priced 0) is a number we can show as-is. The column is NOT NULL DEFAULT 0, so "missing" never happens for a stored row. */
 export function hasStoredBillableAmount(value: unknown): value is number {
   return value != null && value !== "" && Number.isFinite(Number(value));
 }
@@ -96,3 +96,28 @@ export function priceReportBillable(input: {
 
 /** The columns the pricer needs from ProjectBillingRateItem (active lines only: an inactive line is never in force). */
 export const reportRateSelect = { projectId: true, itemCode: true, unit: true, unitRate: true, effectiveFrom: true, effectiveTo: true, originalCurrency: true, fxRate: true } as const;
+
+/**
+ * Legacy rule, shared by the list and the spending summary (F-P1 / F-P3): a report's STORED amount is the truth (it is priced when the report is created or edited, and
+ * a later rate edit never changes it). The only thing recomputed at read time is a legacy row that was never priced: stored amount 0, the report HAS billable lines, and it
+ * is not dated before the project start. (The column is NOT NULL DEFAULT 0, so "never priced" shows as 0, not as a missing value.) A report with no lines keeps its stored
+ * 0 (the contract fallback was applied at save time), and one before the project start stays unpriced.
+ */
+export function shouldRecomputeLegacyAmount(
+  report: { billableAmount: unknown; date: Date | string; billableLines?: readonly unknown[] | null },
+  projectStart: Date | string | null | undefined
+): boolean {
+  const stored = hasStoredBillableAmount(report.billableAmount) ? Number(report.billableAmount) : 0;
+  return stored === 0 && (report.billableLines?.length ?? 0) > 0 && !isBeforeProjectStart(report.date, projectStart);
+}
+
+/** The amount to show for a report: the stored one, or (legacy rule above only) the live price of its lines on its date. */
+export function reportBillableAmount(
+  report: { billableAmount: unknown; date: Date | string; billableLines?: readonly ReportLine[] | null; totalMetersDrilled: number },
+  context: { projectStart: Date | string; rates: readonly ReportRateRow[] | null | undefined; contractRatePerM: number }
+): number {
+  if (!shouldRecomputeLegacyAmount(report, context.projectStart)) return hasStoredBillableAmount(report.billableAmount) ? Number(report.billableAmount) : 0;
+  return Number(priceReportBillable({
+    reportDate: report.date, projectStart: context.projectStart, lines: report.billableLines ?? [], rates: context.rates, metres: report.totalMetersDrilled, contractRatePerM: context.contractRatePerM
+  }).amount);
+}

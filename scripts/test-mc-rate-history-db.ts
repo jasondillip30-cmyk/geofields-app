@@ -29,7 +29,7 @@ async function main() {
     await fx.company(B, "RateHist B");
     const admin = await fx.member(COMPANY_A, "rh-admin", "ADMIN");
     await fx.member(B, "rh-admin-b", "ADMIN");
-    const post = async (who: string, o: Json) => fx.json(reports.POST(fx.req("/api/drilling-reports", await fx.token(who), "POST", o) as never, {} as never));
+    const post = async (who: string, o: Json) => fx.json(reports.POST(fx.req("/api/drilling-reports", await fx.token(who), "POST", o) as never));
 
     // ---- the indexes ----
     const idx = async () => (await base.$queryRawUnsafe<Array<{ indexname: string; indexdef: string }>>(`SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'ProjectBillingRateItem' AND schemaname = current_schema()`));

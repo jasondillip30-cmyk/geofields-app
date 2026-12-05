@@ -5,7 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
-import { hasStoredBillableAmount, isBeforeProjectStart, priceReportBillable, reportRateSelect, unpricedFlags } from "@/lib/billing/report-billable";
+import { isBeforeProjectStart, priceReportBillable, reportBillableAmount, reportRateSelect, shouldRecomputeLegacyAmount, unpricedFlags } from "@/lib/billing/report-billable";
 import {
   parseDrillReportBillableLinesInput,
   replaceDrillReportBillableLines,
@@ -554,10 +554,11 @@ async function enrichReportsWithEffectiveBillableAmount<
     return reports;
   }
 
-  // The list shows the STORED amount. It recomputes only when nothing is stored (legacy rows that were never priced). A report dated before the
+  // The list shows the STORED amount (shared rule with the spending summary: reportBillableAmount). It recomputes only a legacy row that was never priced: stored 0, the
+  // report has billable lines, and it is not before the project start (billableAmount is NOT NULL DEFAULT 0, so "never priced" is 0, not missing). A report dated before the
   // project start stays unpriced and carries the same review-flag object used on the audit row, so it is not a silent 0.
   const projectIds = Array.from(new Set(reports.map((report) => report.projectId)));
-  const needRates = reports.some((report) => !hasStoredBillableAmount(report.billableAmount));
+  const needRates = reports.some((report) => shouldRecomputeLegacyAmount(report, null));
   const [projects, activeRateItems] = await Promise.all([
     prisma.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, startDate: true } }),
     needRates
@@ -571,12 +572,7 @@ async function enrichReportsWithEffectiveBillableAmount<
   return reports.map((report) => {
     const projectStart = startByProject.get(report.projectId) ?? report.date;
     const before = isBeforeProjectStart(report.date, projectStart);
-    const amount = hasStoredBillableAmount(report.billableAmount)
-      ? Number(report.billableAmount)
-      : Number(priceReportBillable({
-          reportDate: report.date, projectStart, lines: report.billableLines,
-          rates: ratesByProject.get(report.projectId) ?? [], metres: report.totalMetersDrilled, contractRatePerM: report.project.contractRatePerM
-        }).amount);
+    const amount = reportBillableAmount(report, { projectStart, rates: ratesByProject.get(report.projectId) ?? [], contractRatePerM: report.project.contractRatePerM });
     return {
       ...report,
       billableAmount: amount,

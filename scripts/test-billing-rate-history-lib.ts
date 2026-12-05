@@ -10,7 +10,7 @@ import { ratesInForce } from "../src/lib/billing/summary-billable";
 
 const root = path.resolve(__dirname, "..");
 const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
-const L = (o: Record<string, unknown>) => ({ itemCode: "METER_DRILLED", unit: "meter", unitRate: 85, effectiveFrom: null as string | null, effectiveTo: null as string | null, ...o });
+const L = (o: Record<string, unknown>) => ({ id: "", itemCode: "METER_DRILLED", unit: "meter", unitRate: 85, effectiveFrom: null as string | null, effectiveTo: null as string | null, ...o });
 const START = "2020-01-01";
 const rateOn = (rows: ReturnType<typeof L>[], day: string, code = "METER_DRILLED") => ratesInForce(rows, day, START).filter((r) => r.itemCode === code).map((r) => r.unitRate);
 
