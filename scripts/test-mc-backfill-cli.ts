@@ -9,8 +9,8 @@ import { assertBackfillTarget, parseBackfillArgs, runBackfillCli } from "./lib/b
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 
 const A = "cmp_geofields";
-const FAKE_PROD = "ep-fake-prod-00000000.c-5.us-east-1.aws.neon.tech";
-const FAKE_OTHER = "ep-fake-other-11111111.c-5.us-east-1.aws.neon.tech";
+const FAKE_PROD = "ep-fake-prod-00000000.example.neon.tech";
+const FAKE_OTHER = "ep-fake-other-11111111.example.neon.tech";
 const url = (host: string) => `postgresql://u:p@${host}/db`;
 
 function guardTests() {
