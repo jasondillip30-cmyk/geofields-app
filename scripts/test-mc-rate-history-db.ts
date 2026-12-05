@@ -1,4 +1,4 @@
-// Wave 2 dated rate history (migration 20261204180000_wave2_rate_history) on a real Postgres, SYNTHETIC data only. Covers: the indexes (old unique gone, partial
+// Wave 2 dated rate history (CONTRACT migration 20261204180000_wave2_rate_history, applied by the contract tree after 100300/100500) on a real Postgres, SYNTHETIC data only. Covers: the indexes (old unique gone, partial
 // unique + 3-column unique present), two dated lines for one code INSERT, a second NULL-from line and a repeated date are REJECTED by the database, other codes / projects /
 // companies never collide, the live routes price a report with the rate in force on its date across the history (and validate staged lines against the right line),
 // saving the project rate card keeps the dated lines, tenant isolation, the migration is safe to re-run, the rollback is lossless and re-runnable, and the tenant /
@@ -10,7 +10,7 @@ import * as reports from "../src/app/api/drilling-reports/route";
 import { runAsCompany } from "../src/lib/db/company-context";
 import { createScopedPrisma } from "../src/lib/db/scoped-prisma";
 import { replaceProjectBillingRateItems } from "../src/lib/project-billing-rate-card";
-import { contractTenantTables, evaluateGates } from "./lib/contract-migrations";
+import { applyContractTree, contractTenantTables, evaluateGates } from "./lib/contract-migrations";
 import { assertMcTestDatabaseUrl, executeSqlFile } from "./lib/mc-test-db";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
 
@@ -18,6 +18,8 @@ const B = "cmp_ratehist_b";
 const MIG = "20261204180000_wave2_rate_history";
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const M = (n: number, itemCode = "METER_DRILLED") => ({ itemCode, unit: "meter", quantity: n });
+import { pickCardRows } from "../src/lib/billing/rate-history";
+const pickCardRowsDb = <T extends { itemCode: string; effectiveFrom: Date | null; effectiveTo: Date | null; isActive: boolean }>(rows: T[]) => pickCardRows(rows, new Date().toISOString().slice(0, 10), "2020-01-01");
 const d = (s: string | null) => (s ? new Date(s) : null);
 
 async function main() {
@@ -30,6 +32,14 @@ async function main() {
     const admin = await fx.member(COMPANY_A, "rh-admin", "ADMIN");
     await fx.member(B, "rh-admin-b", "ADMIN");
     const post = async (who: string, o: Json) => fx.json(reports.POST(fx.req("/api/drilling-reports", await fx.token(who), "POST", o) as never));
+
+    // ---- the step is a CONTRACT migration: the pre-deploy never applies it; the contract tree does (after 100300 and 100500). Put the database in the pre-contract state first ----
+    executeSqlFile(url, `prisma/rollback/${MIG}.down.sql`);
+    const idxOf = async () => (await base.$queryRawUnsafe<Array<{ indexname: string; indexdef: string }>>(`SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'ProjectBillingRateItem' AND schemaname = current_schema()`));
+    const pre = await idxOf();
+    assert.ok(pre.some((i) => i.indexname === "ProjectBillingRateItem_projectId_itemCode_key"), "before the contract step the old (projectId, itemCode) unique is still there (the new code works on it)");
+    assert.ok(!pre.some((i) => i.indexname === "ProjectBillingRateItem_project_item_start_key"));
+    applyContractTree(url);
 
     // ---- the indexes ----
     const idx = async () => (await base.$queryRawUnsafe<Array<{ indexname: string; indexdef: string }>>(`SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'ProjectBillingRateItem' AND schemaname = current_schema()`));
@@ -116,9 +126,32 @@ async function main() {
     assert.equal(await base.projectBillingRateItem.count({ where: { projectId: project.id } }), 6, "a new code gets one plain line");
     assert.equal((await base.projectBillingRateItem.findFirstOrThrow({ where: { projectId: project.id, itemCode: "CUSTOM_X" } })).effectiveFrom, null);
     await save([item({ unitRate: 91 }), wt]);
-    assert.equal(await base.projectBillingRateItem.count({ where: { projectId: project.id, itemCode: "CUSTOM_X" } }), 0, "a code the form no longer lists is removed");
+    assert.deepEqual((await base.projectBillingRateItem.findMany({ where: { projectId: project.id, itemCode: "CUSTOM_X" } })).map((r) => r.isActive), [false], "a code the form no longer lists is kept, INACTIVE (not deleted)");
+    await base.projectBillingRateItem.deleteMany({ where: { projectId: project.id, itemCode: "CUSTOM_X" } }); // housekeeping for the counts below
     assert.equal(await base.projectBillingRateItem.count({ where: { projectId: project.id, itemCode: "METER_DRILLED" } }), 3, "METER_DRILLED history still there");
     await base.projectBillingRateItem.updateMany({ where: { projectId: project.id, itemCode: "METER_DRILLED", effectiveFrom: d("2026-04-01") }, data: { unitRate: 90 } });
+
+    // ---- removing a code keeps ALL its dated lines, INACTIVE: they never price, are never in force, and listing the code again restores them ----
+    await save([wt]); // the form no longer lists METER_DRILLED
+    const meterRows = () => base.projectBillingRateItem.findMany({ where: { projectId: project.id, itemCode: "METER_DRILLED" } });
+    assert.deepEqual([(await meterRows()).length, (await meterRows()).every((r) => r.isActive === false)], [3, true], "removed code: three lines kept, all inactive (the old save deleted them)");
+    assert.equal((await base.projectBillingRateItem.findMany({ where: { projectId: project.id, itemCode: "WORK_TIME" } })).every((r) => r.isActive), true, "other codes untouched");
+    const refused = await post(admin.id, body({ date: "2026-04-10", billableLines: [M(10)] }));
+    assert.equal(refused.status, 400, "a report line for a removed code is refused (not active for this project's billing setup)");
+    assert.match(String(refused.body!.message), /not active/);
+    const afterRemoval = await post(admin.id, body({ date: "2026-04-10", billableLines: [{ itemCode: "WORK_TIME", unit: "hour", quantity: 2 }] }));
+    assert.equal(afterRemoval.status, 201);
+    assert.equal(await stored(afterRemoval.body!.data.id), 90, "the remaining code still prices");
+    const cardNow = await runAsCompany(COMPANY_A, () => db.projectBillingRateItem.findMany({ where: { projectId: project.id, itemCode: "METER_DRILLED" } }));
+    assert.equal(pickCardRowsDb(cardNow).length, 1, "the setup form still gets ONE (archived) card line for the removed code");
+    await save([item({ unitRate: 90 }), wt]); // list it again: all three lines are restored
+    assert.deepEqual([(await meterRows()).length, (await meterRows()).every((r) => r.isActive)], [3, true], "listed again: every line restored");
+    assert.equal(await price("2026-06-10", [M(10)]), 990, "restored history prices again (exception window 99)");
+    await save([item({ unitRate: 90, isActive: false }), wt]); // archiving the code stops ALL its lines
+    assert.equal((await meterRows()).every((r) => r.isActive === false), true, "archived code: every line inactive");
+    assert.equal((await post(admin.id, body({ date: "2026-06-10", billableLines: [M(10)] }))).status, 400);
+    await save([item({ unitRate: 90 }), wt]);
+    assert.equal((await meterRows()).every((r) => r.isActive), true);
 
     // ---- tenant isolation: A's scoped client never sees B's lines; B's history is untouched by all of the above ----
     const seenA = await runAsCompany(COMPANY_A, () => db.projectBillingRateItem.findMany({ where: { itemCode: "METER_DRILLED" } }));
@@ -137,8 +170,8 @@ async function main() {
 
     // ---- the migration is safe to re-run (twice more, with history present) ----
     const countBefore = await base.projectBillingRateItem.count();
-    executeSqlFile(url, `prisma/migrations/${MIG}/migration.sql`);
-    executeSqlFile(url, `prisma/migrations/${MIG}/migration.sql`);
+    executeSqlFile(url, `prisma/contract-migrations/${MIG}/migration.sql`);
+    executeSqlFile(url, `prisma/contract-migrations/${MIG}/migration.sql`);
     ix = await idx();
     assert.equal(ix.filter((i) => /project_item_start_key|itemCode_effectiveFrom_key/.test(i.indexname)).length, 2);
     assert.ok(!ix.some((i) => i.indexname === "ProjectBillingRateItem_projectId_itemCode_key"));
@@ -161,7 +194,7 @@ async function main() {
     assert.equal(Number((await base.$queryRawUnsafe<Array<{ n: bigint }>>(`SELECT count(*) AS n FROM "_prisma_migrations" WHERE migration_name = '${MIG}'`))[0].n), 0, "migration row removed");
     await reject(line(COMPANY_A, project.id, { itemCode: "METER_DRILLED", unitRate: 1, effectiveFrom: d("2030-01-01") }), "after the rollback the old one-line-per-code rule is back");
     // and it can be applied again
-    executeSqlFile(url, `prisma/migrations/${MIG}/migration.sql`);
+    executeSqlFile(url, `prisma/contract-migrations/${MIG}/migration.sql`);
     await line(COMPANY_A, project.id, { itemCode: "METER_DRILLED", unitRate: 1, effectiveFrom: d("2030-01-01") });
 
     console.log("rate history db passed: indexes (old unique gone, partial + 3-column unique); two dated lines insert, second NULL-from and repeated date rejected; reports priced across the history; staged lines with history; project save keeps history; tenant isolation; G1 106 / G2 42; migration re-run; lossless re-runnable rollback");

@@ -18,7 +18,7 @@ import { ratesSignOff } from "./lib/rates-import/plan";
 import type { RateRow, RateSheet } from "./lib/rates-import/types";
 import { buildXlsx } from "./lib/seed-master/xlsx-fixture";
 import { applyContractTree } from "./lib/contract-migrations";
-import { assertMcTestDatabaseUrl, createScratchDb, migrateDeploy } from "./lib/mc-test-db";
+import { assertMcTestDatabaseUrl, createScratchDb, executeSqlFile, migrateDeploy } from "./lib/mc-test-db";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
 
 const B = "cmp_rates_b";
@@ -197,6 +197,37 @@ async function main() {
     const feedHist = await asA(() => dryRunDrillSheet(db, { company: companyA, rows: [{ ...drillRow, row: "d0002", date: "2021-03-05", hole: "DH-2" }, { ...drillRow, row: "d0003", date: "2021-02-28", hole: "DH-3" }] }));
     assert.deepEqual(feedHist.toAdd.map((a) => a.billableAmount), ["950.00", "850.00"], "the billing feed prices each report with the rate in force on its date across the imported history");
     await base.projectBillingRateItem.deleteMany({ where: { projectId: pit.id, itemCode: "METER_DRILLED", effectiveFrom: new Date("2021-03-01") } });
+
+    // ---- BEFORE the contract step (the new code is live, the contract tree has not run): a second dated line is refused with a clear message and nothing is written ----
+    executeSqlFile(scratch.url, "prisma/rollback/20261204180000_wave2_rate_history.down.sql"); // back to the old (projectId, itemCode) unique
+    const oldPlan = await asA(() => dryRunRateSheet(db, hist));
+    const beforeOld = await counts();
+    await assert.rejects(() => apply(hist, ratesSignOff(SHA("j"), oldPlan), SHA("j")), /rate-history contract step[\s\S]*Nothing was written/, "old schema: the second dated line is refused up front, naming the contract step");
+    assert.deepEqual(await counts(), beforeOld, "nothing was written");
+    applyContractTree(scratch.url); // the contract step runs from the deployed tree after the code is live
+    assert.equal((await asA(() => dryRunRateSheet(db, hist))).toAddRates.length, 1, "after the contract step the same sheet plans the new dated line");
+
+    // ---- an INACTIVE stored line (a removed or archived code) is never the current line: REVIEW, never reactivated, never a no-op; a new start date still inserts ----
+    await base.projectBillingRateItem.updateMany({ where: { projectId: pit.id, itemCode: "METER_DRILLED" }, data: { isActive: false } });
+    const inactiveSame = sheetA([R({ row: "r0001", rate: "85" })]);
+    const dryI = await asA(() => dryRunRateSheet(db, inactiveSame));
+    assert.deepEqual([dryI.differs.map((x) => [x.row, x.what]), dryI.exists.length, dryI.toAddRates.length], [[["r0001", "inactive"]], 0, 0], "same value as an inactive line: REVIEW (inactive), not already-stored");
+    const beforeI = await counts();
+    await apply(inactiveSame, ratesSignOff(SHA("k"), dryI), SHA("k"));
+    assert.deepEqual(await counts(), beforeI, "the REVIEW row wrote nothing");
+    assert.equal((await base.projectBillingRateItem.findFirstOrThrow({ where: { projectId: pit.id, itemCode: "METER_DRILLED" } })).isActive, false, "never reactivated");
+    const inactiveNew = sheetA([R({ row: "r0001", effectiveFrom: "2022-01-01", rate: "99" })]);
+    const dryN = await asA(() => dryRunRateSheet(db, inactiveNew));
+    assert.deepEqual([dryN.differs.length, dryN.toAddRates.length], [0, 1], "a new start date inserts an active line");
+    await apply(inactiveNew, ratesSignOff(SHA("l"), dryN), SHA("l"));
+    const afterN = await base.projectBillingRateItem.findMany({ where: { projectId: pit.id, itemCode: "METER_DRILLED" }, orderBy: { effectiveFrom: "asc" } });
+    assert.deepEqual(afterN.map((r) => [r.effectiveFrom?.toISOString().slice(0, 10) ?? null, r.isActive]), [["2022-01-01", true], [null, false]], "the old line stays inactive; the new one is active");
+    const feedInactive = await asA(() => dryRunDrillSheet(db, { company: companyA, rows: [{ ...drillRow, row: "d0004", date: "2021-06-01", hole: "DH-4" }] }));
+    const stillActive = (await base.projectBillingRateItem.findMany({ where: { projectId: pit.id, isActive: true, effectiveFrom: { lte: new Date("2021-06-01") } }, select: { itemCode: true } })).map((r) => r.itemCode);
+    assert.ok(!stillActive.includes("METER_DRILLED"), "fixture: only the inactive METER line covers that day");
+    assert.notEqual(feedInactive.toAdd[0]?.billableAmount, "850.00", "the inactive METER_DRILLED line does not price the feed (850.00 was 10 m x 85 while it was active)");
+    await base.projectBillingRateItem.deleteMany({ where: { projectId: pit.id, itemCode: "METER_DRILLED", effectiveFrom: new Date("2022-01-01") } });
+    await base.projectBillingRateItem.updateMany({ where: { projectId: pit.id, itemCode: "METER_DRILLED" }, data: { isActive: true } });
 
     // ---- concurrency: two applies of the same sheet; the advisory lock makes one create and the other see it ----
     const conc = sheetA([R({ project: "Cli Rate Pit", itemCode: "SURVEY", unit: "each", rate: "7" }), R({ row: "r0002", project: "Cli Rate Pit", itemCode: "REFLEX", unit: "run", rate: "8" })]);

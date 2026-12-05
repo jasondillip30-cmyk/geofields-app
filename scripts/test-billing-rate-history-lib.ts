@@ -54,7 +54,7 @@ assert.deepEqual(pickCardRows([], today, START), []);
 assert.deepEqual(pickCardRows([L({ id: "s", effectiveFrom: "2021-01-01" }), L({ id: "x", unitRate: 1 })].map((r) => ({ ...r, effectiveFrom: r.effectiveFrom ? new Date(r.effectiveFrom) : null })), today, START).map((r) => (r as { id: string }).id), ["s"], "Date values work as well as ISO strings");
 
 // ---- the migration, the rollback and the schema ----
-const mig = read("prisma/migrations/20261204180000_wave2_rate_history/migration.sql");
+const mig = read("prisma/contract-migrations/20261204180000_wave2_rate_history/migration.sql");
 const sqlOnly = mig.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
 assert.match(sqlOnly, /CREATE UNIQUE INDEX IF NOT EXISTS "ProjectBillingRateItem_project_item_start_key"\s+ON "ProjectBillingRateItem"\("projectId", "itemCode"\) WHERE "effectiveFrom" IS NULL/, "partial unique: one NULL-from line per code");
 assert.match(sqlOnly, /CREATE UNIQUE INDEX IF NOT EXISTS "ProjectBillingRateItem_projectId_itemCode_effectiveFrom_key"\s+ON "ProjectBillingRateItem"\("projectId", "itemCode", "effectiveFrom"\)/);
@@ -75,8 +75,38 @@ assert.doesNotMatch(model, /@@unique\(\[projectId, itemCode\]\)/, "schema: the (
 assert.match(model, /@@unique\(\[projectId, itemCode, effectiveFrom\]\)/);
 assert.match(model, /project_item_start_key/, "schema documents the SQL-only partial unique");
 const order = fs.readdirSync(path.join(root, "prisma/migrations")).filter((d) => /^\d{14}_/.test(d)).sort();
-assert.equal(order[order.length - 1], "20261204180000_wave2_rate_history", "it is the newest migration (after 20261204170000)");
-assert.ok(!fs.readdirSync(path.join(root, "prisma/contract-migrations")).some((f) => /rate_history/.test(f)), "not a pinned Wave 1 contract migration (it adds no cfk or tenant table)");
+assert.ok(!order.includes("20261204180000_wave2_rate_history"), "NOT in prisma/migrations: the pre-deploy never applies it");
+const contractDirs = fs.readdirSync(path.join(root, "prisma/contract-migrations"));
+assert.ok(contractDirs.includes("20261204180000_wave2_rate_history"), "it lives in the pinned contract directory (git mv'd, applied by scripts/migrate-contract.ts from the deployed tree)");
+const ctl = read("scripts/lib/contract-migrations.ts");
+assert.match(ctl, /RATE_HISTORY = "20261204180000_wave2_rate_history"/);
+const names = [...ctl.matchAll(/name: ([A-Z_]+), sha256: "([0-9a-f]{64})"/g)].map((m) => m[1]);
+assert.equal(names.length, 3, "three pinned contract steps, rate history last (after 100300/100500)");
+assert.equal(names[names.length - 1], "RATE_HISTORY");
+{
+  const crypto = require("node:crypto") as typeof import("node:crypto");
+  const pin = ctl.match(/name: RATE_HISTORY, sha256: "([0-9a-f]{64})"/)![1];
+  assert.equal(crypto.createHash("sha256").update(fs.readFileSync(path.join(root, "prisma/contract-migrations/20261204180000_wave2_rate_history/migration.sql"))).digest("hex"), pin, "the pin matches the file");
+}
+
+// ---- INACTIVE lines (a removed or archived code) never count: not in force, not on the card while an active line exists ----
+const inact = [L({ unitRate: 85, isActive: false }), L({ effectiveFrom: "2021-01-01", unitRate: 90, isActive: false })];
+assert.deepEqual([rateOn(inact, "2020-06-01"), rateOn(inact, "2021-06-01")], [[], []], "inactive lines are never in force");
+const mixed = [L({ unitRate: 85 }), L({ effectiveFrom: "2021-01-01", unitRate: 90, isActive: false })];
+assert.deepEqual([rateOn(mixed, "2020-06-01"), rateOn(mixed, "2021-06-01")], [[85], [85]], "an inactive newer line never supersedes the active one");
+const cardLine = (rows: Array<Record<string, unknown>>) => pickCardRows(rows as never, "2026-12-05", START).map((r) => (r as unknown as { unitRate: number }).unitRate);
+assert.deepEqual(cardLine(mixed), [85], "the card prefers the active line");
+assert.deepEqual(cardLine(inact), [90], "a fully inactive code still gets ONE card line (so setup can show it archived)");
+// the other pricers
+{
+  const { priceReportBillable } = require("../src/lib/billing/report-billable") as typeof import("../src/lib/billing/report-billable");
+  const rows = [{ itemCode: "METER_DRILLED", unit: "meter", unitRate: 85, effectiveFrom: null, effectiveTo: null, originalCurrency: null, fxRateUsed: null, isActive: false }];
+  const act = priceReportBillable({ reportDate: "2026-03-10", projectStart: START, lines: [{ itemCode: "METER_DRILLED", unit: "meter", quantity: 10 }], rates: rows.map((r) => ({ ...r, isActive: true })) as never, metres: 10, contractRatePerM: 0 });
+  assert.equal(Number(act.amount), 850, "the same line active prices 10 x 85");
+  assert.deepEqual([Number(priceReportBillable({ reportDate: "2026-03-10", projectStart: START, lines: [{ itemCode: "METER_DRILLED", unit: "meter", quantity: 10 }], rates: rows as never, metres: 10, contractRatePerM: 0 }).amount)], [0], "an inactive line never prices a report");
+}
+// the money routes share the stored-amount helper
+for (const f of ["src/app/api/dashboard/summary/summary-handler.ts", "src/app/api/profit/summary/route.ts", "src/app/api/revenue/summary/route.ts", "src/app/api/summary-report/route.ts"]) assert.match(read(f), /withStoredBillableAmounts/, `${f} reads the stored amounts through the shared helper`);
 
 // ---- every consumer of the old unique was fixed ----
 const src = (p: string) => read(p);

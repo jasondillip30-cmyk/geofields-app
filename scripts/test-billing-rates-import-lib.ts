@@ -123,6 +123,17 @@ p = buildRatePlan(sheet([R({ effectiveFrom: "2020-01-01", rate: "90" })]), exist
 assert.deepEqual([p.differs.length, p.toAddRates.length], [1, 0], "an explicit project-start date with a different value than the stored blank start stays REVIEW (never two lines on one start day)");
 p = buildRatePlan(sheet([R({ effectiveFrom: "2021-06-01", effectiveTo: "2021-06-30", rate: "99" })]), existing({ rates: [stored(), stored({ effectiveFrom: "2021-01-01", unitRate: "88" })] }));
 assert.deepEqual([p.differs.length, p.toAddRates.length], [0, 1], "an exception window inside an earlier open line is a new start date: inserted (overlap is allowed; the latest start wins)");
+// an INACTIVE stored line (a removed or archived code) is never the current line: not a no-op, never reactivated; a new start date still inserts
+p = buildRatePlan(sheet([R()]), existing({ rates: [stored({ isActive: false })] }));
+assert.deepEqual([p.exists, p.differs, p.toAddRates.length], [[], [{ row: "r0001", what: "inactive", itemCode: "METER_DRILLED" }], 0], "same value as an INACTIVE stored line on the same start: REVIEW, not 'already stored'");
+p = buildRatePlan(sheet([R({ rate: "99" })]), existing({ rates: [stored({ isActive: false })] }));
+assert.deepEqual([p.differs.map((d) => d.what), p.toAddRates.length], [["inactive"], 0], "a different value on an inactive line's start date: still REVIEW (inactive), never written");
+p = buildRatePlan(sheet([R({ effectiveFrom: "2021-01-01", rate: "90" })]), existing({ rates: [stored({ isActive: false })] }));
+assert.deepEqual([p.differs.length, p.toAddRates.map((a) => [a.effectiveFrom, a.unitRate])], [0, [["2021-01-01", "90"]]], "a NEW start date for an all-inactive code inserts an active line (the import is explicit and reviewed)");
+p = buildRatePlan(sheet([R({ effectiveFrom: "2021-01-01" })]), existing({ rates: [stored({ isActive: false }), stored({ effectiveFrom: "2021-01-01" })] }));
+assert.deepEqual([p.exists, p.differs.length], [["r0001"], 0], "an active line on that start date is the current one: no-op");
+p = buildRatePlan(sheet([R()]), existing({ rates: [stored({ isActive: true })] }));
+assert.deepEqual(p.exists, ["r0001"], "isActive true behaves as before");
 // other codes and other projects never collide with a code's history
 p = buildRatePlan(sheet([R({ itemCode: "WORK_TIME", unit: "hr", rate: "40", effectiveFrom: "2021-01-01" })]), existing({ rates: [stored({ effectiveFrom: "2021-01-01" })] }));
 assert.deepEqual([p.differs.length, p.toAddRates.length], [0, 1], "a stored date for METER_DRILLED does not collide with WORK_TIME");
