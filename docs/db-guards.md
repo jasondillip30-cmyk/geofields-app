@@ -24,6 +24,6 @@ No tracked file may name a real database or storage host. The only allowed spell
 - The same rule as a one-off command (whole tree, expect no output and a count of 0):
 
 ```
-rg -nP '(?<!example\.)neon\.tech|supabase\.co|rds\.amazonaws|vercel-storage' --glob '!node_modules/**' --glob '!.next*/**' --glob '!.git/**' --glob '!*.log' . | wc -l
+rg -nP '(?<!example[.])neon[.]tech|supabase[.]co|rds[.]amazonaws|[v]ercel-storage' --glob '!node_modules/**' --glob '!.next*/**' --glob '!.git/**' --glob '!*.log' . | wc -l
 ```
 
