@@ -134,8 +134,8 @@ export function extendTrial(row: CompanyPlanSnapshot, now: Date): CompanyPlanSna
 }
 
 export function applyMarkPaid(row: CompanyPlanSnapshot, now: Date): CompanyPlanSnapshot {
-  if (row.status === "SUSPENDED") {
-    return row; // never unsuspend via mark-paid
+  if (row.status === "SUSPENDED" || row.status === "OFFBOARDING" || row.status === "DELETED") {
+    return row; // never unsuspend or resurrect via mark-paid
   }
   return {
     ...row,

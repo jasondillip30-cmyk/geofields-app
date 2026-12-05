@@ -83,10 +83,14 @@ export async function suspendCompany(db: PrismaClient, args: SuspendArgs): Promi
 
   const now = new Date();
   await db.$transaction(async (tx) => {
-    await tx.company.update({
-      where: { id: company.id },
+    await tx.$queryRaw`SELECT id FROM "Company" WHERE id = ${company.id} FOR UPDATE`;
+    const updated = await tx.company.updateMany({
+      where: { id: company.id, status: "ACTIVE" },
       data: { status: "SUSPENDED", lockedAt: now, lockedReason: "MANUAL" }
     });
+    if (updated.count !== 1) {
+      throw new Error("Company is no longer ACTIVE; not changing it.");
+    }
     await tx.auditLog.create({
       data: {
         companyId: company.id,

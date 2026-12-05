@@ -50,8 +50,10 @@ async function main() {
     assert.equal(isCompanyPlansEnabled(), true);
 
     const tAdmin = await fx.token(admin.id);
+    await base.account.update({ where: { id: platform.id }, data: { totpEnrolledAt: new Date() } });
     const { signAccountToken } = await import("../src/lib/auth/session");
-    const tPlatform = (await signAccountToken({ accountId: platform.id, amr: ["pwd"] })).token;
+    const tPlatformPwd = (await signAccountToken({ accountId: platform.id, amr: ["pwd"] })).token;
+    const tPlatform = (await signAccountToken({ accountId: platform.id, amr: ["pwd", "totp"] })).token;
     const loaded = await getPlans(fx.req("/api/plans", tAdmin));
     assert.equal(loaded.status, 200, await loaded.clone().text());
     const body = await loaded.json();
@@ -111,6 +113,9 @@ async function main() {
     const invoice = await requestInvoiceRoute(fx.req("/api/plans/request-invoice", tAdmin, "POST", { planCode: "starter", interval: "monthly" }));
     assert.equal(invoice.status, 201, await invoice.clone().text());
 
+    const pwdOnly = await listInvoices(new NextRequest("http://localhost/api/platform/invoice-requests", { headers: { cookie: "gf_session=" + tPlatformPwd } }));
+    assert.equal(pwdOnly.status, 403, "platform admins need TOTP in the session: " + (await pwdOnly.clone().text()));
+    assert.equal((await pwdOnly.json()).code, "2FA_REQUIRED");
     const list = await listInvoices(new NextRequest("http://localhost/api/platform/invoice-requests", { headers: { cookie: "gf_session=" + tPlatform } }));
     assert.equal(list.status, 200, await list.clone().text());
     const listedInv = await list.json();
@@ -131,6 +136,8 @@ async function main() {
     assert.equal(paid.status, 200, await paid.clone().text());
     const afterPaid = await loadCompanyPlan(acme);
     assert.ok(afterPaid.paidAt);
+    const paidAudit = await base.auditLog.findFirst({ where: { companyId: acme, action: "mark_paid" }, orderBy: { createdAt: "desc" } });
+    assert.equal(JSON.parse(paidAudit?.afterValueJson ?? "{}").platformAccountId, platform.id, "mark-paid records the acting platform admin account id");
     const writeAgain = await createClient(fx.req("/api/clients", tAdmin, "POST", { name: "After pay" }));
     assert.equal(writeAgain.status, 201, "mark-paid unlocks writes " + (await writeAgain.clone().text()));
 
@@ -142,6 +149,54 @@ async function main() {
     const over = await createRig(fx.req("/api/rigs", tAdmin, "POST", { rigCode: "PL-4", model: "m", serialNumber: "s4" }));
     assert.equal(over.status, 403);
     assert.equal((await over.json()).code, "rig_cap");
+
+    // mark-paid refuses OFFBOARDING / DELETED.
+    const gone = await fx.company("cmp_pl_gone", "Gone Co");
+    await base.company.update({ where: { id: gone }, data: { status: "OFFBOARDING" } });
+    const refuseOff = await billingAction(
+      new NextRequest("http://localhost/api/platform/companies/" + gone + "/billing", {
+        method: "POST",
+        headers: { cookie: "gf_session=" + tPlatform, "content-type": "application/json" },
+        body: JSON.stringify({ action: "mark_paid" })
+      }),
+      { params: Promise.resolve({ companyId: gone }) }
+    );
+    assert.equal(refuseOff.status, 400, await refuseOff.clone().text());
+    assert.match(await refuseOff.clone().text(), /offboarding/i);
+    assert.equal((await base.company.findUniqueOrThrow({ where: { id: gone } })).status, "OFFBOARDING");
+    await base.company.update({ where: { id: gone }, data: { status: "DELETED" } });
+    const refuseDel = await billingAction(
+      new NextRequest("http://localhost/api/platform/companies/" + gone + "/billing", {
+        method: "POST",
+        headers: { cookie: "gf_session=" + tPlatform, "content-type": "application/json" },
+        body: JSON.stringify({ action: "mark_paid" })
+      }),
+      { params: Promise.resolve({ companyId: gone }) }
+    );
+    assert.equal(refuseDel.status, 400, await refuseDel.clone().text());
+    assert.match(await refuseDel.clone().text(), /deleted/i);
+
+    // Race: a suspend that holds the row must win over a concurrent mark-paid (status stays SUSPENDED).
+    const raced = await fx.company("cmp_pl_race", "Race Co");
+    const locker = base.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Company" WHERE id = ${raced} FOR UPDATE`;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await tx.company.update({ where: { id: raced }, data: { status: "SUSPENDED", lockedReason: "MANUAL", lockedAt: new Date() } });
+    });
+    const payer = (async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return billingAction(
+        new NextRequest("http://localhost/api/platform/companies/" + raced + "/billing", {
+          method: "POST",
+          headers: { cookie: "gf_session=" + tPlatform, "content-type": "application/json" },
+          body: JSON.stringify({ action: "mark_paid" })
+        }),
+        { params: Promise.resolve({ companyId: raced }) }
+      );
+    })();
+    const [, payRes] = await Promise.all([locker, payer]);
+    assert.equal(payRes.status, 400, await payRes.clone().text());
+    assert.equal((await base.company.findUniqueOrThrow({ where: { id: raced } })).status, "SUSPENDED");
 
     // Company #1 pilot default when the flag is on.
     const geo = await loadCompanyPlan(COMPANY_A);

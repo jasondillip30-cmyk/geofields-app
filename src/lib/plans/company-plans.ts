@@ -48,12 +48,19 @@ export async function loadCompanyPlan(companyId: string, now = new Date()): Prom
   return asSnapshot(row);
 }
 
+const TERMINAL_STATUS = new Set(["SUSPENDED", "OFFBOARDING", "DELETED"]);
+
 async function save(companyId: string, next: CompanyPlanSnapshot, audit: { action: string; description: string; actorName?: string; actorId?: string }) {
-  if (next.status === "SUSPENDED") {
-    // Only persist paidAt if we somehow got here; never change status off SUSPENDED in this helper.
-  }
   await unscopedPrisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Company" WHERE id = ${companyId} FOR UPDATE`;
     const current = await tx.company.findUniqueOrThrow({ where: { id: companyId }, select: { status: true } });
+    if (TERMINAL_STATUS.has(current.status) && next.status !== current.status) {
+      throw new Error(
+        current.status === "SUSPENDED"
+          ? "Refusing to mark paid: this company is suspended."
+          : `Refusing to mark paid: this company is ${current.status.toLowerCase()}.`
+      );
+    }
     const data = {
       planCode: next.planCode,
       planInterval: next.planInterval,
@@ -65,13 +72,18 @@ async function save(companyId: string, next: CompanyPlanSnapshot, audit: { actio
       lockedAt: next.lockedAt,
       lockedReason: next.lockedReason as "PENDING_PAYMENT" | "NON_PAYMENT" | "MANUAL" | null
     };
-    if (current.status !== "SUSPENDED") {
-      await tx.company.update({
-        where: { id: companyId },
-        data: { ...data, status: next.status as "ACTIVE" | "PENDING_PAYMENT" | "LOCKED_UNPAID" | "SUSPENDED" | "OFFBOARDING" | "DELETED" }
+    if (TERMINAL_STATUS.has(current.status)) {
+      const result = await tx.company.updateMany({
+        where: { id: companyId, status: current.status as "SUSPENDED" | "OFFBOARDING" | "DELETED" },
+        data
       });
+      if (result.count !== 1) throw new Error("Refusing to mark paid: this company changed while the update ran.");
     } else {
-      await tx.company.update({ where: { id: companyId }, data });
+      const result = await tx.company.updateMany({
+        where: { id: companyId, status: { notIn: ["SUSPENDED", "OFFBOARDING", "DELETED"] } },
+        data: { ...data, status: next.status as "ACTIVE" | "PENDING_PAYMENT" | "LOCKED_UNPAID" }
+      });
+      if (result.count !== 1) throw new Error("Refusing to mark paid: this company changed while the update ran.");
     }
     await tx.auditLog.create({
       data: {
@@ -81,7 +93,8 @@ async function save(companyId: string, next: CompanyPlanSnapshot, audit: { actio
         entityId: companyId,
         action: audit.action,
         description: audit.description,
-        actorName: audit.actorName ?? "plans"
+        actorName: audit.actorName ?? "plans",
+        afterValueJson: audit.actorId ? JSON.stringify({ platformAccountId: audit.actorId }) : null
       }
     });
   });
@@ -133,23 +146,38 @@ async function resolveOpenInvoices(companyId: string, resolvedByName: string, no
   });
 }
 
+function refuseTerminal(status: string, verb: "paid" | "unpaid") {
+  if (status === "SUSPENDED") throw new Error(`Refusing to mark ${verb}: this company is suspended.`);
+  if (status === "OFFBOARDING" || status === "DELETED") {
+    throw new Error(`Refusing to mark ${verb}: this company is ${status.toLowerCase()}.`);
+  }
+}
+
 export const manualBillingProvider: BillingProvider = {
-  async onPaymentReceived(companyId: string) {
-    const now = new Date();
+  async onPaymentReceived(companyId: string, actor) {
+    const now = actor?.now ?? new Date();
     const row = await loadCompanyPlan(companyId, now);
+    refuseTerminal(row.status, "paid");
     const next = applyMarkPaid(row, now);
-    if (row.status === "SUSPENDED") {
-      throw new Error("Refusing to mark paid: this company is suspended.");
-    }
-    await save(companyId, next, { action: "mark_paid", description: "Marked paid by the platform operator.", actorName: "platform" });
-    await resolveOpenInvoices(companyId, "platform", now);
+    await save(companyId, next, {
+      action: "mark_paid",
+      description: "Marked paid by the platform operator.",
+      actorName: actor?.name ?? "platform",
+      actorId: actor?.accountId
+    });
+    await resolveOpenInvoices(companyId, actor?.name ?? "platform", now);
   },
-  async onPaymentFailedOrLapsed(companyId: string) {
-    const now = new Date();
+  async onPaymentFailedOrLapsed(companyId: string, actor) {
+    const now = actor?.now ?? new Date();
     const row = await loadCompanyPlan(companyId, now);
-    if (row.status === "SUSPENDED") throw new Error("Refusing to mark unpaid: this company is suspended.");
+    refuseTerminal(row.status, "unpaid");
     const next = applyMarkUnpaid(row, now);
-    await save(companyId, next, { action: "mark_unpaid", description: "Marked unpaid by the platform operator.", actorName: "platform" });
+    await save(companyId, next, {
+      action: "mark_unpaid",
+      description: "Marked unpaid by the platform operator.",
+      actorName: actor?.name ?? "platform",
+      actorId: actor?.accountId
+    });
   }
 };
 

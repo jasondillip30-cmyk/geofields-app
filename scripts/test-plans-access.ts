@@ -57,6 +57,8 @@ assert.equal(evaluateWrite(suspended, now, true, "GET", "/api/clients").ok, fals
 const paidButSuspended = applyMarkPaid(suspended, now);
 assert.equal(paidButSuspended.status, "SUSPENDED", "mark-paid must not unsuspend");
 assert.equal(companyAccess(paidButSuspended, now, true).kind, "suspended");
+assert.equal(applyMarkPaid(base({ status: "OFFBOARDING" }), now).status, "OFFBOARDING");
+assert.equal(applyMarkPaid(base({ status: "DELETED" }), now).status, "DELETED");
 
 const trial = startTrial(base(), "starter", "monthly", 2, now);
 assert.equal(trial.planCode, "starter");
