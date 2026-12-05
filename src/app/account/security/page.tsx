@@ -98,7 +98,8 @@ export default function AccountSecurityPage() {
 
   const finish = () => {
     setCodes(null);
-    router.push("/");
+    // Create-company sends a new Admin here first, with ?next=/setup (the setup wizard).
+    router.push(safeNextPath(new URLSearchParams(window.location.search).get("next")) ?? "/");
     router.refresh();
   };
 

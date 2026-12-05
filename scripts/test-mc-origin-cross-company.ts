@@ -28,7 +28,9 @@ const ROUTES: Array<[string, string]> = [
   // Batch B #3 (security-checklist audit): every API write, not only the membership routes.
   ["POST", "/api/auth/login"], ["POST", "/api/auth/logout"], ["POST", "/api/auth/signup"], ["POST", "/api/account/switch"],
   ["POST", "/api/clients"], ["POST", "/api/expenses"], ["PATCH", "/api/expenses/x1/status"], ["POST", "/api/inventory/movements"],
-  ["PUT", "/api/admin/settings"], ["DELETE", "/api/projects/p1"], ["POST", "/API/clients"]
+  ["PUT", "/api/admin/settings"], ["DELETE", "/api/projects/p1"], ["POST", "/API/clients"],
+  // Post-launch item 3: create a company, the setup wizard, Admin step-down.
+  ["POST", "/api/companies"], ["POST", "/api/company-setup"], ["POST", "/api/members/step-down"]
 ];
 
 async function mw(method: string, path: string, headers: Record<string, string>) {

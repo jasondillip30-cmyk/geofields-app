@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { useRole } from "@/components/layout/role-provider";
@@ -11,12 +12,13 @@ import { PRODUCT_NAME } from "@/lib/brand";
 import type { UserRole } from "@/lib/types";
 
 type Membership = { id: string; companyName: string; role: UserRole; displayName: string; available: boolean; state: string };
-type Payload = { account: { email: string; name: string; emailVerified: boolean }; currentMembershipId: string | null; memberships: Membership[] };
+type Payload = { account: { email: string; name: string; emailVerified: boolean }; currentMembershipId: string | null; memberships: Membership[]; canCreateCompany?: boolean };
 
 const STATE_LABEL: Record<string, string> = { inactive: "Deactivated", unavailable: "Not available" };
 
 // Spec 3.1 step 3: the company picker, and "ask your Admin for an invite" for an account with no membership. Talks
-// only to /api/account/memberships and /api/account/switch (DB-checked there).
+// only to /api/account/memberships and /api/account/switch (DB-checked there). With ENABLE_COMPANY_SIGNUP on and a
+// verified email (`canCreateCompany`), it also offers "Create a company" (post-launch item 3).
 export default function ChooseCompanyPage() {
   const router = useRouter();
   const { refreshSession, logout } = useRole();
@@ -62,8 +64,13 @@ export default function ChooseCompanyPage() {
         {!data && !error && <p className="mt-4 text-sm text-ink-600">Loading your companies...</p>}
         {data && available.length === 0 && (
           <p className="mt-4 text-sm text-ink-700">
-            You are not a member of any company yet. Ask your company Admin to send you an invite.
+            You are not a member of any company yet. Ask your company Admin to send you an invite{data.canCreateCompany ? ", or create your own company" : ""}.
           </p>
+        )}
+        {data?.canCreateCompany && (
+          <Link href="/choose-company/create" className="mt-4 block w-full rounded-lg bg-brand-600 px-4 py-3 text-center text-sm font-semibold text-white hover:bg-brand-700">
+            Create a company
+          </Link>
         )}
         {available.length > 0 && (
           <ul className="mt-4 space-y-2">

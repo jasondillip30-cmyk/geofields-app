@@ -4,7 +4,8 @@
 import type { UserRole } from "@prisma/client";
 
 import { recordAuditLog } from "@/lib/audit";
-import { canGrantRole, parseMemberRole } from "@/lib/auth/member-rules";
+import { ACTIVE_MEMBER_WHERE, canGrantRole, parseMemberRole, roleOfferedInCompany } from "@/lib/auth/member-rules";
+import { isSafetyReviewerEligible } from "@/lib/safety-incident-policy";
 import { sessionVersionBump } from "@/lib/auth/session-version";
 import { requireCompanyId } from "@/lib/db/company-context";
 import { accountBelongsElsewhere } from "@/lib/auth/accounts/memberships";
@@ -205,4 +206,47 @@ export async function verifyMemberEmail(actorId: string, membershipId: string, n
     });
     return { id: target.id, emailVerified: true as const };
   });
+}
+
+/**
+ * Give up admin (Jason, Dec 5): an ACTIVE Admin steps down to another role of this company, only while at least one
+ * OTHER active Admin stays (spec 3.3 rule 4). This is the one self role change rule 3 allows, and only downwards
+ * from Admin. Race-safe: lockEmployeeAccess locks the caller and every ACTIVE Admin membership of the company
+ * FOR UPDATE in this transaction, so two Admins stepping down at once cannot leave zero (the second sees one Admin
+ * and is refused). Bumps the membership sessionVersion (role change), takes away safety reviewer access the new role
+ * cannot hold, and writes AuditLog (admin_step_down plus change_role).
+ */
+export async function stepDownAdmin(membershipId: string, requestedRole: unknown) {
+  return prisma.$transaction(async (tx) => {
+    const { actor, activeAdminIds } = await lockEmployeeAccess(tx, membershipId, membershipId, { requireManager: false });
+    if (actor.role !== "ADMIN") throw new EmployeeAccessError("Only an Admin can step down from Admin.", 403);
+    const role = parseMemberRole(requestedRole);
+    if (!role || role === "ADMIN" || !roleOfferedInCompany(role, requireCompanyId("stepDownAdmin"))) throw new EmployeeAccessError("Choose the role you want instead of Admin.", 400);
+    assertLastAdminKept(activeAdminIds, actor, { role, isActive: true });
+    const isSafetyReviewer = actor.isSafetyReviewer && isSafetyReviewerEligible(role, true);
+    const roleRef = await tx.role.findUnique({ where: { name: role }, select: { id: true } });
+    const updated = await tx.user.update({
+      where: { id: actor.id },
+      data: { role, roleId: roleRef?.id ?? null, isSafetyReviewer, ...sessionVersionBump({ roleChanged: true }) },
+      select: { id: true, role: true, isSafetyReviewer: true }
+    });
+    await recordAuditLog({
+      db: tx, module: "employees", entityType: "employee", entityId: actor.id, action: "admin_step_down",
+      description: `${actor.fullName} stepped down from Admin to ${role.toLowerCase()}.`,
+      before: { role: "ADMIN", activeAdmins: activeAdminIds.length }, after: { role, activeAdmins: activeAdminIds.length - 1 },
+      actor: { id: actor.id, name: actor.fullName, role: actor.role }
+    });
+    await auditMembershipChange(tx, actor, actor, { role, isActive: true });
+    await auditSafetyReviewerChange(tx, actor, actor.id, actor.isSafetyReviewer, isSafetyReviewer);
+    return updated;
+  });
+}
+
+/** For the step-down panel: is the caller an Admin, and how many OTHER active Admins does the company have. */
+export async function adminStepDownState(membershipId: string) {
+  const [me, admins] = await Promise.all([
+    prisma.user.findFirst({ where: { id: membershipId }, select: { role: true } }),
+    prisma.user.count({ where: { role: "ADMIN", ...ACTIVE_MEMBER_WHERE, id: { not: membershipId } } })
+  ]);
+  return { isAdmin: me?.role === "ADMIN", otherActiveAdmins: admins, canStepDown: me?.role === "ADMIN" && admins > 0 };
 }

@@ -12,6 +12,7 @@ import { canUseLaunchGlobe } from "@/lib/auth/workspace-launch-access";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
 import { formatScopeDate } from "@/components/layout/filter-scope-banner";
 import { useRole } from "@/components/layout/role-provider";
+import { AccountSwitcherLinks } from "@/components/layout/account-switcher-links";
 import { cn } from "@/lib/utils";
 import { WORKSPACE_MODE_LABELS } from "@/lib/workspace-mode";
 import { isWorkspaceLaunchEnabled } from "@/lib/feature-flags";
@@ -585,6 +586,7 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
                   <p className="truncate font-semibold text-ink-900">{user.name}</p>
                   <p className="text-slate-500">{roleLabels[user.role]}</p>
                 </div>
+                <AccountSwitcherLinks userId={user.id} />
                 <button
                   type="button"
                   onClick={() => void logout()}

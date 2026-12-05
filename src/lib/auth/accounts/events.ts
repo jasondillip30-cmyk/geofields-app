@@ -7,7 +7,7 @@ import { unscopedPrisma } from "@/lib/db/unscoped";
 export type AccountEventType =
   | "signup" | "login" | "login_2fa" | "logout" | "logout_everywhere" | "switch" | "email_verified"
   | "password_changed" | "password_reset" | "google_signin" | "google_linked" | "2fa_enabled" | "2fa_disabled"
-  | "recovery_code_used" | "recovery_codes_regenerated" | "membership_joined";
+  | "recovery_code_used" | "recovery_codes_regenerated" | "membership_joined" | "company_created";
 
 type Db = Pick<Prisma.TransactionClient, "accountEvent">;
 

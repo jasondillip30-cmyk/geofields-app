@@ -82,7 +82,7 @@ export async function completeSignIn(input: {
  * remembers the choice and AccountEvent records it. The 2FA rule is evaluated for the target role on the next
  * request (enrollment-only or a new sign-in), with the authentication methods of the current session.
  */
-export async function switchCompany(input: { accountId: string; currentJti: string; amr: Amr[]; membershipId: unknown; ip?: string | null }) {
+export async function switchCompany(input: { accountId: string; currentJti: string; amr: Amr[]; membershipId: unknown; ip?: string | null; landing?: string; status?: number }) {
   const target = typeof input.membershipId === "string"
     ? (await enterableMemberships(input.accountId)).find((m) => m.id === input.membershipId && m.status === "ACTIVE" && m.isActive)
     : undefined;
@@ -104,8 +104,9 @@ export async function switchCompany(input: { accountId: string; currentJti: stri
   const response = NextResponse.json({
     user: { id: session.userId, name: session.name, email: session.email, role: session.role },
     needs2faEnrollment,
-    next: needs2faEnrollment ? TWO_FACTOR_ENROLLMENT_PAGE : null
-  });
+    // `landing` (create-company: the setup wizard) is where the person goes, after the authenticator setup if needed.
+    next: needs2faEnrollment ? (input.landing ? `${TWO_FACTOR_ENROLLMENT_PAGE}?next=${input.landing}` : TWO_FACTOR_ENROLLMENT_PAGE) : (input.landing ?? null)
+  }, { status: input.status ?? 200 });
   setSessionCookie(response, token);
   return response;
 }

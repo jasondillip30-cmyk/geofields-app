@@ -35,6 +35,7 @@ import {
   toIsoDate
 } from "./company-dashboard-helpers";
 import { emptySummary, type DashboardSummary, type RecommendationItem } from "./company-dashboard-types";
+import { SetupChecklistCard } from "@/components/setup/setup-checklist";
 
 const CompanyDashboardRecommendationsCard = dynamic(
   () =>
@@ -557,6 +558,7 @@ export function CompanyDashboard() {
 
   return (
     <div className="gf-page-stack">
+      <SetupChecklistCard />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold text-ink-900">{isTodayScope ? "Today in drilling" : "Drilling overview"}</p>
         <button type="button" aria-pressed={isTodayScope} onClick={() => applyDatePreset(1)} className="gf-btn-secondary min-h-11">

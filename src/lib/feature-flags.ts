@@ -25,3 +25,12 @@ export function isWorkspaceLaunchEnabled() {
 export function isForecastingEnabled() {
   return isFlagEnabled(process.env.NEXT_PUBLIC_ENABLE_FORECASTING);
 }
+
+/**
+ * Self-serve "Create a company" (POST /api/companies, the setup wizard entry points). Server-only flag, OFF unless
+ * ENABLE_COMPANY_SIGNUP is set to 1/true/yes/on (spec multi-company.md 3.6). Turning it on in production needs
+ * Jason's OK at deploy time. When OFF the endpoint answers 404 and the UI hides every entry point.
+ */
+export function isCompanySignupEnabled() {
+  return isFlagEnabled(process.env.ENABLE_COMPANY_SIGNUP);
+}

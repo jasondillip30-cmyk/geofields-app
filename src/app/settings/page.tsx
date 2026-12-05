@@ -3,6 +3,7 @@
 import { AccessGate } from "@/components/layout/access-gate";
 import { AdminSettingsView } from "@/components/settings/admin-settings-view";
 import { CostVisibilityPanel } from "@/components/settings/cost-visibility-panel";
+import { StepDownPanel } from "@/components/settings/step-down-panel";
 
 // GF-6 Admin Settings. Middleware maps /settings to settings:manage (Admin only); the API
 // re-checks the Admin role in the database on every call.
@@ -12,6 +13,9 @@ export default function SettingsPage() {
       <AdminSettingsView />
       <div className="mt-6">
         <CostVisibilityPanel />
+      </div>
+      <div className="mt-6">
+        <StepDownPanel />
       </div>
     </AccessGate>
   );

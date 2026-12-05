@@ -21,6 +21,7 @@
     "scripts/test-project-operating-costs.ts": "test on a disposable DB: checks the database identity with raw SQL before running",
     "src/lib/auth/accounts/password-reset.ts": "accounts (spec 3.1): password reset tokens on the global AccountToken table and the new password on the global Account",
     "src/lib/auth/accounts/admin-reset.ts": "accounts (Wave 1 plan 9): an Admin-made password reset link on the global AccountToken table; refuses an account that belongs to another company (reads the account's other memberships)",
-    "src/lib/auth/accounts/joining.ts": "accounts (spec 3.3): invite / join-link token lookup by its global unique hash and the joining Account row; the membership write runs in runAsCompany with the scoped client"
+    "src/lib/auth/accounts/joining.ts": "accounts (spec 3.3): invite / join-link token lookup by its global unique hash and the joining Account row; the membership write runs in runAsCompany with the scoped client",
+    "src/lib/auth/accounts/company-create.ts": "accounts (spec 3.3 item 5 / 3.6): self-serve company creation writes the global Company row, the creator's first ADMIN membership, its AuditLog and wizard AppSetting rows in one transaction naming the new company explicitly (runAsNewCompany), and locks the creator's Account row"
   }
 }

@@ -129,7 +129,7 @@ async function reserveThrottleKeys(caps: Map<string, number>, windowMs: number, 
  * A row is expired when it was last updated more than a window ago (so its window is over) and holds no live lock.
  * Locked rows and rows touched in the last window stay. Send and signup keys (`s%`, 1 h, including `s:`/`si:`,
  * `sr:`/`sri:`, and the split invite/join signup prefixes `sie:`/`sit:`/`sii:` and `sje:`/`sjt:`/`sji:`) and
- * invite-send keys (`ia:`, 1 h; `ic:`, 1 d) keep their longer windows, the same way, so a count just under the
+ * invite-send keys (`ia:`, 1 h; `ic:`, 1 d) and company-create keys (`cc:`/`cci:`, 1 d) keep their longer windows, the same way, so a count just under the
  * cap is not reset at 15 minutes (Sentinel B2-04 gap). Skips rows another writer holds. Returns the number
  * deleted; a failure here never fails a sign-in (it returns 0).
  */
@@ -142,6 +142,7 @@ export async function purgeExpiredLoginThrottle(limit: number = LOGIN_THROTTLE.c
           AND ("keyHash" NOT LIKE 's%' OR "updatedAt" < (now() AT TIME ZONE 'UTC') - ${SEND_THROTTLE.windowMs}::double precision * interval '1 millisecond')
           AND ("keyHash" NOT LIKE 'ia:%' OR "updatedAt" < (now() AT TIME ZONE 'UTC') - ${INVITE_SEND_THROTTLE.actorWindowMs}::double precision * interval '1 millisecond')
           AND ("keyHash" NOT LIKE 'ic:%' OR "updatedAt" < (now() AT TIME ZONE 'UTC') - ${INVITE_SEND_THROTTLE.companyWindowMs}::double precision * interval '1 millisecond')
+          AND ("keyHash" NOT LIKE 'cc%' OR "updatedAt" < (now() AT TIME ZONE 'UTC') - ${COMPANY_CREATE_THROTTLE.windowMs}::double precision * interval '1 millisecond')
           AND ("lockedUntil" IS NULL OR "lockedUntil" < (now() AT TIME ZONE 'UTC'))
         ORDER BY "updatedAt" LIMIT ${limit}::int
         FOR UPDATE SKIP LOCKED)`;
@@ -365,4 +366,25 @@ export async function reserveInviteSend(keys: { actor: string; company: string }
   const { actorWindowMs, maxPerActor, companyWindowMs, maxPerCompany } = INVITE_SEND_THROTTLE;
   if (!(await reserveThrottleKeys(new Map([[keys.actor, maxPerActor]]), actorWindowMs, actorWindowMs, random))) return false;
   return reserveThrottleKeys(new Map([[keys.company, maxPerCompany]]), companyWindowMs, companyWindowMs, random);
+}
+
+// Self-serve company creation (post-launch item 3; DROPPABLE-THROTTLE like the rest of this file): per account 3
+// companies per day and per client IP 10 per day (coherence review 5 Dec: IP rate limit as a compensating control
+// while there is no RLS). Same locked check-and-count step as login; keys are hashes only.
+export const COMPANY_CREATE_THROTTLE = { windowMs: 24 * 60 * 60 * 1000, maxPerAccount: 3, maxPerIp: 10 } as const;
+export const COMPANY_CREATE_THROTTLED_MESSAGE = "You have created the most companies allowed for today. Try again tomorrow.";
+
+export function companyCreateThrottleKeys(input: { accountId: string; ip: string | null | undefined }) {
+  const ip = input.ip?.trim();
+  return {
+    account: "cc:" + sha256(`v2|company-create|account|${input.accountId}`),
+    ip: ip && ip !== UNKNOWN_IP && ip !== "-" ? "cci:" + sha256(`v2|company-create|ip|${ip}`) : null
+  };
+}
+
+/** true = this creation may go ahead (and is counted); false = over a cap, create nothing. */
+export async function reserveCompanyCreate(keys: { account: string; ip: string | null }, random: () => number = Math.random): Promise<boolean> {
+  const caps = new Map<string, number>([[keys.account, COMPANY_CREATE_THROTTLE.maxPerAccount]]);
+  if (keys.ip) caps.set(keys.ip, COMPANY_CREATE_THROTTLE.maxPerIp);
+  return reserveThrottleKeys(caps, COMPANY_CREATE_THROTTLE.windowMs, COMPANY_CREATE_THROTTLE.windowMs, random);
 }

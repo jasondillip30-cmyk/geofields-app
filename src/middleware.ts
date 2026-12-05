@@ -94,7 +94,7 @@ export async function middleware(request: NextRequest) {
     return response;
   }
 
-  if (pathname.startsWith("/api/auth/") || pathname.startsWith("/api/account/") || pathname === "/api/invites/accept" || pathname === "/api/join/accept") {
+  if (pathname.startsWith("/api/auth/") || pathname.startsWith("/api/account/") || pathname === "/api/invites/accept" || pathname === "/api/join/accept" || pathname === "/api/companies") {
     return pass(request, null); // checked in the route (requireAccountApiSession / requireSignedInAccount)
   }
 

@@ -49,6 +49,16 @@ export function runAsJoiningCompany<T>(companyId: string, fn: () => T): T {
   return storage.exit(() => runAsCompany(companyId, fn));
 }
 
+/**
+ * Self-serve company creation (spec 3.3 item 5 / 3.6): the creator may be signed in to another company, and the new
+ * company does not exist yet when the request starts. Runs `fn` for the NEW company only, outside the request's
+ * company context (same mechanics as runAsJoiningCompany), so nothing of the caller's current company can be read
+ * or written inside it. Only src/lib/auth/accounts/company-create.ts calls this.
+ */
+export function runAsNewCompany<T>(companyId: string, fn: () => T): T {
+  return storage.exit(() => runAsCompany(companyId, fn));
+}
+
 /** Run `fn` with `companyId` as the company for every scoped query (background work too, spec 2.3). */
 export function runAsCompany<T>(companyId: string, fn: () => T): T {
   if (typeof companyId !== "string" || !COMPANY_ID_PATTERN.test(companyId)) {
