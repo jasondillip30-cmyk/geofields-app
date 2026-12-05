@@ -110,6 +110,7 @@
     "scripts/test-mc-company-profile-edit.ts": "multi-company test (company profile edit): base client seeds companies and memberships, reads Company and AuditLog rows",
     "scripts/suspend-company.ts": "operator CLI: base client looks up and (with --apply) sets one company to SUSPENDED and writes AuditLog; assertLocalDb runs first",
     "scripts/companies-created-per-day.ts": "operator CLI: base client findMany of Company rows by createdAt; read-only; assertLocalDb runs first",
-    "scripts/test-mc-suspend-company.ts": "multi-company test: base client seeds synthetic companies and memberships, reads Company and AuditLog, checks members are refused after suspend, and proves the created-per-day helper does not write"
+    "scripts/test-mc-suspend-company.ts": "multi-company test: base client seeds synthetic companies and memberships, reads Company and AuditLog, checks members are refused after suspend, and proves the created-per-day helper does not write",
+    "scripts/test-mc-create-company-isolation-sweep.ts": "multi-company test (create-company isolation sweep): base client seeds company A data and the new company's client, reads Company / User / Client / Rig / Project / Expense / InventoryItem / AuditLog; ENABLE_COMPANY_SIGNUP is set ON in-process only"
   }
 }
