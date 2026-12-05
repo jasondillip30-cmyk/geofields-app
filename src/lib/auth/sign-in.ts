@@ -12,7 +12,7 @@ import { chooseMembership, listAccountMemberships, needsTwoFactorEnrollment } fr
 import { setSessionCookie, signAccountToken, signSessionToken } from "@/lib/auth/session";
 import { CHOOSE_COMPANY_PAGE, TWO_FACTOR_ENROLLMENT_PAGE, VERIFY_EMAIL_PAGE } from "@/lib/auth/session-config";
 
-/** Client IP for AccountEvent (keyed hash only; see crypto-util ipHash). */
+/** Client IP for AccountEvent (keyed hash only; see crypto-util ipHash). Prefer x-real-ip (trusted proxy such as Vercel); leftmost x-forwarded-for is only safe when that proxy overwrites it. */
 export function requestClientIp(request: Request): string | null {
   const real = request.headers.get("x-real-ip")?.trim();
   if (real) return real;

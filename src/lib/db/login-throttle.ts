@@ -15,6 +15,7 @@
 // clears the pair and email keys. Expired rows are deleted opportunistically on writes (bounded batch).
 // The check and the count are one locked step (reserveLoginAttempt), so a parallel burst gets exactly `cap` tries. Callers answer a locked key the same way whether or not the company or user exists.
 import { createHash } from "node:crypto";
+import { isIPv4, isIPv6 } from "node:net";
 
 import { unscopedPrisma } from "@/lib/db/unscoped";
 
@@ -34,6 +35,8 @@ export const LOGIN_THROTTLED_MESSAGE = "Too many attempts. Try again later."; //
 export type LoginThrottleKeys = { pair: string; email: string; ip: string | null };
 
 export function loginClientIp(request: Request) {
+  // Prefer x-real-ip (set by a trusted proxy such as Vercel). The leftmost x-forwarded-for hop is only
+  // safe when that proxy overwrites the header; a client can otherwise spoof it and rotate IP buckets.
   const real = request.headers.get("x-real-ip")?.trim();
   if (real) return real;
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
@@ -44,14 +47,96 @@ const sha256 = (value: string) => createHash("sha256").update(value).digest("hex
 
 export const UNKNOWN_IP = "unknown";
 
+/**
+ * Material used in every IP throttle key. IPv4 (and IPv4-mapped IPv6) stays the address, so existing IPv4
+ * keys are unchanged. IPv6 is keyed by its /64 prefix so rotating addresses in one network cannot bypass a
+ * cap (Sentinel S1). Blank, "unknown" and "-" return null (no IP bucket). Malformed values share one
+ * "invalid" bucket so junk cannot be rotated to skip the cap.
+ */
+export function throttleIpBucket(raw: string | null | undefined): string | null {
+  if (raw == null) return null;
+  const ip = stripZone(raw.trim());
+  if (!ip || ip === UNKNOWN_IP || ip === "-") return null;
+  const v4 = ipv4FromMaybeMapped(ip);
+  if (v4) return v4;
+  if (isIPv6(ip)) {
+    const prefix = ipv6Prefix64(ip);
+    return prefix ?? "invalid";
+  }
+  return "invalid";
+}
+
+function stripZone(ip: string): string {
+  const cut = ip.indexOf("%");
+  return cut === -1 ? ip : ip.slice(0, cut);
+}
+
+function badIpv6Group(g: string): boolean {
+  return !g || g.length > 4 || !/^[0-9a-f]+$/.test(g);
+}
+
+/** Eight lowercase 4-digit groups, or null if the address cannot be expanded. */
+function expandIPv6(ip: string): string[] | null {
+  const bare = stripZone(ip).toLowerCase();
+  let head = bare;
+  let mapped: string[] = [];
+  const mixed = bare.match(/^(.+):((?:\d{1,3}\.){3}\d{1,3})$/);
+  if (mixed) {
+    if (!isIPv4(mixed[2])) return null;
+    const [a, b, c, d] = mixed[2].split(".").map(Number);
+    head = mixed[1];
+    mapped = [((a << 8) | b).toString(16), ((c << 8) | d).toString(16)];
+  }
+  const compact = head.includes("::");
+  let left: string[];
+  let right: string[];
+  if (compact) {
+    if (head.indexOf("::") !== head.lastIndexOf("::")) return null;
+    const [h, t] = head.split("::");
+    left = h ? h.split(":") : [];
+    right = t ? t.split(":") : [];
+  } else {
+    left = head ? head.split(":") : [];
+    right = [];
+  }
+  if (mapped.length) right.push(...mapped);
+  if (left.some(badIpv6Group) || right.some(badIpv6Group)) return null;
+  const missing = 8 - left.length - right.length;
+  if (compact) {
+    if (missing < 0) return null;
+    if (missing === 0) return null;
+  } else if (missing !== 0) return null;
+  const groups = [...left, ...Array(missing).fill("0"), ...right];
+  if (groups.length !== 8) return null;
+  return groups.map((g) => g.padStart(4, "0"));
+}
+
+function ipv4FromMaybeMapped(ip: string): string | null {
+  if (isIPv4(ip)) return ip;
+  const groups = isIPv6(ip) ? expandIPv6(ip) : null;
+  if (!groups) return null;
+  if (groups.slice(0, 5).some((g) => g !== "0000") || groups[5] !== "ffff") return null;
+  const a = parseInt(groups[6], 16);
+  const b = parseInt(groups[7], 16);
+  return `${(a >> 8) & 255}.${a & 255}.${(b >> 8) & 255}.${b & 255}`;
+}
+
+function ipv6Prefix64(ip: string): string | null {
+  const groups = expandIPv6(ip);
+  if (!groups) return null;
+  return `${groups[0]}:${groups[1]}:${groups[2]}:${groups[3]}::/64`;
+}
+
+
 /** Email as typed, trimmed and lower-cased (malformed emails are keyed too, so they cannot dodge the throttle). */
 export function loginThrottleKeys(input: { email: string; ip: string }): LoginThrottleKeys {
   const email = input.email.trim().toLowerCase();
-  const ip = input.ip.trim();
+  const bucket = throttleIpBucket(input.ip);
+  const pairIp = bucket ?? input.ip.trim();
   return {
-    pair: "p:" + sha256(`v2|${email}|${ip}`),
+    pair: "p:" + sha256(`v2|${email}|${pairIp}`),
     email: "e:" + sha256(`v2|${email}`),
-    ip: ip && ip !== UNKNOWN_IP && ip !== "-" ? "i:" + sha256(`v1|ip|${ip}`) : null
+    ip: bucket ? "i:" + sha256(`v1|ip|${bucket}`) : null
   };
 }
 
@@ -174,10 +259,10 @@ export type SendThrottleKeys = { email: string; ip: string | null };
 
 export function sendThrottleKeys(input: { email: string; ip: string }): SendThrottleKeys {
   const email = input.email.trim().toLowerCase();
-  const ip = input.ip.trim();
+  const ip = throttleIpBucket(input.ip);
   return {
     email: "s:" + sha256(`v2|send|${email}`),
-    ip: ip && ip !== UNKNOWN_IP && ip !== "-" ? "si:" + sha256(`v2|send-ip|${ip}`) : null
+    ip: ip ? "si:" + sha256(`v2|send-ip|${ip}`) : null
   };
 }
 
@@ -206,22 +291,22 @@ function hashedSignupToken(token: unknown) {
 export function inviteSignupThrottleKeys(input: { email: string; token: unknown; ip: string }): SignupThrottleKeys {
   const email = input.email.trim().toLowerCase();
   const tokenHash = hashedSignupToken(input.token);
-  const ip = input.ip.trim();
+  const ip = throttleIpBucket(input.ip);
   return {
     email: "sie:" + sha256(`v2|signup-invite-email|${email}`),
     token: tokenHash ? "sit:" + sha256(`v2|signup-invite-token|${tokenHash}`) : null,
-    ip: ip && ip !== UNKNOWN_IP && ip !== "-" ? "sii:" + sha256(`v2|signup-invite-ip|${ip}`) : null
+    ip: ip ? "sii:" + sha256(`v2|signup-invite-ip|${ip}`) : null
   };
 }
 
 export function joinSignupThrottleKeys(input: { email: string; token: unknown; ip: string }): SignupThrottleKeys {
   const email = input.email.trim().toLowerCase();
   const tokenHash = hashedSignupToken(input.token);
-  const ip = input.ip.trim();
+  const ip = throttleIpBucket(input.ip);
   return {
     email: "sje:" + sha256(`v2|signup-join-email|${email}`),
     token: tokenHash ? "sjt:" + sha256(`v2|signup-join-token|${tokenHash}`) : null,
-    ip: ip && ip !== UNKNOWN_IP && ip !== "-" ? "sji:" + sha256(`v2|signup-join-ip|${ip}`) : null
+    ip: ip ? "sji:" + sha256(`v2|signup-join-ip|${ip}`) : null
   };
 }
 
@@ -247,10 +332,10 @@ export async function reserveJoinSignupAttempt(keys: SignupThrottleKeys, random:
  */
 export function resetSendThrottleKeys(input: { email: string; ip: string }): SendThrottleKeys {
   const email = input.email.trim().toLowerCase();
-  const ip = input.ip.trim();
+  const ip = throttleIpBucket(input.ip);
   return {
     email: "sr:" + sha256(`v2|reset-send|${email}`),
-    ip: ip && ip !== UNKNOWN_IP && ip !== "-" ? "sri:" + sha256(`v2|reset-send-ip|${ip}`) : null
+    ip: ip ? "sri:" + sha256(`v2|reset-send-ip|${ip}`) : null
   };
 }
 
@@ -270,10 +355,10 @@ export type VerifyThrottleKeys = { subject: string | null; ip: string | null };
 export function verifyThrottleKeys(input: { accountId?: string | null; email?: unknown; ip: string }): VerifyThrottleKeys {
   const typed = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
   const subject = input.accountId ? `acct|${input.accountId}` : typed ? `email|${typed}` : null;
-  const ip = input.ip.trim();
+  const ip = throttleIpBucket(input.ip);
   return {
     subject: subject ? "vc:" + sha256(`v2|${subject}`) : null,
-    ip: ip && ip !== UNKNOWN_IP && ip !== "-" ? "vi:" + sha256(`v2|verify-ip|${ip}`) : null
+    ip: ip ? "vi:" + sha256(`v2|verify-ip|${ip}`) : null
   };
 }
 
@@ -304,10 +389,10 @@ export type InviteThrottleKeys = { token: string | null; ip: string | null };
 
 export function inviteThrottleKeys(input: { token: unknown; ip: string }): InviteThrottleKeys {
   const token = typeof input.token === "string" && input.token.length > 0 ? input.token : null;
-  const ip = input.ip.trim();
+  const ip = throttleIpBucket(input.ip);
   return {
     token: token ? "n:" + sha256(`v2|invite|${sha256(token)}`) : null,
-    ip: ip && ip !== UNKNOWN_IP && ip !== "-" ? "ni:" + sha256(`v2|invite|${ip}`) : null
+    ip: ip ? "ni:" + sha256(`v2|invite|${ip}`) : null
   };
 }
 
@@ -375,10 +460,10 @@ export const COMPANY_CREATE_THROTTLE = { windowMs: 24 * 60 * 60 * 1000, maxPerAc
 export const COMPANY_CREATE_THROTTLED_MESSAGE = "You have created the most companies allowed for today. Try again tomorrow.";
 
 export function companyCreateThrottleKeys(input: { accountId: string; ip: string | null | undefined }) {
-  const ip = input.ip?.trim();
+  const ip = throttleIpBucket(input.ip);
   return {
     account: "cc:" + sha256(`v2|company-create|account|${input.accountId}`),
-    ip: ip && ip !== UNKNOWN_IP && ip !== "-" ? "cci:" + sha256(`v2|company-create|ip|${ip}`) : null
+    ip: ip ? "cci:" + sha256(`v2|company-create|ip|${ip}`) : null
   };
 }
 
