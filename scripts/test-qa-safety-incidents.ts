@@ -1,3 +1,4 @@
+import { assertLocalDb } from "./lib/assert-local-db";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -7,6 +8,7 @@ import { INVITE_SENT_MESSAGE } from "@/lib/invites";
 import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
+  assertLocalDb();
   assert.equal(process.env.GEOFIELDS_QA, "1");
   assert.equal(process.env.DATABASE_URL, "postgresql://shiftqa@127.0.0.1:55450/geofields_offline_test");
   process.env.AUTH_SECRET = randomBytes(32).toString("hex");

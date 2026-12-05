@@ -1,8 +1,10 @@
+import { assertLocalDb } from "./lib/assert-local-db";
 import { PrismaClient } from "@prisma/client";
 import { chromium, type BrowserContext, type Page } from "playwright";
 import { requireQaEnv } from "./lib/qa-credentials";
 import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
+assertLocalDb();
 const prisma = new PrismaClient();
 
 const SESSION_COOKIE_NAME = "gf_session";

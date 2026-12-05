@@ -1,3 +1,4 @@
+import { assertLocalDb } from "./lib/assert-local-db";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -6,6 +7,7 @@ import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
 import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
+  assertLocalDb();
   const target = new URL(process.env.DATABASE_URL || "postgresql://invalid");
   assert.equal(process.env.GEOFIELDS_QA, "1");
   assert.deepEqual([target.protocol, target.hostname, target.port, target.pathname, target.username, target.search], [

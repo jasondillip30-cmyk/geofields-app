@@ -1,3 +1,4 @@
+import { assertLocalDb } from "./lib/assert-local-db";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
@@ -12,6 +13,7 @@ assert.equal(target.port, "55432");
 assert.equal(target.pathname, "/geofields_qa");
 const password = process.env.QA_SEED_PASSWORD;
 assert.ok(password);
+assertLocalDb();
 const db = new PrismaClient();
 const endpoint = "/api/inventory/movements";
 

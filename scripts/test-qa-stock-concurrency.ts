@@ -1,3 +1,4 @@
+import { assertLocalDb } from "./lib/assert-local-db";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -15,6 +16,7 @@ assert.equal(database.port, "55432");
 assert.equal(database.pathname, "/geofields_qa");
 const password = process.env.QA_SEED_PASSWORD;
 assert.ok(password);
+assertLocalDb();
 const db = new PrismaClient();
 
 async function post(path: string, body: unknown, cookie?: string) {

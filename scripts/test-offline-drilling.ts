@@ -1,3 +1,4 @@
+import { assertLocalDb } from "./lib/assert-local-db";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -10,6 +11,7 @@ import { prisma } from "../src/lib/prisma";
 import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
+  assertLocalDb();
   const url = new URL(process.env.DATABASE_URL || "http://invalid");
   assert.equal(process.env.GEOFIELDS_OFFLINE_TEST, "1");
   assert.equal(url.protocol, "postgresql:");

@@ -1,3 +1,4 @@
+import { assertLocalDb } from "./lib/assert-local-db";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
@@ -16,6 +17,7 @@ const password = process.env.QA_SEED_PASSWORD;
 assert.ok(password);
 const projectId = process.argv[2];
 assert.ok(projectId, "Pass the browser-created Cedar QA project ID.");
+assertLocalDb();
 const db = new PrismaClient();
 const tag = `QA-CEDAR-${randomUUID().slice(0, 8)}`;
 

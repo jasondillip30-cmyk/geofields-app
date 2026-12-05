@@ -1,3 +1,4 @@
+import { assertLocalDb } from "./lib/assert-local-db";
 import { ProjectStatus, PrismaClient, RigStatus } from "@prisma/client";
 
 import { buildRecognizedSpendContext } from "../src/lib/recognized-spend-context";
@@ -5,6 +6,7 @@ import { purgeDanglingSmokeArtifacts } from "./smoke-isolation";
 import { requireQaEnv } from "./lib/qa-credentials";
 import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
+assertLocalDb();
 const prisma = new PrismaClient();
 
 const SESSION_COOKIE_NAME = "gf_session";

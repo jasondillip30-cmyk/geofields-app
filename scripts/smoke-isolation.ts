@@ -1,3 +1,4 @@
+import { assertLocalDb } from "./lib/assert-local-db";
 import { PrismaClient } from "@prisma/client";
 
 const SMOKE_TEXT_TOKENS = ["smoke-", "smoke test", "operational lifecycle smoke", "Smoke Breakdown"];
@@ -8,6 +9,7 @@ function containsSmokeToken(value: string | null | undefined) {
 }
 
 export async function purgeDanglingSmokeArtifacts(prisma: PrismaClient) {
+  assertLocalDb();
   const [usageRows, movementRows, expenseRows, summaryRows, maintenanceRows, breakdownRows, drillRows] =
     await Promise.all([
       prisma.inventoryUsageRequest.findMany({

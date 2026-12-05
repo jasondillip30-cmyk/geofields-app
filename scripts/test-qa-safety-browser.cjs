@@ -1,3 +1,4 @@
+require("./lib/run-assert-local-db.cjs");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { PrismaClient } = require("@prisma/client");
