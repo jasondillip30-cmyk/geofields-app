@@ -9,7 +9,10 @@
 // - Unit is validated (known list; an unknown unit is an ERROR; a known unit that is not the item code's built-in unit is a REVIEW row, not written).
 // - Currency is validated (known list). USD is stored as is. A non-USD amount is stored with its original amount and currency, converted to USD with the FxRate
 //   the lookup returns for the effective date; with no rate it is WITHHELD (REVIEW, not written; a later run writes it once the rate is booked).
-// - The stored table keeps one line per (project, item code) for now (the old unique), so a different or second dated line for a code is a REVIEW/ERROR row.
+// - Dated rate history (migration 20261204180000): a code may have several lines, one per start date (blank start = the project start date). A line
+//   whose start date is NEW for that code is added (it supersedes the earlier one from that date; nothing stored is changed). A line on a start date the
+//   code already has: same values = exists (no-op), different values = differs (REVIEW, never written; replacing a stored line is the audited-replace step).
+//   Inside the sheet, two rows for one code and start date must match (an exact repeat is a duplicate, a different one is an ERROR).
 // - No invoice, subscription, payment, revenue, client or project row is ever planned.
 import { createHash } from "node:crypto";
 import { canonicalUnit, toDec } from "../../../src/lib/billing/summary-billable";
@@ -181,19 +184,22 @@ export function buildRatePlan(sheet: RateSheet, existing: Existing): RatePlan {
       dFrom = a; dTo = b; stage = normalizeLabel(r.stage) || null;
     }
     const sig = [unit.canon, rate, currency, from ?? "", to ?? "", dFrom ?? "", dTo ?? ""].join("|");
-    const key = `${project.id}\u0000${itemCode}`;
+    // The start date that identifies the line: a blank start is the project start date (so blank and an explicit project-start date are the same line).
+    const fromKey = from ?? project.startDate;
+    const key = `${project.id}\u0000${itemCode}\u0000${fromKey}`;
     const prior = seenRate.get(key);
     if (prior !== undefined) {
       if (prior === sig) plan.duplicates.push(r.row);
-      else err(r.row, "this project already has a different line for this item code in the sheet; only one line per item code is stored for now");
+      else err(r.row, "this project already has a different line for this item code and start date in the sheet; give it its own effective_from or make the two rows identical");
       return;
     }
     seenRate.set(key, sig);
     if (tpl && rateUnit(tpl.unit)!.canon !== unit.canon) { plan.unitReview.push({ row: r.row, itemCode }); return; }
 
-    const stored = existing.rates.filter((x) => x.projectId === project.id && x.itemCode === itemCode);
+    // Only a stored line on the SAME start date is compared; a new start date for the code is a new history line and falls through to the insert.
+    const stored = existing.rates.filter((x) => x.projectId === project.id && x.itemCode === itemCode && (x.effectiveFrom ?? project.startDate) === fromKey);
     if (stored.length > 0) {
-      const same = stored.some((x) => canonicalUnit(x.unit) === unit.canon && x.effectiveFrom === from && x.effectiveTo === to &&
+      const same = stored.some((x) => canonicalUnit(x.unit) === unit.canon && x.effectiveTo === to &&
         (currency === "USD" ? (!x.originalCurrency || x.originalCurrency.toUpperCase() === "USD") && decEq(x.unitRate, rate) : x.originalCurrency?.toUpperCase() === currency && x.originalAmount !== null && decEq(x.originalAmount, rate)));
       if (same) plan.exists.push(r.row); else plan.differs.push({ row: r.row, what: "rate", itemCode });
       return;

@@ -1,3 +1,4 @@
+import { isoDay, pickCardRows } from "@/lib/billing/rate-history";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
@@ -286,7 +287,9 @@ async function getHandler(request: NextRequest) {
   );
   const largestExpenses = buildLargestExpenses(projectExpenses);
   const mostFrequentUsage = buildMostFrequentUsage(usageMovements);
-  const revenueRateCard = buildRevenueRateCard(projectRateCard);
+  const revenueRateCard = buildRevenueRateCard(
+    projectRateCard && { ...projectRateCard, billingRateItems: pickCardRows(projectRateCard.billingRateItems, new Date().toISOString().slice(0, 10), isoDay(projectRateCard.startDate)) }
+  );
   const revenueBreakdown = projectRateCard
     ? calculateProjectRevenueFromBillableLines({
         approvedReports: reports,

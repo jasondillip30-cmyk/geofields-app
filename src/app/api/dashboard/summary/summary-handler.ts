@@ -202,11 +202,14 @@ async function getHandler(request: NextRequest) {
             billingRateItems: {
               where: { isActive: true },
               select: {
+                itemCode: true,
                 unit: true,
                 drillingStageLabel: true,
                 depthBandStartM: true,
                 depthBandEndM: true,
-                isActive: true
+                isActive: true,
+                effectiveFrom: true,
+                effectiveTo: true
               }
             }
           },

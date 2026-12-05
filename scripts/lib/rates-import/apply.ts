@@ -27,7 +27,7 @@ const dateOf = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 export async function loadRatesExisting(db: ScopedDb, fx?: FxLookup): Promise<Existing> {
   const [projects, rates] = await Promise.all([
     db.project.findMany({ select: { id: true, name: true, clientId: true, client: { select: { name: true } }, startDate: true, contractType: true, contractRatePerM: true, contractDayRate: true, contractLumpSumValue: true, estimatedMeters: true, estimatedDays: true } }),
-    // Every line, active or not: the (projectId, itemCode) unique covers inactive lines too.
+    // Every line, active or not: the (projectId, itemCode, effectiveFrom) unique covers inactive lines too.
     db.projectBillingRateItem.findMany({ select: { projectId: true, itemCode: true, unit: true, unitRate: true, effectiveFrom: true, effectiveTo: true, originalAmount: true, originalCurrency: true, fxRate: true } })
   ]);
   return {
@@ -94,12 +94,12 @@ export async function applyRateSheet(db: ScopedPrismaClient, sheet: RateSheet, c
       if (plan.toAddRates.length > 0) {
         const written = await tx.projectBillingRateItem.findMany({
           where: { projectId: { in: [...new Set(plan.toAddRates.map((a) => a.projectId))] }, itemCode: { in: [...new Set(plan.toAddRates.map((a) => a.itemCode))] } },
-          select: { id: true, companyId: true, projectId: true, itemCode: true }
+          select: { id: true, companyId: true, projectId: true, itemCode: true, effectiveFrom: true }
         });
         if (written.some((w) => w.companyId !== ctx.companyId)) throw new Error("Safety stop: a created rate line is not in the target company.");
-        const idByKey = new Map(written.map((w) => [`${w.projectId}\u0000${w.itemCode}`, w.id]));
+        const idByKey = new Map(written.map((w) => [`${w.projectId}\u0000${w.itemCode}\u0000${w.effectiveFrom?.toISOString().slice(0, 10) ?? ""}`, w.id]));
         for (const a of plan.toAddRates) {
-          const id = idByKey.get(`${a.projectId}\u0000${a.itemCode}`);
+          const id = idByKey.get(`${a.projectId}\u0000${a.itemCode}\u0000${a.effectiveFrom ?? ""}`);
           if (!id) throw new Error("Safety stop: a planned rate line was not found after the insert.");
           createdRates.push({ row: a.row, id });
         }

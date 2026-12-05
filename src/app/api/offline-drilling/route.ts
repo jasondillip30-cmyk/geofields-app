@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { requireApiPermission } from "@/lib/auth/api-guard";
-import { canSyncOfflineDrilling, offlineBillingSelect, offlineBillingVersion } from "@/lib/offline-drilling-server";
+import { canSyncOfflineDrilling, offlineBillingSelect, offlineBillingVersion, offlineRateRows } from "@/lib/offline-drilling-server";
 import { prisma } from "@/lib/prisma";
 import { unclosedProjectWhere } from "@/lib/project-status-policy";
 import { buildGuidedBillableInputsModel } from "@/lib/drilling-report-guided-inputs";
@@ -22,7 +22,7 @@ async function handleGET(request: NextRequest) {
     },
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: {
-      id: true, name: true, contractType: true, contractRatePerM: true,
+      id: true, name: true, contractType: true, contractRatePerM: true, startDate: true,
       assignedRig: { select: { id: true, rigCode: true, status: true } },
       backupRig: { select: { id: true, rigCode: true, status: true } },
       billingRateItems: { where: { isActive: true }, select: offlineBillingSelect }
@@ -55,7 +55,9 @@ async function handleGET(request: NextRequest) {
   }
   return NextResponse.json({
     ownerId: auth.session.userId,
-    projects: projects.map((project) => ({
+    projects: projects.map((rawProject) => {
+      const project = { ...rawProject, billingRateItems: offlineRateRows(rawProject.billingRateItems, new Date().toISOString().slice(0, 10), rawProject.startDate) };
+      return {
       id: project.id,
       name: project.name,
       recentHoles: recentHoles.get(project.id) ?? [],
@@ -65,7 +67,8 @@ async function handleGET(request: NextRequest) {
       billingVersion: offlineBillingVersion(project, project.billingRateItems),
       extraItems: buildGuidedBillableInputsModel(project.billingRateItems).extraItems
         .map(({ itemCode, label, unit }) => ({ itemCode, label, unit }))
-    }))
+      };
+    })
   }, { headers });
 }
 

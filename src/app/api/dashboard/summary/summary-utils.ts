@@ -1,3 +1,4 @@
+import { isoDay, pickCardRows } from "@/lib/billing/rate-history";
 import type { ProjectStatus, RigStatus } from "@prisma/client";
 
 import { buildRecognizedSpendContext } from "@/lib/recognized-spend-context";
@@ -264,12 +265,16 @@ export function buildProjectAssignments({
     contractRatePerM: number;
     contractDayRate: number;
     contractLumpSumValue: number;
+    startDate: Date;
     billingRateItems: Array<{
+      itemCode: string;
       unit: string;
       drillingStageLabel: string | null;
       depthBandStartM: number | null;
       depthBandEndM: number | null;
       isActive: boolean;
+      effectiveFrom: Date | null;
+      effectiveTo: Date | null;
     }>;
     assignedRigId: string | null;
     backupRigId: string | null;
@@ -311,7 +316,8 @@ export function buildProjectAssignments({
         contractRatePerM: project.contractRatePerM,
         contractDayRate: project.contractDayRate,
         contractLumpSumValue: project.contractLumpSumValue,
-        billingRateItems: project.billingRateItems
+        // Dated rate history: one line per item code (the one in force today).
+        billingRateItems: pickCardRows(project.billingRateItems, new Date().toISOString().slice(0, 10), isoDay(project.startDate))
       })
     }));
 }

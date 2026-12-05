@@ -1,3 +1,4 @@
+import { isoDay, pickCardRows } from "@/lib/billing/rate-history";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -52,7 +53,9 @@ async function ProjectWorkspacePage({
           unitRate: true,
           drillingStageLabel: true,
           depthBandStartM: true,
-          depthBandEndM: true
+          depthBandEndM: true,
+          effectiveFrom: true,
+          effectiveTo: true
         }
       }
     }
@@ -62,6 +65,8 @@ async function ProjectWorkspacePage({
     notFound();
   }
 
+  // Dated rate history: one line per item code (the one in force today) in the setup summary.
+  project.billingRateItems = pickCardRows(project.billingRateItems, new Date().toISOString().slice(0, 10), isoDay(project.startDate));
   const spendingHref = `/spending?workspace=project&projectId=${encodeURIComponent(project.id)}`;
   const status = resolveProjectOperationalStatus(project);
   const closedAt = project.closedAt ?? scheduledProjectCloseout(project.endDate);

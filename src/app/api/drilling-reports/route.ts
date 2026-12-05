@@ -27,7 +27,7 @@ import { pendingAgeCounts } from "@/lib/pending-age";
 import { prisma } from "@/lib/prisma";
 import { assertActiveProjectForDrilling, ProjectClosedForDrillingError } from "@/lib/project-drilling-guard";
 import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
-import { canSyncOfflineDrilling, offlineBillingSelect, offlineBillingVersion, offlineDigest } from "@/lib/offline-drilling-server";
+import { canSyncOfflineDrilling, offlineBillingSelect, offlineBillingVersion, offlineDigest, offlineRateRows } from "@/lib/offline-drilling-server";
 import { buildGuidedBillableLineInputs } from "@/lib/drilling-report-guided-inputs";
 import { parseDrillingShift } from "@/lib/drilling-shifts";
 import { withCompanyRequest } from "@/lib/db/company-context";
@@ -318,11 +318,11 @@ async function handlePOST(request: NextRequest) {
       fromMeter > toMeter || !Number.isSafeInteger(body.rigMoves) || body.rigMoves > 2147483647) {
       return NextResponse.json({ message: "Check the work date, depths, hours, and rig moves." }, { status: 400 });
     }
-    if (body.offlineBillingVersion !== offlineBillingVersion(project, activeRateItems)) {
+    if (body.offlineBillingVersion !== offlineBillingVersion(project, offlineRateRows(activeRateItems, new Date().toISOString().slice(0, 10), project.startDate))) {
       return NextResponse.json({ message: "The billing setup changed. Refresh field setup and review the report before trying again." }, { status: 422 });
     }
     const guided = buildGuidedBillableLineInputs({
-      billingItems: activeRateItems,
+      billingItems: offlineRateRows(activeRateItems, date, project.startDate),
       metersDrilledToday: toMeter - fromMeter,
       derivedFromMeter: fromMeter, derivedToMeter: toMeter,
       workHours: body.workHours, standbyHours: body.standbyHours, rigMoves: body.rigMoves,
@@ -358,7 +358,9 @@ async function handlePOST(request: NextRequest) {
     ? await validateDrillReportBillableLinesForProject(prisma, projectId, billingLines, {
         holeNumber,
         fromMeter,
-        toMeter
+        toMeter,
+        reportDate: date,
+        projectStart: project.startDate
       })
     : { lines: [], error: null };
   if (validatedBillableLinesResult.error) {

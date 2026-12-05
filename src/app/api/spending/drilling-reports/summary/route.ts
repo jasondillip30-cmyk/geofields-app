@@ -1,3 +1,4 @@
+import { isoDay, pickCardRows } from "@/lib/billing/rate-history";
 import { NextResponse, type NextRequest } from "next/server";
 import { canSeeCosts } from "@/lib/cost-visibility-server";
 
@@ -81,11 +82,15 @@ async function getHandler(request: NextRequest) {
             id: projectId
           },
           select: {
+            startDate: true,
             billingRateItems: {
               where: {
                 isActive: true
               },
               select: {
+                itemCode: true,
+                effectiveFrom: true,
+                effectiveTo: true,
                 label: true,
                 drillingStageLabel: true,
                 depthBandStartM: true,
@@ -107,7 +112,7 @@ async function getHandler(request: NextRequest) {
     ? safeNumber(spendContext?.projectExpensePolicy.total)
     : 0;
 
-  const rawStageBands = extractProjectStageBands(projectRateCard?.billingRateItems || []);
+  const rawStageBands = extractProjectStageBands(projectRateCard ? pickCardRows(projectRateCard.billingRateItems, new Date().toISOString().slice(0, 10), isoDay(projectRateCard.startDate)) : []);
   const stageBands = normalizeSpendingStageBands(rawStageBands);
   const stageConfigured = stageBands.length > 0;
   const holeMap = new Map<string, { totalMeters: number; currentDepth: number }>();

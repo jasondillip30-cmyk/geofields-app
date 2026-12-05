@@ -265,7 +265,9 @@ async function handlePATCH(
     ? await validateDrillReportBillableLinesForProject(prisma, projectId, billableLinesResult.lines, {
         holeNumber,
         fromMeter,
-        toMeter
+        toMeter,
+        reportDate: date,
+        projectStart: project.startDate
       })
     : { lines: existing.billableLines, error: null };
   if (validatedBillableLinesResult.error) {

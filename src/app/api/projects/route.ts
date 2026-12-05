@@ -1,3 +1,4 @@
+import { isoDay, pickCardRows } from "@/lib/billing/rate-history";
 import { Prisma, ProjectContractType } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -57,7 +58,9 @@ const projectListInclude = Prisma.validator<Prisma.ProjectDefaultArgs>()({
         depthBandStartM: true,
         depthBandEndM: true,
         sortOrder: true,
-        isActive: true
+        isActive: true,
+        effectiveFrom: true,
+        effectiveTo: true
       }
     }
   }
@@ -376,7 +379,10 @@ function mapProjectRecord(project: ProjectRecordWithSetup) {
     status: resolveProjectOperationalStatus(project),
     setupProfile,
     budgetAmount: activeBudget?.amount || null,
-    billingRateItems: project.billingRateItems
+    // Dated rate history: the setup form edits ONE line per item code (the card row); dated lines stay stored and are priced by report date.
+    billingRateItems: pickCardRows(project.billingRateItems, new Date().toISOString().slice(0, 10), isoDay(project.startDate)).map(
+      ({ effectiveFrom: _from, effectiveTo: _to, ...line }) => line
+    )
   };
 }
 

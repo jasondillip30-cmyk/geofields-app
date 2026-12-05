@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import type { ScopedTransactionClient } from "@/lib/db/scoped-prisma";
+import { isoDay, pickCardRows } from "@/lib/billing/rate-history";
 
 export const NEW_PROJECT_BILLING_REQUIRED = "Add at least one active billing line before creating the project.";
 
@@ -117,23 +118,33 @@ export function parseProjectBillingRateItemsInput(value: unknown): {
   };
 }
 
+/**
+ * Save the project setup's rate card. With dated rate history (migration 20261204180000) a code can hold several dated lines, but the setup form only shows
+ * and edits ONE line per code (the card row, see pickCardRows). So this works per code and keeps history: the card row is edited in place; a code with no
+ * line gets a plain "from the project start" line; a code the form no longer lists is removed with all its dated lines (the form's remove = remove the item).
+ * Other dated lines of an edited code are never touched. A rate or unit change clears the FX provenance of the edited line (it no longer describes the rate).
+ */
 export async function replaceProjectBillingRateItems(
   tx: ScopedTransactionClient,
   projectId: string,
   items: ProjectBillingRateItemInput[]
 ) {
-  await tx.projectBillingRateItem.deleteMany({
-    where: { projectId }
-  });
+  const project = await tx.project.findUnique({ where: { id: projectId }, select: { startDate: true } });
+  const existing = await tx.projectBillingRateItem.findMany({ where: { projectId } });
+  const today = new Date().toISOString().slice(0, 10);
+  const start = project?.startDate ? isoDay(project.startDate) : "0000-01-01";
+  const byCode = new Map<string, typeof existing>();
+  for (const row of existing) byCode.set(row.itemCode, [...(byCode.get(row.itemCode) ?? []), row]);
 
-  if (items.length === 0) {
-    return;
+  const keep = new Set(items.map((entry) => entry.itemCode));
+  const removedCodes = [...byCode.keys()].filter((code) => !keep.has(code));
+  if (removedCodes.length > 0) {
+    await tx.projectBillingRateItem.deleteMany({ where: { projectId, itemCode: { in: removedCodes } } });
   }
 
-  await tx.projectBillingRateItem.createMany({
-    data: items.map((entry) => ({
-      projectId,
-      itemCode: entry.itemCode,
+  const toCreate: Array<Omit<Prisma.ProjectBillingRateItemCreateManyInput, "companyId">> = [];
+  for (const entry of items) {
+    const fields = {
       label: entry.label,
       unit: entry.unit,
       unitRate: entry.unitRate,
@@ -142,8 +153,22 @@ export async function replaceProjectBillingRateItems(
       depthBandEndM: entry.depthBandEndM ?? null,
       sortOrder: entry.sortOrder,
       isActive: entry.isActive
-    }))
-  });
+    };
+    const rows = byCode.get(entry.itemCode);
+    const card = rows ? pickCardRows(rows, today, start)[0] : undefined;
+    if (!card) {
+      toCreate.push({ projectId, itemCode: entry.itemCode, ...fields });
+      continue;
+    }
+    const rateChanged = card.unitRate !== entry.unitRate || card.unit !== entry.unit;
+    await tx.projectBillingRateItem.update({
+      where: { id: card.id },
+      data: rateChanged ? { ...fields, originalAmount: null, originalCurrency: null, fxRate: null, fxRateDate: null, fxSource: null } : fields
+    });
+  }
+  if (toCreate.length > 0) {
+    await tx.projectBillingRateItem.createMany({ data: toCreate });
+  }
 }
 
 function normalizeItemCode(value: unknown) {

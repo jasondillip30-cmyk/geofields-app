@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import type { ScopedPrismaClient, ScopedTransactionClient } from "@/lib/db/scoped-prisma";
+import { isoDay, pickCardRows } from "@/lib/billing/rate-history";
 
 export interface DrillReportBillableLineInput {
   itemCode: string;
@@ -67,9 +68,12 @@ export async function validateDrillReportBillableLinesForProject(
     holeNumber: string;
     fromMeter: number;
     toMeter: number;
+    /** The report's date and the project start: with dated rate history a code can have several lines; the one for this date is validated (see pickCardRows). */
+    reportDate?: Date | string | null;
+    projectStart?: Date | string | null;
   }
 ): Promise<{ lines: DrillReportBillableLineInput[]; error: string | null }> {
-  const rateCardItems = await db.projectBillingRateItem.findMany({
+  const dated = await db.projectBillingRateItem.findMany({
     where: {
       projectId,
       isActive: true
@@ -78,9 +82,17 @@ export async function validateDrillReportBillableLinesForProject(
       itemCode: true,
       unit: true,
       depthBandStartM: true,
-      depthBandEndM: true
+      depthBandEndM: true,
+      effectiveFrom: true,
+      effectiveTo: true
     }
   });
+  // One line per code (no history = the line itself, as before). Without a project start the NULL-from lines count from the epoch, which keeps them oldest.
+  const rateCardItems = pickCardRows(
+    dated,
+    context.reportDate ? isoDay(context.reportDate) : new Date().toISOString().slice(0, 10),
+    context.projectStart ? isoDay(context.projectStart) : "0000-01-01"
+  );
   const overlapError = findOverlappingStagedBandError(rateCardItems);
   if (overlapError) {
     return {
