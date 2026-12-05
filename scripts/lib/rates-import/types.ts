@@ -22,6 +22,8 @@ export type ExistingRate = {
 export type Existing = {
   projects: Array<{ id: string; name: string; clientId: string; clientName: string; startDate: string; contract: ContractValues }>;
   rates: ExistingRate[];
+  /** False = the rate-history contract step has not been applied (the old (projectId, itemCode) unique is still there): a code can hold ONE line. Absent = true. */
+  datedLines?: boolean;
   /** Absent: no FxRate source on this build, so every non-USD rate is withheld for review (never written). */
   fx?: FxLookup;
 };

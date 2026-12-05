@@ -5,9 +5,10 @@
 // seen), the sign-off code is checked against THAT plan, then rows and audit entries are written together. Any error rolls everything back.
 import type { ScopedDb, ScopedPrismaClient } from "../../../src/lib/db/scoped-prisma";
 import { recordAuditLog } from "../../../src/lib/audit";
+import { requireCompanyId } from "../../../src/lib/db/company-context";
 import { ActorRefusedError, resolveAdminActor, type Actor } from "../seed-master/apply";
 import { SignOffMismatchError } from "../replace/audited-replace";
-import { buildRatePlan, ratePlanSummary, ratesSignOff, type RatePlan } from "./plan";
+import { buildRatePlan, CONTRACT_STEP_MESSAGE, ratePlanSummary, ratesSignOff, type RatePlan } from "./plan";
 import type { Existing, FxLookup, RateSheet } from "./types";
 
 export { ActorRefusedError, resolveAdminActor, SignOffMismatchError };
@@ -25,10 +26,13 @@ const dateOf = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 
 /** fx: the FxRate source (units of currency per USD). None is wired on this build: non-USD amounts are then withheld, never written. */
 export async function loadRatesExisting(db: ScopedDb, fx?: FxLookup): Promise<Existing> {
-  const [projects, rates] = await Promise.all([
+  // Has the rate-history contract step run? Until it has, the old (projectId, itemCode) unique is still in the database (the scoped client only runs raw SQL that binds "companyId").
+  const companyId = requireCompanyId("rates import");
+  const [projects, rates, oldUnique] = await Promise.all([
     db.project.findMany({ select: { id: true, name: true, clientId: true, client: { select: { name: true } }, startDate: true, contractType: true, contractRatePerM: true, contractDayRate: true, contractLumpSumValue: true, estimatedMeters: true, estimatedDays: true } }),
     // Every line, active or not: the (projectId, itemCode, effectiveFrom) unique covers inactive lines too.
-    db.projectBillingRateItem.findMany({ select: { projectId: true, itemCode: true, unit: true, unitRate: true, effectiveFrom: true, effectiveTo: true, originalAmount: true, originalCurrency: true, fxRate: true, isActive: true } })
+    db.projectBillingRateItem.findMany({ select: { projectId: true, itemCode: true, unit: true, unitRate: true, effectiveFrom: true, effectiveTo: true, originalAmount: true, originalCurrency: true, fxRate: true, isActive: true } }),
+    db.$queryRaw<Array<{ old: boolean }>>`SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'ProjectBillingRateItem' AND indexname = 'ProjectBillingRateItem_projectId_itemCode_key') AS "old", ${companyId}::text AS "companyId"`
   ]);
   return {
     projects: projects.map((p) => ({
@@ -39,6 +43,7 @@ export async function loadRatesExisting(db: ScopedDb, fx?: FxLookup): Promise<Ex
       projectId: r.projectId, itemCode: r.itemCode, unit: r.unit, unitRate: String(r.unitRate), effectiveFrom: day(r.effectiveFrom), effectiveTo: day(r.effectiveTo),
       originalAmount: r.originalAmount == null ? null : r.originalAmount.toString(), originalCurrency: r.originalCurrency, fxRate: r.fxRate == null ? null : r.fxRate.toString(), isActive: r.isActive
     })),
+    datedLines: !oldUnique[0]?.old,
     ...(fx ? { fx } : {})
   };
 }
@@ -58,6 +63,7 @@ export async function applyRateSheet(db: ScopedPrismaClient, sheet: RateSheet, c
       // The query names "companyId" and binds it because the scoped client only runs raw SQL that does.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"geofields:rates-import:" + ctx.companyId}, 0)), ${ctx.companyId}::text AS "companyId"`;
       const plan = buildRatePlan(sheet, await loadRatesExisting(tx, ctx.fx));
+      if (plan.needsContractStep) throw new Error(`Safety stop: ${CONTRACT_STEP_MESSAGE}`);
       if (plan.errors.length > 0) throw new RatePlanBlockedError(plan);
       // A code is ALWAYS required here (stricter than the older importers' insert-only case), and it must match the plan rebuilt inside this transaction.
       const code = ratesSignOff(ctx.sheetSha256, plan);
@@ -93,7 +99,7 @@ export async function applyRateSheet(db: ScopedPrismaClient, sheet: RateSheet, c
         } catch (e) {
           // On a database that has not had the contract step (20261204180000_wave2_rate_history) the old (projectId, itemCode) unique still allows ONE line per code:
           // refuse clearly instead of surfacing a raw constraint error. The transaction rolls back; nothing is written.
-          if ((e as { code?: string }).code === "P2002") throw new Error("Safety stop: a second dated line for an item code needs the rate-history contract step (20261204180000_wave2_rate_history, applied by scripts/migrate-contract.ts after this code is live). Nothing was written.");
+          if ((e as { code?: string }).code === "P2002") throw new Error(`Safety stop: ${CONTRACT_STEP_MESSAGE}`);
           throw e;
         }
       }

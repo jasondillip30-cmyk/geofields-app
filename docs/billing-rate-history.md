@@ -19,7 +19,7 @@ Saving the project setup edits the card line of each code in place (rate or unit
 The step that makes several dated lines per code possible is a **contract migration** (`prisma/contract-migrations/20261204180000_wave2_rate_history`, applied by `scripts/migrate-contract.ts` after the code is live, see `docs/multi-company-migrations.md`). Until it runs, the app works with one line per code and the M2 import refuses a second dated line with a clear message.
 
 ## Import
-`docs/billing-rates-import.md`: a new start date adds a line; the same start date with a different value stays REVIEW; the same value is a no-op.
+`docs/billing-rates-import.md`: a new start date adds a line (not for a code whose lines are all inactive: that is REVIEW); the same start date with a different value stays REVIEW; the same value is a no-op.
 
 ## Validation of report billable lines
 `validateDrillReportBillableLinesForProject` validates against the line for the report's date (`pickCardRows` with the report date), so a code with history is no longer flagged as overlapping bands with itself.

@@ -71,7 +71,12 @@ export type PlannedRate = {
   originalAmount: string; originalCurrency: string; fxRate: string | null; fxRateDate: string | null; fxSource: string | null;
 };
 export type PlannedContract = { row: string; projectId: string; before: ContractValues; after: ContractValues };
+/** Shared by the dry run (row error) and the apply (safety stop) so both refuse in the same words. */
+export const CONTRACT_STEP_MESSAGE = "a second dated line for an item code needs the rate-history contract step (20261204180000_wave2_rate_history, applied by scripts/migrate-contract.ts after this code is live). Nothing was written.";
+
 export type RatePlan = {
+  /** True when a row needs the rate-history contract step and the database has not had it yet. */
+  needsContractStep: boolean;
   toAddRates: PlannedRate[]; contractSets: PlannedContract[];
   exists: string[]; duplicates: string[]; skipped: string[]; held: string[];
   differs: Array<{ row: string; what: "rate" | "contract" | "inactive"; itemCode?: string }>;
@@ -84,7 +89,7 @@ export type RatePlan = {
 const validIso = (v: string) => parseIsoDate(v) !== null && v >= FIRST_DATE && v <= LAST_DATE;
 
 export function buildRatePlan(sheet: RateSheet, existing: Existing): RatePlan {
-  const plan: RatePlan = { toAddRates: [], contractSets: [], exists: [], duplicates: [], skipped: [], held: [], differs: [], heldFx: [], unitReview: [], errors: [], perProject: new Map() };
+  const plan: RatePlan = { needsContractStep: false, toAddRates: [], contractSets: [], exists: [], duplicates: [], skipped: [], held: [], differs: [], heldFx: [], unitReview: [], errors: [], perProject: new Map() };
   const err = (row: string, message: string) => plan.errors.push({ row, message });
   const seenIds = new Set<string>();
   const seenRate = new Map<string, string>();
@@ -200,13 +205,21 @@ export function buildRatePlan(sheet: RateSheet, existing: Existing): RatePlan {
 
     // Only a stored line on the SAME start date is compared; a new start date for the code is a new history line and falls through to the insert.
     const stored = existing.rates.filter((x) => x.projectId === project.id && x.itemCode === itemCode && (x.effectiveFrom ?? project.startDate) === fromKey);
-    // An INACTIVE stored line (e.g. a code removed in project setup) is not "the current line": it prices nothing, so a sheet row on its start date is never a no-op and
-    // never reactivates it. It is a REVIEW row (differs, what "inactive"); reactivating is a setup action. A NEW start date for such a code is still inserted as an active line.
-    if (stored.length > 0 && stored.every((x) => x.isActive === false)) { plan.differs.push({ row: r.row, what: "inactive", itemCode }); return; }
+    // A code whose stored lines are ALL inactive (removed or archived in project setup) is switched off: its lines price nothing, so ANY sheet row for it (same start date or a
+    // new one) is a REVIEW row (differs, what "inactive"): never a no-op, never a reactivation, never a new active line. Restoring the code is a setup action; re-run the import after.
+    const codeLines = existing.rates.filter((x) => x.projectId === project.id && x.itemCode === itemCode);
+    if (codeLines.length > 0 && codeLines.every((x) => x.isActive === false)) { plan.differs.push({ row: r.row, what: "inactive", itemCode }); return; }
     if (stored.length > 0) {
       const same = stored.filter((x) => x.isActive !== false).some((x) => canonicalUnit(x.unit) === unit.canon && x.effectiveTo === to &&
         (currency === "USD" ? (!x.originalCurrency || x.originalCurrency.toUpperCase() === "USD") && decEq(x.unitRate, rate) : x.originalCurrency?.toUpperCase() === currency && x.originalAmount !== null && decEq(x.originalAmount, rate)));
       if (same) plan.exists.push(r.row); else plan.differs.push({ row: r.row, what: "rate", itemCode });
+      return;
+    }
+    // Before the rate-history contract step (the old (projectId, itemCode) unique is still in place) a code can hold ONE line: a second line is refused here, in the dry run,
+    // exactly as the apply refuses it. The row is an ERROR (so it is never "to add" and the sheet gets no sign-off code); needsContractStep makes the apply stop with the same message.
+    if (existing.datedLines === false && (codeLines.length > 0 || plan.toAddRates.some((a) => a.projectId === project.id && a.itemCode === itemCode))) {
+      plan.needsContractStep = true;
+      err(r.row, CONTRACT_STEP_MESSAGE);
       return;
     }
     let unitRate = rate;

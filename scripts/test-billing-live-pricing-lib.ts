@@ -125,7 +125,21 @@ assert.equal(rev([mk({})]).totalRevenue, 400, "stored = lines x rate: no adjustm
 assert.deepEqual(rev([mk({})]).lineItems.map((r) => r.itemCode), ["METER_DRILLED"]);
 const adj = rev([mk({ billableAmount: 1000 })]);
 assert.equal(adj.totalRevenue, 1000, "F-P3: the breakdown adds up to the STORED amount");
-assert.deepEqual(adj.lineItems.filter((r) => r.itemCode === "STORED_ADJUSTMENT").map((r) => r.revenue), [600]);
+assert.deepEqual(adj.lineItems.filter((r) => r.itemCode === "STORED_ADJUSTMENT").map((r) => r.revenue), [], "F-R3: an edited stored amount is carried by the report's own lines, no adjustment row");
+assert.deepEqual(adj.lineItems.map((r) => [r.itemCode, r.quantity, r.unitRate, r.revenue]), [["METER_DRILLED", 4, 250, 1000]], "the row shows what was billed (1000 / 4 m), not today's card rate of 100");
+// two lines: the stored amount is split in proportion to each line's value at the rate in force, to the cent, and adds up exactly
+const twoRates = calculateProjectRevenueFromBillableLines({ projectStart: "2020-01-01", activeRateItems: [{ itemCode: "METER_DRILLED", label: "Drilled meters", unit: "meter", unitRate: 100 }, { itemCode: "WORK_TIME", label: "Work time", unit: "hour", unitRate: 50 }],
+  approvedReports: [{ date: "2026-03-15", billableAmount: 100.01, billableLines: [{ itemCode: "METER_DRILLED", unit: "meter", quantity: 1 }, { itemCode: "WORK_TIME", unit: "hour", quantity: 1 }, { itemCode: "WORK_TIME", unit: "hour", quantity: 1 }] }] });
+assert.equal(twoRates.totalRevenue, 100.01, "split exactly");
+assert.ok(!twoRates.lineItems.some((r) => r.itemCode === "STORED_ADJUSTMENT"));
+assert.deepEqual(twoRates.lineItems.map((r) => r.itemCode).sort(), ["METER_DRILLED", "WORK_TIME"]);
+// a contract-fallback report (no lines) and a report whose lines the card cannot match still need the adjustment row (nothing carries the amount)
+assert.deepEqual(rev([mk({ billableAmount: 77.7, billableLines: [] })]).lineItems.map((r) => [r.itemCode, r.revenue]), [["STORED_ADJUSTMENT", 77.7]]);
+assert.deepEqual(rev([mk({ billableAmount: 50, billableLines: [{ itemCode: "UNKNOWN", unit: "meter", quantity: 1 }] })]).lineItems.map((r) => [r.itemCode, r.revenue]), [["STORED_ADJUSTMENT", 50]]);
+// mixed: an unedited report keeps its row at the card rate; the edited one is its own stored row; the total is the stored sum
+const mixedEdit = rev([mk({}), mk({ billableAmount: 1000 })]);
+assert.equal(mixedEdit.totalRevenue, 1400);
+assert.deepEqual(mixedEdit.lineItems.map((r) => [r.itemCode, r.unitRate, r.revenue]).sort(), [["METER_DRILLED", 100, 400], ["METER_DRILLED", 250, 1000]]);
 assert.equal(rev([mk({ billableAmount: 0 })]).totalRevenue, 400, "legacy never-priced row (stored 0, has lines): live price");
 assert.equal(rev([mk({ billableAmount: 0, billableLines: [] })]).totalRevenue, 0, "stored 0 and no lines: 0");
 assert.equal(rev([mk({ billableAmount: 0, date: "2019-12-31" })]).totalRevenue, 0, "before the project start: 0");

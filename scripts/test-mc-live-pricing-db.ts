@@ -170,7 +170,18 @@ async function main() {
     const sumEdited = await call(admin.id, `/api/spending/summary?projectId=${project.id}`, spendingSummary.GET as never);
     assert.equal(sumEdited.body!.totals.income, 1000, "income is the stored amount");
     assert.equal(sumRevenue(sumEdited.body!.revenueBreakdown), 1000, "the breakdown adds up to the stored amount (the old breakdown said 1234.50 against 1000 income)");
-    assert.deepEqual((sumEdited.body!.revenueBreakdown as Json[]).filter((r) => r.itemCode === "STORED_ADJUSTMENT").map((r) => r.revenue), [-234.5]);
+    assert.deepEqual((sumEdited.body!.revenueBreakdown as Json[]).filter((r) => r.itemCode === "STORED_ADJUSTMENT").map((r) => r.revenue), [], "F-R3: no adjustment row, the edited report's own line carries the stored amount");
+    assert.deepEqual((sumEdited.body!.revenueBreakdown as Json[]).filter((r) => r.itemCode === "METER_DRILLED").map((r) => [r.unitRate, r.quantity, r.revenue]), [[100, 10, 1000]], "the row shows what was billed (1000 / 10 m)");
+    // a rate edit after pricing: the card says 200 now, but the breakdown still shows the stored amounts, never 10 m x 200
+    await base.drillReport.update({ where: { id: marchRep }, data: { billableAmount: 1234.5 } });
+    await base.projectBillingRateItem.updateMany({ where: { projectId: project.id, itemCode: "METER_DRILLED" }, data: { unitRate: 200 } });
+    const sumRate = await call(admin.id, `/api/spending/summary?projectId=${project.id}`, spendingSummary.GET as never);
+    assert.equal(sumRate.body!.totals.income, 1234.5);
+    assert.equal(sumRevenue(sumRate.body!.revenueBreakdown), 1234.5, "still adds up to the stored total");
+    assert.deepEqual((sumRate.body!.revenueBreakdown as Json[]).map((r) => r.itemCode), ["METER_DRILLED"], "F-R3: no STORED_ADJUSTMENT row caused by the edited rate");
+    assert.equal((sumRate.body!.revenueBreakdown as Json[])[0].unitRate, 123.45, "the rate shown is the one billed, not the edited card rate 200");
+    await base.projectBillingRateItem.updateMany({ where: { projectId: project.id, itemCode: "METER_DRILLED" }, data: { unitRate: 123.45 } });
+    await base.drillReport.update({ where: { id: marchRep }, data: { billableAmount: 1000 } });
     await base.drillReport.update({ where: { id: marchRep }, data: { billableAmount: 0 } }); // legacy never-priced row (stored 0, has lines): priced live on its date
     const sumLegacy = await call(admin.id, `/api/spending/summary?projectId=${project.id}`, spendingSummary.GET as never);
     assert.deepEqual([sumLegacy.body!.totals.income, sumRevenue(sumLegacy.body!.revenueBreakdown)], [1234.5, 1234.5], "a legacy never-priced row takes the live price in both the total and the breakdown");
