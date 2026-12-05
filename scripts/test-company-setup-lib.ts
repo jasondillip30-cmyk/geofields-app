@@ -3,7 +3,7 @@
 // default, and the wizard state machine (details never skippable, skip/resume, import marker, checklist totals).
 import assert from "node:assert/strict";
 
-import { COMPANY_COUNTRY_OPTIONS, companyCodeFromName, companyNameKey, NEW_COMPANY_INITIAL_STATUS, parseCompanyDetails, readCompanyProfile } from "../src/lib/company-setup/profile";
+import { COMPANY_COUNTRY_OPTIONS, companyCodeFromName, companyNameKey, NEW_COMPANY_INITIAL_STATUS, parseCompanyDetails, readCompanyProfile, reservedCompanyNameError } from "../src/lib/company-setup/profile";
 import { ISO_3166_1_ALPHA_2, isIso3166Alpha2 } from "../src/lib/company-setup/iso-3166-1-alpha-2";
 import { applySetupAction, buildSetupChecklist, EMPTY_SETUP_WIZARD_STATE, OPTIONAL_SETUP_STEPS, parseSetupWizardState } from "../src/lib/company-setup/wizard";
 import { isCompanySignupEnabled } from "../src/lib/feature-flags";
@@ -57,6 +57,20 @@ for (const [name, suffix] of [["Acme Drilling", "3f9a1"], ["Ünïcødé Böre Lt
 }
 assert.equal(companyCodeFromName("Acme Drilling", "3f9a1"), "acme-drilling-3f9a1");
 assert.equal(companyNameKey("  ACME   drilling "), companyNameKey("acme drilling"));
+
+for (const name of ["GeoFields", "  geofields ", "GEVRO", "admin", "  Support  "]) {
+  const got = parseCompanyDetails({ name, country: "TZ", defaultCurrency: "TZS", timezone: "UTC" });
+  assert.equal(got.ok, false, `reserved name rejected on create: ${JSON.stringify(name)}`);
+  if (!got.ok) assert.ok(got.errors.name);
+  assert.ok(reservedCompanyNameError(name), name);
+}
+assert.equal(parseCompanyDetails({ name: "GeoFields Limited", country: "TZ", defaultCurrency: "TZS", timezone: "UTC" }).ok, true, "longer names that only start with a reserved word are allowed");
+assert.equal(reservedCompanyNameError("GeoFields", "GeoFields"), null, "existing company may keep its own reserved name");
+assert.equal(reservedCompanyNameError("  geofields ", "GeoFields"), null, "keeping own name is case and spacing insensitive");
+assert.ok(reservedCompanyNameError("Gevro", "GeoFields"), "cannot change to a different reserved name");
+assert.equal(reservedCompanyNameError("Kilima Drilling", "GeoFields"), null, "renaming away from a reserved name is allowed");
+assert.equal(parseCompanyDetails({ name: "  geofields ", country: "TZ", defaultCurrency: "TZS", timezone: "UTC" }, { currentName: "GeoFields" }).ok, true, "edit of the existing reserved name succeeds");
+assert.equal(parseCompanyDetails({ name: "Gevro", country: "TZ", defaultCurrency: "TZS", timezone: "UTC" }, { currentName: "GeoFields" }).ok, false, "edit to another reserved name is refused");
 
 assert.equal(readCompanyProfile("{}"), null, "company #1 has no profile");
 assert.equal(readCompanyProfile("not json"), null);

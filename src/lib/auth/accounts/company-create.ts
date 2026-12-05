@@ -136,9 +136,10 @@ async function nameTakenForCompanyAdmins(db: Pick<Prisma.TransactionClient, "use
 }
 
 export async function updateCompanyProfile(input: { actor: { id: string; name: string; role: UserRole }; body: unknown }): Promise<UpdateCompanyProfileResult> {
-  const parsed = parseCompanyDetails(input.body);
-  if (!parsed.ok) return { ok: false, status: 400, message: "Check the highlighted company details.", errors: parsed.errors };
   const companyId = requireCompanyId("update company profile");
+  const existing = await unscopedPrisma.company.findUnique({ where: { id: companyId }, select: { name: true } });
+  const parsed = parseCompanyDetails(input.body, { currentName: existing?.name });
+  if (!parsed.ok) return { ok: false, status: 400, message: "Check the highlighted company details.", errors: parsed.errors };
   try {
     return await unscopedPrisma.$transaction(async (tx) => {
       const current = await tx.company.findUnique({ where: { id: companyId }, select: { id: true, name: true, code: true, settingsJson: true } });
