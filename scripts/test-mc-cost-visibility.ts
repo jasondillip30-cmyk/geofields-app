@@ -123,7 +123,7 @@ async function main() {
     await base.drillReport.create({ data: { companyId: COMPANY_A, projectId: project.id, rigId: rig.id, clientId: client.id, date: new Date("2026-01-05"), holeNumber: "COST-H1", areaLocation: "North", fromMeter: 0, toMeter: 10, totalMetersDrilled: 10, workHours: 5, billableAmount: 777.77, approvalStatus: "APPROVED", submittedById: users.ADMIN.id } as never });
     const rAdmin = await as(users.ADMIN.id, "/api/drilling-reports", reports.GET as never);
     assert.equal(rAdmin.status, 200, JSON.stringify(rAdmin.body).slice(0, 300));
-    assert.match(JSON.stringify(rAdmin.body), /"billableAmount":850.*"contractRatePerM":85.*"billableActivity":850/s, "Admin: effective billable (10 m x 85), contract rate, stats");
+    assert.match(JSON.stringify(rAdmin.body), /"billableAmount":777\.77.*"contractRatePerM":85.*"billableActivity":777\.77/s, "Admin: stored billable amount, contract rate, stats (the list no longer recomputes 10 m x 85 over a stored 777.77)");
     const rManager = await as(users.MANAGER.id, "/api/drilling-reports", reports.GET as never);
     assert.equal(rManager.status, 200);
     assert.doesNotMatch(JSON.stringify(rManager.body), /850|"contractRatePerM":85|777\.77/, "Manager hidden: no billable amount, rate or stats money in drilling reports");
