@@ -12,6 +12,8 @@ import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provi
 import { Card, MetricCard } from "@/components/ui/card";
 import { formatCurrency, formatPercent } from "@/lib/utils";
 import { useRole } from "@/components/layout/role-provider";
+import { useViewDensity } from "@/components/layout/view-density-provider";
+import { categoryRows } from "@/lib/profit-view";
 import { projectOperationsLabel } from "@/lib/project-operations-label";
 
 const LineTrendChart = dynamic(
@@ -73,6 +75,7 @@ const emptySummary: SpendingProfitSummaryPayload = {
 export default function SpendingProfitPage() {
   const areaLabel = projectOperationsLabel(useRole().role);
   const { filters, resetFilters, setFilters } = useAnalyticsFilters();
+  const { density } = useViewDensity();
   const scopeProjectId = filters.projectId !== "all" ? filters.projectId : "";
   const isSingleProjectScope = scopeProjectId.length > 0;
   const [summary, setSummary] = useState<SpendingProfitSummaryPayload>(emptySummary);
@@ -179,6 +182,8 @@ export default function SpendingProfitPage() {
     [summary.totals.totalProfit]
   );
 
+  const categories = useMemo(() => categoryRows(summary.costBreakdownByCategory), [summary.costBreakdownByCategory]);
+
   const isFilteredEmpty = (filters.from || filters.to) && !hasData;
 
   const cashFlowSankey = useMemo(() => {
@@ -224,13 +229,14 @@ export default function SpendingProfitPage() {
             </p>
           </Card>
         ) : (
+          density === "detailed" ? (
           <section className="gf-section">
             <Card
               title="Project profit view"
               subtitle="Operational finance view for the locked project."
               action={
-                <Link href={spendingHref} className="gf-btn-subtle">
-                  Back to {areaLabel}
+                <Link href={spendingHref} className="gf-btn-primary" data-testid="see-all-expenses">
+                  See all expenses
                 </Link>
               }
             >
@@ -296,6 +302,51 @@ export default function SpendingProfitPage() {
               )}
             </Card>
           </section>
+          ) : (
+          <section className="gf-page-stack" data-testid="profit-simple">
+            <div className="rounded-card bg-white p-5 shadow-card">
+              <p className="text-sm font-medium text-clear-muted">Profit</p>
+              <p
+                className={`mt-1 text-5xl font-semibold tabular-nums tracking-tight ${summary.totals.totalProfit >= 0 ? "text-clear-text" : "text-[#d70015]"}`}
+                data-testid="profit-hero"
+              >
+                {loading ? "..." : formatCurrency(summary.totals.totalProfit)}
+              </p>
+              <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                <div>
+                  <dt className="text-clear-muted">Revenue</dt>
+                  <dd className="text-lg font-semibold tabular-nums text-clear-text">{formatCurrency(summary.totals.totalRevenue)}</dd>
+                </div>
+                <div>
+                  <dt className="text-clear-muted">Expenses</dt>
+                  <dd className="text-lg font-semibold tabular-nums text-clear-text">{formatCurrency(summary.totals.totalExpenses)}</dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="rounded-card bg-white p-5 shadow-card">
+              <h3 className="text-base font-semibold text-clear-text">Where the money went</h3>
+              {categories.length === 0 ? (
+                <p className="mt-2 text-sm text-clear-muted">No expense categories in this scope yet.</p>
+              ) : (
+                <ul className="mt-2 divide-y divide-clear-hairline/60" data-testid="category-list">
+                  {categories.map((row) => (
+                    <li key={row.category} className="flex items-center justify-between gap-3 py-3 text-sm">
+                      <span className="text-clear-text">{row.category}</span>
+                      <span className="tabular-nums text-clear-text">
+                        {formatCurrency(row.totalCost)} <span className="text-clear-muted">· {formatPercent(row.share)}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <Link href={spendingHref} className="gf-btn-primary w-full justify-center" data-testid="see-all-expenses">
+              See all expenses
+            </Link>
+          </section>
+          )
         )}
       </div>
     </AccessGate>
