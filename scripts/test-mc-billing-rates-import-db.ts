@@ -175,6 +175,29 @@ async function main() {
     const priced = await asA(() => dryRunDrillSheet(db, { company: companyA, rows: [drillRow] }));
     assert.deepEqual([priced.toAdd[0].billableBasis, priced.toAdd[0].billableAmount], ["LINES", "850.00"], "10 m x 85 from the imported METER_DRILLED line (WORK_TIME starts later)");
 
+    // ---- dated rate history (migration 20261204180000): a NEW start date for a code inserts a line; the same date + different value is REVIEW; the same value is a no-op ----
+    const histBefore = await base.projectBillingRateItem.count({ where: { projectId: pit.id, itemCode: "METER_DRILLED" } });
+    const hist = sheetA([R({ row: "r0001", effectiveFrom: "2021-03-01", rate: "95" })]);
+    const dryH = await asA(() => dryRunRateSheet(db, hist));
+    assert.deepEqual([dryH.errors, dryH.toAddRates.length, dryH.differs.length, dryH.exists.length], [[], 1, 0, 0], "a new start date for a stored code is added");
+    const rH = await apply(hist, ratesSignOff(SHA("h"), dryH), SHA("h"));
+    assert.equal(rH.createdRates.length, 1);
+    const histRows = await base.projectBillingRateItem.findMany({ where: { projectId: pit.id, itemCode: "METER_DRILLED" }, orderBy: { effectiveFrom: "asc" } });
+    assert.equal(histRows.length, histBefore + 1, "the stored line is untouched, one history line added");
+    assert.equal(rH.createdRates[0].id, histRows.find((r) => r.effectiveFrom?.toISOString().slice(0, 10) === "2021-03-01")!.id, "the created id found by start date (two lines share the code)");
+    assert.equal(histRows.find((r) => r.effectiveFrom === null)!.unitRate, 85, "the earlier line is unchanged");
+    const dryAgain = await asA(() => dryRunRateSheet(db, hist));
+    assert.deepEqual([dryAgain.exists, dryAgain.toAddRates.length], [["r0001"], 0], "same start date and value: no-op");
+    const conflict = sheetA([R({ row: "r0001", effectiveFrom: "2021-03-01", rate: "96" })]);
+    const dryC = await asA(() => dryRunRateSheet(db, conflict));
+    assert.deepEqual([dryC.differs.map((x) => x.row), dryC.toAddRates.length], [["r0001"], 0], "same start date, different value: REVIEW");
+    const beforeC = await counts();
+    await apply(conflict, ratesSignOff(SHA("i"), dryC), SHA("i"));
+    assert.deepEqual(await counts(), beforeC, "the REVIEW row wrote nothing");
+    const feedHist = await asA(() => dryRunDrillSheet(db, { company: companyA, rows: [{ ...drillRow, row: "d0002", date: "2021-03-05", hole: "DH-2" }, { ...drillRow, row: "d0003", date: "2021-02-28", hole: "DH-3" }] }));
+    assert.deepEqual(feedHist.toAdd.map((a) => a.billableAmount), ["950.00", "850.00"], "the billing feed prices each report with the rate in force on its date across the imported history");
+    await base.projectBillingRateItem.deleteMany({ where: { projectId: pit.id, itemCode: "METER_DRILLED", effectiveFrom: new Date("2021-03-01") } });
+
     // ---- concurrency: two applies of the same sheet; the advisory lock makes one create and the other see it ----
     const conc = sheetA([R({ project: "Cli Rate Pit", itemCode: "SURVEY", unit: "each", rate: "7" }), R({ row: "r0002", project: "Cli Rate Pit", itemCode: "REFLEX", unit: "run", rate: "8" })]);
     const concCode = ratesSignOff(SHA("1"), await asA(() => dryRunRateSheet(db, conc)));
