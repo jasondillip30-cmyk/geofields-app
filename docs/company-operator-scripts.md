@@ -1,8 +1,8 @@
 # Operator company scripts
 
-Two local CLI helpers for company operations. Both call `assertLocalDb` (`scripts/lib/assert-local-db.ts`) before they connect, so they refuse production-shaped environments and never print the database URL or credentials.
+Local CLI helpers for company operations. Both call `assertLocalDb` (`scripts/lib/assert-local-db.ts`) before they connect, so they refuse production-shaped environments and never print the database URL or credentials.
 
-**Running either script against production needs Jason's approval.**
+**Running these scripts against production needs Jason's approval.**
 
 ## suspend-company
 
@@ -17,6 +17,20 @@ node --import tsx scripts/suspend-company.ts --company <id or code> --reason "<t
 - Dry-run is the default. Nothing is written until `--apply`.
 - GeoFields (id `cmp_geofields`, code `geofields`) is refused unless you also pass `--force`. `--force` is break-glass only, and a production run still needs Jason's approval. The script prints a note when `--force` is used.
 - A company that is already not `ACTIVE` is left unchanged.
+
+## unsuspend-company
+
+Sets a `SUSPENDED` company back to `ACTIVE`, clears `lockedAt` / `lockedReason`, and writes an `AuditLog` row (`company_unsuspended`) with the required reason. The script does not bump membership `sessionVersion` or revoke sessions, so any session issued before the suspension works again after unsuspend. That is intentional: document it when you unsuspend, and get Jason's approval for a production run.
+
+```
+node --import tsx scripts/unsuspend-company.ts --company <id or code> --reason "<text>"
+node --import tsx scripts/unsuspend-company.ts --company <id or code> --reason "<text>" --apply
+```
+
+- `--company`, `--id`, or `--code` is required (company id or login code). `--reason` is required.
+- Dry-run is the default. Nothing is written until `--apply`.
+- GeoFields (id `cmp_geofields`, code `geofields`) is refused unless you also pass `--force`. `--force` is break-glass only, and a production run still needs Jason's approval.
+- A company that is not `SUSPENDED` is left unchanged.
 
 ## companies-created-per-day
 

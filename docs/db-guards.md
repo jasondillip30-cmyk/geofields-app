@@ -16,7 +16,7 @@ The guard reads only the process environment. It does not load `.env`, `.env.pro
 
 Run the unit tests (no database required) with `npm run test:assert-local-db`.
 
-The operator company scripts (`scripts/suspend-company.ts` and `scripts/companies-created-per-day.ts`) also call this guard first. See [company-operator-scripts.md](company-operator-scripts.md). Running either against production needs Jason's approval.
+The operator company scripts (`scripts/suspend-company.ts`, `scripts/unsuspend-company.ts`, and `scripts/companies-created-per-day.ts`) also call this guard first. See [company-operator-scripts.md](company-operator-scripts.md). Running either against production needs Jason's approval.
 
 
 ## Banned-host rule (no real database or storage hosts in the repo)
