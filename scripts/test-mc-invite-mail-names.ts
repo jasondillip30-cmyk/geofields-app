@@ -1,5 +1,5 @@
-// S2 send path: createInvite passes sanitised company and inviter names to the (stub) mailer. Hostile names in
-// the company row and the actor are escaped, capped, and have links stripped. Local disposable Postgres only.
+// S2 send path: createInvite passes cleaned plain-text company and inviter names to the (stub) mailer.
+// Links are stripped; HTML escaping is the mailer's job (F-CC3). Local disposable Postgres only.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
@@ -49,12 +49,13 @@ async function main() {
       expiresAt: msg.expiresAt
     });
     for (const [label, text] of [["fields", `${msg.companyName} ${msg.inviterName}`], ["subject", subject], ["body", body]] as const) {
-      assert.doesNotMatch(text, /<script/i, label);
       assert.doesNotMatch(text, /https?:\/\//i, label);
       assert.doesNotMatch(text, /\bwww\./i, label);
       assert.doesNotMatch(text, /\bx\.com\b/i, label);
       assert.doesNotMatch(text, /\bevil\.example\b/i, label);
+      assert.doesNotMatch(text, /&amp;|&lt;|&gt;|&quot;|&#39;/, `${label} is plain text (escape once at the mailer)`);
     }
+    assert.match(msg.companyName, /<script/i, "mailer fields stay plain text; tags are not pre-escaped");
     assert.match(subject, /Acme/);
     assert.match(body, /Pat/);
     assert.ok(body.includes(msg.linkPath), "body includes the invite link path");
