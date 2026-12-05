@@ -163,6 +163,19 @@ async function main() {
     assert.equal(meterRows.length, 1, "April metres are not folded into the March rate");
     assert.deepEqual([meterRows[0].unitRate, meterRows[0].quantity, meterRows[0].revenue], [123.45, 10, 1234.5], "only the March report (rate in force on its date) is billed; the old breakdown was 20 x 123.45 = 2469");
 
+    // ---- F-P3: the summary revenue is the STORED amounts (as the list shows them), so totals and the breakdown cannot diverge after an edit; legacy rows are priced live ----
+    const sumRevenue = (rows: Json[]) => Number(rows.reduce((s, r) => s + r.revenue, 0).toFixed(2));
+    assert.deepEqual([summary.body!.totals.income, sumRevenue(summary.body!.revenueBreakdown)], [1234.5, 1234.5], "stored = priced: the breakdown adds up to the total, no adjustment row");
+    await base.drillReport.update({ where: { id: marchRep }, data: { billableAmount: 1000 } }); // stored amount no longer equals lines x rate (e.g. an edit after pricing)
+    const sumEdited = await call(admin.id, `/api/spending/summary?projectId=${project.id}`, spendingSummary.GET as never);
+    assert.equal(sumEdited.body!.totals.income, 1000, "income is the stored amount");
+    assert.equal(sumRevenue(sumEdited.body!.revenueBreakdown), 1000, "the breakdown adds up to the stored amount (the old breakdown said 1234.50 against 1000 income)");
+    assert.deepEqual((sumEdited.body!.revenueBreakdown as Json[]).filter((r) => r.itemCode === "STORED_ADJUSTMENT").map((r) => r.revenue), [-234.5]);
+    await base.drillReport.update({ where: { id: marchRep }, data: { billableAmount: 0 } }); // legacy never-priced row (stored 0, has lines): priced live on its date
+    const sumLegacy = await call(admin.id, `/api/spending/summary?projectId=${project.id}`, spendingSummary.GET as never);
+    assert.deepEqual([sumLegacy.body!.totals.income, sumRevenue(sumLegacy.body!.revenueBreakdown)], [1234.5, 1234.5], "a legacy never-priced row takes the live price in both the total and the breakdown");
+    await base.drillReport.update({ where: { id: marchRep }, data: { billableAmount: 1234.5 } });
+
     // ---- tenant isolation ----
     const rB = await create({ projectId: projectB.id, rigId: rigB.id, billableLines: [M(10)] }, adminB.id);
     assert.equal(await stored(rB), 9999.9, "company B prices with its own rate line");

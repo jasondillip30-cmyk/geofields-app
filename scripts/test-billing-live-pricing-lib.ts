@@ -119,4 +119,19 @@ assert.equal(reportBillableAmount(rep({ billableAmount: 12 }), ctx1), 12, "store
 assert.equal(reportBillableAmount(rep({ billableLines: [] }), ctx1), 0, "no lines, stored 0: no contract fallback at read time");
 assert.equal(reportBillableAmount(rep({ date: "2019-12-31" }), ctx1), 0);
 
+const rev = (reports: Array<Record<string, unknown>>) => calculateProjectRevenueFromBillableLines({ approvedReports: reports as never, activeRateItems: [{ itemCode: "METER_DRILLED", label: "Drilled meters", unit: "meter", unitRate: 100 }], projectStart: "2020-01-01" });
+const mk = (o: Record<string, unknown>) => ({ date: "2026-03-15", billableLines: L1, billableAmount: 400, ...o });
+assert.equal(rev([mk({})]).totalRevenue, 400, "stored = lines x rate: no adjustment");
+assert.deepEqual(rev([mk({})]).lineItems.map((r) => r.itemCode), ["METER_DRILLED"]);
+const adj = rev([mk({ billableAmount: 1000 })]);
+assert.equal(adj.totalRevenue, 1000, "F-P3: the breakdown adds up to the STORED amount");
+assert.deepEqual(adj.lineItems.filter((r) => r.itemCode === "STORED_ADJUSTMENT").map((r) => r.revenue), [600]);
+assert.equal(rev([mk({ billableAmount: 0 })]).totalRevenue, 400, "legacy never-priced row (stored 0, has lines): live price");
+assert.equal(rev([mk({ billableAmount: 0, billableLines: [] })]).totalRevenue, 0, "stored 0 and no lines: 0");
+assert.equal(rev([mk({ billableAmount: 0, date: "2019-12-31" })]).totalRevenue, 0, "before the project start: 0");
+assert.equal(rev([mk({ billableAmount: 77.7, billableLines: [] })]).totalRevenue, 77.7, "a contract-fallback report (no lines) is in the breakdown total as stored");
+assert.equal(rev([mk({ billableAmount: undefined })]).totalRevenue, 400, "no stored amount given: priced from the lines as before");
+
+assert.match(fs.readFileSync("src/app/api/spending/summary/route.ts", "utf8"), /reportBillableAmount/, "F-P3: the spending summary uses the shared stored-amount helper");
+
 console.log("billing live pricing lib passed: rate in force on the date and boundaries; NULL from = project start; before-start unpriced and flagged; no rate and unit mismatch unpriced (never a guess); held lines never USD; exact half-up; legacy fallback only without lines; list shows stored amount; PATCH keeps stored lines; spending breakdown uses the rate on each report date; routes use the helper");

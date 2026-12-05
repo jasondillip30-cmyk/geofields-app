@@ -1,4 +1,5 @@
 import { isoDay, pickCardRows } from "@/lib/billing/rate-history";
+import { reportBillableAmount } from "@/lib/billing/report-billable";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
@@ -104,7 +105,7 @@ async function getHandler(request: NextRequest) {
       : {})
   });
 
-  const [reports, spendContext, usageMovements, projectRateCard, budgetContext] = await Promise.all([
+  const [storedReports, spendContext, usageMovements, projectRateCard, budgetContext] = await Promise.all([
     prisma.drillReport.findMany({
       where: drillWhere,
       orderBy: [{ date: "asc" }, { createdAt: "asc" }],
@@ -233,6 +234,14 @@ async function getHandler(request: NextRequest) {
     ];
   });
 
+  // F-P3: revenue is the STORED report amount, exactly as the drilling-report list shows it, so totals cannot diverge after an edit. Only a legacy never-priced row (stored 0 + billable
+  // lines + not before the project start) is priced live, and only when one project's rates are in scope (reportBillableAmount: one rule shared with the list).
+  const reports = projectRateCard
+    ? storedReports.map((report) => ({
+        ...report,
+        billableAmount: reportBillableAmount(report, { projectStart: projectRateCard.startDate, rates: projectRateCard.billingRateItems, contractRatePerM: projectRateCard.contractRatePerM })
+      }))
+    : storedReports;
   const totalIncome = reports.reduce((sum, report) => sum + safeNumber(report.billableAmount), 0);
   const totalExpenses = spendContext.projectExpensePolicy.total;
   const netCashFlow = totalIncome - totalExpenses;

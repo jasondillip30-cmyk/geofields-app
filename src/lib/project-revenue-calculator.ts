@@ -1,5 +1,5 @@
 import { canonicalUnit, decToCents, mulDec, normalizeItemCode, ratesInForce, toDec, type RateLine } from "@/lib/billing/summary-billable";
-import { isBeforeProjectStart, isoDay } from "@/lib/billing/report-billable";
+import { hasStoredBillableAmount, isBeforeProjectStart, isoDay, shouldRecomputeLegacyAmount } from "@/lib/billing/report-billable";
 
 interface BillableLineInput {
   itemCode: string;
@@ -10,7 +10,12 @@ interface BillableLineInput {
 interface DrillReportInput {
   date?: Date | string;
   billableLines?: BillableLineInput[] | null;
+  /** The STORED report amount. When given (spending summary), the breakdown adds up to it exactly: see STORED_ADJUSTMENT_CODE. */
+  billableAmount?: number | string | null;
 }
+
+/** Row that makes the breakdown add up to the stored report amounts (a rate or contract edit after pricing, or a report priced by the contract fallback, is not a line x rate). */
+export const STORED_ADJUSTMENT_CODE = "STORED_ADJUSTMENT";
 
 interface BillingRateItemInput {
   itemCode: string;
@@ -82,36 +87,51 @@ function revenueByRateInForce(
     .filter((item): item is RateLine & { label: string; held: boolean } => Boolean(item));
 
   const groups = new Map<string, ProjectRevenueLineItem>();
+  let adjustment = 0;
   for (const report of reports) {
-    if (!report.date || isBeforeProjectStart(report.date, projectStart)) continue;
-    const inForce = new Map(
-      ratesInForce(rateLines, isoDay(report.date), isoDay(projectStart)).map((row) => [row.itemCode, row as RateLine & { label: string; held: boolean }])
-    );
-    const lines = Array.isArray(report.billableLines) ? report.billableLines : [];
-    for (const line of lines) {
-      const itemCode = normalizeItemCode(line.itemCode);
-      const rate = inForce.get(itemCode);
-      if (!itemCode || !rate || rate.held) continue;
-      const quantity = Number(line.quantity ?? 0);
-      if (!Number.isFinite(quantity) || quantity < 0) continue;
-      if (canonicalUnit(line.unit) !== canonicalUnit(rate.unit)) continue;
-      const revenue = Number(decToCents(mulDec(toDec(quantity), toDec(rate.unitRate))));
-      const key = `${itemCode}\t${rate.unitRate}\t${rate.unit}`;
-      const current = groups.get(key);
-      if (current) {
-        current.quantity += quantity;
-        current.revenue = Number((current.revenue + revenue).toFixed(2));
-      } else {
-        groups.set(key, {
-          itemCode: rate.itemCode,
-          label: rate.label,
-          unit: rate.unit,
-          quantity,
-          unitRate: rate.unitRate,
-          revenue
-        });
+    if (!report.date) continue;
+    const beforeStart = isBeforeProjectStart(report.date, projectStart);
+    let reportRows = 0;
+    if (!beforeStart) {
+      const inForce = new Map(
+        ratesInForce(rateLines, isoDay(report.date), isoDay(projectStart)).map((row) => [row.itemCode, row as RateLine & { label: string; held: boolean }])
+      );
+      const lines = Array.isArray(report.billableLines) ? report.billableLines : [];
+      for (const line of lines) {
+        const itemCode = normalizeItemCode(line.itemCode);
+        const rate = inForce.get(itemCode);
+        if (!itemCode || !rate || rate.held) continue;
+        const quantity = Number(line.quantity ?? 0);
+        if (!Number.isFinite(quantity) || quantity < 0) continue;
+        if (canonicalUnit(line.unit) !== canonicalUnit(rate.unit)) continue;
+        const revenue = Number(decToCents(mulDec(toDec(quantity), toDec(rate.unitRate))));
+        reportRows = Number((reportRows + revenue).toFixed(2));
+        const key = `${itemCode}\t${rate.unitRate}\t${rate.unit}`;
+        const current = groups.get(key);
+        if (current) {
+          current.quantity += quantity;
+          current.revenue = Number((current.revenue + revenue).toFixed(2));
+        } else {
+          groups.set(key, {
+            itemCode: rate.itemCode,
+            label: rate.label,
+            unit: rate.unit,
+            quantity,
+            unitRate: rate.unitRate,
+            revenue
+          });
+        }
       }
     }
+    // F-P3: the stored amount is the truth (same rule as the list). Only a legacy never-priced row (stored 0 + lines + not before the project start) takes the live price.
+    if (report.billableAmount !== undefined && report.billableAmount !== null) {
+      const stored = hasStoredBillableAmount(report.billableAmount) ? Number(report.billableAmount) : 0;
+      const target = shouldRecomputeLegacyAmount({ billableAmount: stored, date: report.date, billableLines: report.billableLines }, projectStart) ? reportRows : stored;
+      adjustment = Number((adjustment + (target - reportRows)).toFixed(2));
+    }
+  }
+  if (Math.abs(adjustment) >= 0.005) {
+    groups.set(STORED_ADJUSTMENT_CODE, { itemCode: STORED_ADJUSTMENT_CODE, label: "Adjustment to stored report amounts", unit: "", quantity: 0, unitRate: 0, revenue: adjustment });
   }
   return finish(Array.from(groups.values()));
 }
