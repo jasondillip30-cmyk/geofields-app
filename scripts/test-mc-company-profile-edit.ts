@@ -58,6 +58,19 @@ const patchAs = async (memberId: string, body: unknown) =>
     }
     assert.equal((await base.company.findUniqueOrThrow({ where: { id: acme } })).name, "Acme Drilling");
 
+    // Reserved names are refused, but a company that already has one may keep it (case/spacing insensitive).
+    const reserved = await patchAs(admin.id, { name: "GeoFields", ...DETAILS });
+    assert.equal(reserved.status, 400, JSON.stringify(reserved.body));
+    assert.ok(reserved.body?.errors?.name);
+    assert.equal((await base.company.findUniqueOrThrow({ where: { id: acme } })).name, "Acme Drilling");
+    await base.company.update({ where: { id: acme }, data: { name: "GeoFields" } });
+    const keep = await patchAs(admin.id, { name: "  geofields ", ...DETAILS });
+    assert.equal(keep.status, 200, JSON.stringify(keep.body));
+    assert.equal((await base.company.findUniqueOrThrow({ where: { id: acme } })).name, "geofields");
+    const changeReserved = await patchAs(admin.id, { name: "Gevro", ...DETAILS });
+    assert.equal(changeReserved.status, 400, JSON.stringify(changeReserved.body));
+    await base.company.update({ where: { id: acme }, data: { name: "Acme Drilling" } });
+
     // Per-account duplicate name: rejected (admin2 is an Admin of Acme and already belongs to "Other Co").
     const dup = await patchAs(admin.id, { name: "  other   CO ", ...DETAILS });
     assert.equal(dup.status, 409, JSON.stringify(dup.body));
@@ -76,16 +89,17 @@ const patchAs = async (memberId: string, body: unknown) =>
     assert.equal(after.name, "Acme Tanzania");
     assert.equal(after.code, "cmp-pe-acme"); // fixture code; must not change
     assert.deepEqual(JSON.parse(after.settingsJson).profile, { country: "KE", defaultCurrency: "USD", timezone: "Africa/Nairobi", registrationNumber: "REG-9", tin: "TIN-9" });
-    const audits = await base.auditLog.findMany({ where: { companyId: acme, action: "company_profile_updated" } });
-    assert.equal(audits.length, 1, "one audit row");
-    assert.equal(audits[0].actorId, admin.id);
-    const beforeVal = JSON.parse(audits[0].beforeValueJson || "{}") as Record<string, unknown>;
-    const afterVal = JSON.parse(audits[0].afterValueJson || "{}") as Record<string, unknown>;
+    const audits = await base.auditLog.findMany({ where: { companyId: acme, action: "company_profile_updated" }, orderBy: { createdAt: "desc" } });
+    const audit = audits.find((row) => (JSON.parse(row.afterValueJson || "{}") as { name?: string }).name === "Acme Tanzania");
+    assert.ok(audit, "audit row for the successful edit");
+    assert.equal(audit.actorId, admin.id);
+    const beforeVal = JSON.parse(audit.beforeValueJson || "{}") as Record<string, unknown>;
+    const afterVal = JSON.parse(audit.afterValueJson || "{}") as Record<string, unknown>;
     assert.equal(beforeVal.name, "Acme Drilling");
     assert.equal(afterVal.name, "Acme Tanzania");
     assert.equal(beforeVal.country, "TZ");
     assert.equal(afterVal.country, "KE");
-    const blob = JSON.stringify(audits[0]);
+    const blob = JSON.stringify(audit);
     assert.ok(!/password|secret|token|AUTH_SECRET/i.test(blob), "audit must not log secrets");
 
     // Cannot reach another company: Other Co is unchanged, even with companyId in the body.

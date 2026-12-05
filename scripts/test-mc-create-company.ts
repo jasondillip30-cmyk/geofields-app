@@ -82,6 +82,13 @@ async function main() {
       assert.ok(r.body?.errors?.[field], `error on ${field}: ${JSON.stringify(r.body)}`);
     }
     assert.equal(await companies(), 1, "nothing created by invalid forms");
+    for (const name of ["GeoFields", "  gevro ", "admin", "Support"]) {
+      const r = await post(tFounder, { name, ...DETAILS });
+      assert.equal(r.status, 400, `reserved name ${name}: ${JSON.stringify(r.body)}`);
+      assert.ok(r.body?.errors?.name);
+    }
+    assert.equal(await companies(), 1, "reserved names do not create a company");
+
 
     // Create: one company, the creator its ACTIVE ADMIN, switched in with a new session, sent to 2FA then /setup.
     const oldJti = (await base.loginSession.findFirstOrThrow({ where: { accountId: founder.id, revokedAt: null }, orderBy: { createdAt: "desc" } })).id;

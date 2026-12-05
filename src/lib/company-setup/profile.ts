@@ -3,6 +3,7 @@
 // read-only on the scoped client, written once at creation by src/lib/auth/accounts/company-create.ts).
 import type { CompanyStatus } from "@prisma/client";
 
+import { SINGLE_COMPANY_ID } from "@/lib/db/company-context";
 import { isIso3166Alpha2 } from "@/lib/company-setup/iso-3166-1-alpha-2";
 
 /**
@@ -65,8 +66,23 @@ export function companyNameKey(name: string) {
   return name.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+/** Reserved exact names (F-CC6): company #1's login code, the product name, and operator words. Compared after NFKC, trim, and spacing/case fold. */
+const RESERVED_COMPANY_NAME_KEYS = new Set([SINGLE_COMPANY_ID.replace(/^cmp_/, ""), "gevro", "admin", "support"]);
+
+export function reservedNameKey(name: string) {
+  return name.normalize("NFKC").replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Null if the name is allowed. currentName lets a company keep its own reserved name (case/spacing insensitive). */
+export function reservedCompanyNameError(name: string, currentName?: string | null) {
+  const key = reservedNameKey(name);
+  if (!RESERVED_COMPANY_NAME_KEYS.has(key)) return null;
+  if (currentName != null && reservedNameKey(currentName) === key) return null;
+  return "That name is reserved. Choose a different company name.";
+}
+
 /** Validates the create-company form. Returns field errors (all required details first, then the optional ones). */
-export function parseCompanyDetails(body: unknown): { ok: true; value: CompanyDetailsInput } | { ok: false; errors: Record<string, string> } {
+export function parseCompanyDetails(body: unknown, options?: { currentName?: string | null }): { ok: true; value: CompanyDetailsInput } | { ok: false; errors: Record<string, string> } {
   const record = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
   const errors: Record<string, string> = {};
   const nameRaw = typeof record.name === "string" ? record.name : "";
@@ -75,6 +91,10 @@ export function parseCompanyDetails(body: unknown): { ok: true; value: CompanyDe
   }
   const name = errors.name ? null : text(record.name, NAME_MAX);
   if (!errors.name && (!name || name.length < 2)) errors.name = "Enter the company name (2 to 120 characters).";
+  if (!errors.name && name) {
+    const reserved = reservedCompanyNameError(name, options?.currentName);
+    if (reserved) errors.name = reserved;
+  }
   const countryRaw = typeof record.country === "string" ? record.country.trim().toUpperCase() : "";
   if (!isIso3166Alpha2(countryRaw)) errors.country = "Choose the country.";
   const currency = typeof record.defaultCurrency === "string" ? record.defaultCurrency.trim().toUpperCase() : "";
