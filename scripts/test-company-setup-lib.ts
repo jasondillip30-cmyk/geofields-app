@@ -23,6 +23,20 @@ assert.equal(bad.ok, false);
 if (!bad.ok) assert.deepEqual(Object.keys(bad.errors).sort(), ["country", "defaultCurrency", "name", "timezone"]);
 assert.equal(parseCompanyDetails(null).ok, false);
 assert.equal(parseCompanyDetails({ name: "Acme", country: "TZ", defaultCurrency: "TZS", timezone: "UTC" }).ok, true);
+const validBase = { country: "TZ", defaultCurrency: "TZS", timezone: "UTC" };
+const controlNames = [
+  "Delta \u001b[2J\u001b[31mRED\u001b[0m Ltd",
+  "Delta \u202eLtd",
+  "Acme\u0007Co",
+  "Acme\u009bCo",
+  "Acme\u202aLtd",
+  "Acme\u2066Ltd"
+];
+for (const name of controlNames) {
+  const got = parseCompanyDetails({ ...validBase, name });
+  assert.equal(got.ok, false, `control/bidi name must be rejected: ${JSON.stringify(name)}`);
+  if (!got.ok) assert.ok(got.errors.name, `name error for ${JSON.stringify(name)}`);
+}
 
 for (const [name, suffix] of [["Acme Drilling", "3f9a1"], ["Ünïcødé Böre Ltd", "00000"], ["***", "abcde"], ["9", "12345"], ["A".repeat(200), "zz"], ["Mzuri & Sons (T) Ltd.", ""]] as const) {
   const code = companyCodeFromName(name, suffix);

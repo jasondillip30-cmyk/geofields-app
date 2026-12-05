@@ -3,7 +3,7 @@
 import { PrismaClient } from "@prisma/client";
 
 import { assertLocalDb } from "./lib/assert-local-db";
-import { createdSince, listCompaniesCreatedSince, parseCreatedPerDayArgs } from "./lib/companies-created-per-day";
+import { createdSince, escapeCliText, listCompaniesCreatedSince, parseCreatedPerDayArgs } from "./lib/companies-created-per-day";
 
 async function main() {
   assertLocalDb();
@@ -13,7 +13,7 @@ async function main() {
     const rows = await listCompaniesCreatedSince(db, createdSince(days));
     console.log(`companies with createdAt in the last ${days} day(s): ${rows.length}`);
     for (const row of rows) {
-      console.log([row.createdAt.toISOString(), row.id, row.code, row.status, row.name].join("\t"));
+      console.log([row.createdAt.toISOString(), row.id, row.code, row.status, escapeCliText(row.name)].join("\t"));
     }
   } finally {
     await db.$disconnect();
