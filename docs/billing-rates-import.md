@@ -15,6 +15,7 @@ npm run db:import:rates -- import  --company=<code> --sheet=<...csv> --execute -
 ## What it never does
 - Create or change a project, client, rig, invoice, subscription, payment or revenue row. A row naming a project that does not exist in the company is an
   **ERROR** (the sheet is blocked and gets no sign-off code until the row is fixed, skipped or held).
+- Overwrite, reactivate or delete anything. An INACTIVE stored line (a removed or archived code) is never treated as the current line: the same start date (any value) is a REVIEW row (`inactive`, nothing written, setup restores it); a new start date still inserts an active line. A second dated line for a code needs the rate-history contract step; on the old schema the apply stops with "Safety stop: ... needs the rate-history contract step ... Nothing was written."
 - Overwrite or delete anything. Stored rate lines are never updated. Contract terms are written only on a project whose terms are still empty (contract
   rate, day rate, lump sum, estimated metres and days all 0); the UPDATE itself repeats that condition, so a concurrent edit rolls the whole import back.
 - Read pay columns (pay, wage, salary, crew, cost, invoice, revenue, margin): sheets named like that are skipped and those columns are not read.
