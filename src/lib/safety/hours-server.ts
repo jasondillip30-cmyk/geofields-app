@@ -37,6 +37,14 @@ export function parseScope(input: { periodStart?: unknown; periodEnd?: unknown; 
   const start = safetyDate(input.periodStart, "period start", true);
   const end = safetyDate(input.periodEnd, "period end", true);
   if (end.getTime() < start.getTime()) throw new SafetyInputError("The period end cannot be before the start.");
+  const yearOf = (date: Date) => date.getUTCFullYear();
+  if (yearOf(start) < 2000 || yearOf(start) > 2100 || yearOf(end) < 2000 || yearOf(end) > 2100) {
+    throw new SafetyInputError("Enter a period between 2000 and 2100.");
+  }
+  // A non-string projectId used to be treated as company-wide (empty text). Refuse it instead (Scout F-L1).
+  if (input.projectId !== undefined && input.projectId !== null && input.projectId !== "") {
+    if (typeof input.projectId !== "string") throw new SafetyInputError("Enter a valid project reference.");
+  }
   const projectId = safetyText(input.projectId, "project reference", 100) || null;
   return { periodStart: ymd(start), periodEnd: ymd(end), projectId };
 }
@@ -60,18 +68,36 @@ export async function saveManualHours(actor: Actor, input: Record<string, unknow
     return await prisma.$transaction(async (tx) => {
       const existing = await tx.safetyHoursWorked.findFirst({ where: scopeWhere(scope) });
       const data = { hours, note, source: "MANUAL", enteredById: actor.id };
-      const row = existing
-        ? await tx.safetyHoursWorked.update({ where: { id: existing.id }, data: { ...data, version: existing.version + 1 } })
-        : await tx.safetyHoursWorked.create({ data: { ...data, projectId: scope.projectId, periodStart: scopeWhere(scope).periodStart, periodEnd: scopeWhere(scope).periodEnd } });
+      if (existing && existing.hours.toFixed(2) === hours && (existing.note ?? null) === note) {
+        return { created: false, row: snapshot(existing) };
+      }
+      if (!existing) {
+        const row = await tx.safetyHoursWorked.create({ data: { ...data, projectId: scope.projectId, periodStart: scopeWhere(scope).periodStart, periodEnd: scopeWhere(scope).periodEnd } });
+        const after = snapshot(row);
+        await recordAuditLog({
+          db: tx, module: SAFETY_HOURS_AUDIT_MODULE, entityType: SAFETY_HOURS_ENTITY, entityId: row.id,
+          action: "hours_entered",
+          description: `${actor.name} entered manual hours worked for ${scope.periodStart} to ${scope.periodEnd}${scope.projectId ? " (one project)" : " (whole company)"}.`,
+          before: null, after,
+          actor: { id: actor.id, name: actor.name, role: actor.role }
+        });
+        return { created: true, row: after };
+      }
+      const bumped = await tx.safetyHoursWorked.updateMany({
+        where: { id: existing.id, version: existing.version },
+        data: { ...data, version: { increment: 1 } }
+      });
+      if (bumped.count !== 1) throw new SafetyInputError("Someone saved this period just now. Refresh and try again.", 409);
+      const row = await tx.safetyHoursWorked.findUniqueOrThrow({ where: { id: existing.id } });
       const after = snapshot(row);
       await recordAuditLog({
         db: tx, module: SAFETY_HOURS_AUDIT_MODULE, entityType: SAFETY_HOURS_ENTITY, entityId: row.id,
-        action: existing ? "hours_changed" : "hours_entered",
-        description: `${actor.name} ${existing ? "changed" : "entered"} manual hours worked for ${scope.periodStart} to ${scope.periodEnd}${scope.projectId ? " (one project)" : " (whole company)"}.`,
-        before: existing ? snapshot(existing) : null, after,
+        action: "hours_changed",
+        description: `${actor.name} changed manual hours worked for ${scope.periodStart} to ${scope.periodEnd}${scope.projectId ? " (one project)" : " (whole company)"}.`,
+        before: snapshot(existing), after,
         actor: { id: actor.id, name: actor.name, role: actor.role }
       });
-      return { created: !existing, row: after };
+      return { created: false, row: after };
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2002" || error.code === "P2034")) throw new SafetyInputError("Someone saved this period just now. Refresh and try again.", 409);
@@ -84,7 +110,8 @@ export async function deleteManualHours(actor: Actor, id: string) {
   return prisma.$transaction(async (tx) => {
     const existing = await tx.safetyHoursWorked.findUnique({ where: { id } });
     if (!existing) throw new SafetyInputError("Hours figure not found.", 404);
-    await tx.safetyHoursWorked.delete({ where: { id } });
+    const removed = await tx.safetyHoursWorked.deleteMany({ where: { id } });
+    if (removed.count !== 1) throw new SafetyInputError("Hours figure not found.", 404);
     await recordAuditLog({
       db: tx, module: SAFETY_HOURS_AUDIT_MODULE, entityType: SAFETY_HOURS_ENTITY, entityId: id, action: "hours_deleted",
       description: `${actor.name} removed manual hours worked for ${ymd(existing.periodStart)} to ${ymd(existing.periodEnd)}.`,

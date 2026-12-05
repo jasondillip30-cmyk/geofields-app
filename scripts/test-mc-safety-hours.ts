@@ -8,6 +8,7 @@ import * as hoursRoute from "../src/app/api/safety-incidents/hours/route";
 import * as ratesRoute from "../src/app/api/safety-incidents/rates/route";
 import { HOURS_SOURCES, AUTO_HOURS_PROVIDERS, resolveHours } from "../src/lib/safety/hours-sources";
 import { injuryCounts, injuryRate, injuryRates, NOT_AVAILABLE } from "../src/lib/safety/injury-rates";
+import { parseScope } from "../src/lib/safety/hours-server";
 import { assertMcTestDatabaseUrl } from "./lib/mc-test-db";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
 
@@ -44,6 +45,17 @@ async function main() {
   const fake = [{ source: "CREW_HOURS" as const, total: async () => "900.00" }];
   assert.deepEqual((await resolveHours(scope, null, fake)).used, { source: "CREW_HOURS", hours: "900.00" });
   assert.deepEqual((await resolveHours(scope, "1000.00", fake)).used, { source: "MANUAL", hours: "1000.00" }, "manual wins");
+
+  // ---- pure: Scout F-L1 / F-L4 / F-L5 (parseScope is shared by PUT and /rates) ----
+  const march = { periodStart: "2026-03-01", periodEnd: "2026-03-31" };
+  assert.equal(parseScope(march).projectId, null);
+  assert.equal(parseScope({ ...march, projectId: "" }).projectId, null);
+  for (const badId of [1, true, { id: "prj" }, ["prj"]]) {
+    assert.throws(() => parseScope({ ...march, projectId: badId }), /project reference/, `non-string projectId ${JSON.stringify(badId)} is 400, not company-wide`);
+  }
+  assert.throws(() => parseScope({ periodStart: "1999-12-01", periodEnd: "2000-01-31" }), /2000 and 2100/);
+  assert.throws(() => parseScope({ periodStart: "2100-12-01", periodEnd: "2101-01-01" }), /2000 and 2100/);
+  assert.deepEqual(parseScope({ periodStart: "2000-01-01", periodEnd: "2100-12-31" }), { periodStart: "2000-01-01", periodEnd: "2100-12-31", projectId: null });
 
   // ---- database ----
   assertMcTestDatabaseUrl();
@@ -110,9 +122,15 @@ async function main() {
     }
     assert.equal((await put(admin.id, { periodStart: "2026-03-31", periodEnd: "2026-03-01", hours: "10" })).status, 400, "end before start");
     assert.equal((await put(admin.id, { periodStart: "2026-02-30", periodEnd: "2026-03-01", hours: "10" })).status, 400, "not a real date");
+    assert.equal((await put(admin.id, { periodStart: "1999-12-01", periodEnd: "2000-01-31", hours: "10" })).status, 400, "PUT: year before 2000");
+    assert.equal((await put(admin.id, { periodStart: "2100-12-01", periodEnd: "2101-01-01", hours: "10" })).status, 400, "PUT: year after 2100");
+    assert.equal((await rates(admin.id, "from=1999-01-01&to=1999-01-31")).status, 400, "/rates: year before 2000");
+    assert.equal((await rates(admin.id, "from=2101-01-01&to=2101-01-31")).status, 400, "/rates: year after 2100");
+    assert.equal((await put(admin.id, { periodStart: "2026-10-01", periodEnd: "2026-10-31", hours: "10", projectId: 1 })).status, 400, "non-string projectId is 400");
+    assert.equal((await put(admin.id, { periodStart: "2026-10-01", periodEnd: "2026-10-31", hours: "10", projectId: { id: projA.id } })).status, 400, "object projectId is 400");
     assert.equal((await put(admin.id, { periodStart: "2026-03-01", periodEnd: "2026-03-31", hours: "10", projectId: "no-such" })).status, 404, "unknown project");
     assert.equal((await put(admin.id, { periodStart: "2026-03-01", periodEnd: "2026-03-31", hours: "10", projectId: projB.id })).status, 404, "another company's project is not found");
-    assert.equal(await base.safetyHoursWorked.count(), 0);
+    assert.equal(await base.safetyHoursWorked.count(), 0, "refused writes leave the table empty (including non-string projectId)");
 
     // ---- enter (Admin), the rates, replace ----
     const first = await put(admin.id, { periodStart: "2026-03-01", periodEnd: "2026-03-31", hours: "1000" });
@@ -123,6 +141,10 @@ async function main() {
     const rev = await put(reviewer.id, { periodStart: "2026-03-01", periodEnd: "2026-03-31", hours: "1500.5", note: "confirmed by the safety reviewer" });
     assert.deepEqual([rev.status, rev.body!.data.hours, rev.body!.data.version], [200, "1500.50", 2], "a safety reviewer may replace it");
     assert.equal(await base.safetyHoursWorked.count(), 1, "replaced, not duplicated");
+    const auditsBeforeNoop = await base.auditLog.count({ where: { module: "safety-hours" } });
+    const noop = await put(admin.id, { periodStart: "2026-03-01", periodEnd: "2026-03-31", hours: "1500.50", note: "confirmed by the safety reviewer" });
+    assert.deepEqual([noop.status, noop.body!.data.hours, noop.body!.data.version], [200, "1500.50", 2], "a no-op replace does not bump the version");
+    assert.equal(await base.auditLog.count({ where: { module: "safety-hours" } }), auditsBeforeNoop, "a no-op replace writes no audit row");
     const r2 = await rates(reviewer.id, P);
     assert.deepEqual([r2.body!.data.ltifr, r2.body!.data.trifr], [new Prisma.Decimal(2_000_000).div("1500.5").toDecimalPlaces(2).toFixed(2), new Prisma.Decimal(3_000_000).div("1500.5").toDecimalPlaces(2).toFixed(2)]);
     // a project scope is its own figure and counts only that project's incidents
@@ -162,9 +184,37 @@ async function main() {
     assert.equal((await call(manager.id, `/api/safety-incidents/hours?id=${aFigure.id}`, hoursRoute.DELETE as never, "DELETE")).status, 403, "a non-reviewer Manager cannot delete");
     assert.equal((await call(admin.id, `/api/safety-incidents/hours?id=${aFigure.id}`, hoursRoute.DELETE as never, "DELETE")).status, 200);
     assert.equal((await rates(admin.id, P)).body!.data.ltifr, "n/a", "deleted: hours needed again");
-    const del = await base.auditLog.findFirstOrThrow({ where: { module: "safety-hours", action: "hours_deleted" } });
+    const del = await base.auditLog.findFirstOrThrow({ where: { module: "safety-hours", action: "hours_deleted" }, orderBy: { createdAt: "asc" } });
     assert.equal(JSON.parse(del.beforeValueJson!).hours, "1500.50");
     assert.ok(del.afterValueJson === null || del.afterValueJson === "null", "nothing after a delete");
+
+    // ---- Scout F-L2: concurrent replaces do not lose a version bump ----
+    assert.equal((await put(admin.id, { periodStart: "2026-08-01", periodEnd: "2026-08-31", hours: "800" })).status, 201);
+    const [c1, c2] = await Promise.all([
+      put(admin.id, { periodStart: "2026-08-01", periodEnd: "2026-08-31", hours: "801" }),
+      put(reviewer.id, { periodStart: "2026-08-01", periodEnd: "2026-08-31", hours: "802" })
+    ]);
+    const concurrent = await base.safetyHoursWorked.findFirstOrThrow({ where: { companyId: COMPANY_A, projectId: null, periodStart: new Date("2026-08-01") } });
+    const concurrentStatuses = [c1.status, c2.status].sort();
+    assert.ok(concurrentStatuses[0] === 200 && (concurrentStatuses[1] === 200 || concurrentStatuses[1] === 409), `concurrent replaces: ${c1.status} ${c2.status}`);
+    if (concurrentStatuses[1] === 200) {
+      assert.equal(concurrent.version, 3, "both concurrent replaces applied under a version lock: 1 -> 2 -> 3");
+    } else {
+      assert.equal(concurrent.version, 2, "the loser returned 409; the winning bump was not overwritten as a lost update");
+    }
+    assert.ok(["801.00", "802.00"].includes(concurrent.hours.toFixed(2)));
+
+    // ---- Scout F-L3: parallel DELETEs return 404, not 500 ----
+    const doomed = await put(admin.id, { periodStart: "2026-09-01", periodEnd: "2026-09-30", hours: "10" });
+    assert.equal(doomed.status, 201);
+    const doomedId = doomed.body!.data.id as string;
+    const [d1, d2] = await Promise.all([
+      call(admin.id, `/api/safety-incidents/hours?id=${doomedId}`, hoursRoute.DELETE as never, "DELETE"),
+      call(reviewer.id, `/api/safety-incidents/hours?id=${doomedId}`, hoursRoute.DELETE as never, "DELETE")
+    ]);
+    assert.deepEqual([d1.status, d2.status].sort(), [200, 404], `parallel deletes: ${d1.status} ${d2.status}`);
+    assert.equal(await base.safetyHoursWorked.count({ where: { id: doomedId } }), 0);
+
     console.log("safety hours passed: formula exact and half-up (3000-case fuzz), zero or missing hours n/a, counts per spec, manual wins, hooks only, Admin/reviewer only, audited, tenant-isolated");
   } finally {
     await base.$disconnect();

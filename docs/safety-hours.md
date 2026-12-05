@@ -17,6 +17,7 @@ The period must match exactly; periods are not merged and overlaps are not rejec
 Access: Admin or an active Manager flagged as a safety reviewer. Everyone else gets 403.
 
 API (`/api/safety-incidents/`): `hours` GET (list), PUT (upsert), DELETE `?id=`; `rates` GET `?from&to&projectId`.
+Period years must be 2000–2100 on PUT and `/rates`. A non-string `projectId` is 400 (it is not treated as company-wide). A no-op replace does not bump the version or write an audit row. Concurrent replaces use a version-conditional update (409 if the row changed). A second DELETE of the same figure is 404, not 500.
 
 ## Automatic sources (hooks only)
 `src/lib/safety/hours-sources.ts` declares `HOURS_SOURCES` (MANUAL, TIMESHEET, CREW_HOURS) and an `AutoHoursProvider` interface. No provider is registered, so no data is pulled. A saved manual figure always wins; otherwise a registered provider is used; otherwise rates show `n/a` with "Hours needed".
