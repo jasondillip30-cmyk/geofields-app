@@ -14,7 +14,7 @@ import { readXlsxBuffer } from "./lib/seed-master/xlsx-reader";
 assert.deepEqual(parseRateArgs(["import", "--company=acme", "--sheet=/tmp/x.csv"]), { command: "import", company: "acme", sheet: "/tmp/x.csv", execute: false, actor: null, signOff: null });
 for (const bad of [["import", "--company=acme", "--sheet=/tmp/x.csv", "--execute"], ["import", "--company=acme", "--sheet=/tmp/x.csv", "--actor=a@b.c"], ["import", "--company=acme", "--sheet=/tmp/x.csv", "--execute", "--actor=a@b.c", "--sign-off=XYZ"],
   ["import", "--company=acme", "--sheet=/tmp/x.csv", "--execute=1", "--actor=a@b.c", "--sign-off=0123456789ab"], ["extract", "--company=acme", "--input=a.xlsx"], ["nope"], ["import", "--sheet=/tmp/x.csv"]]) {
-  assert.throws(() => parseRateArgs(bad), undefined, bad.join(" "));
+  assert.throws(() => parseRateArgs(bad), Error, bad.join(" "));
 }
 assert.equal(parseRateArgs(["import", "--company=acme", "--sheet=/tmp/x.csv", "--execute", "--actor=a@b.c", "--sign-off=0123456789ab"]).command, "import");
 
