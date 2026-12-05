@@ -1,3 +1,4 @@
+import type { MaybeHiddenMoney } from "@/lib/cost-visibility";
 import type { OperationalMaintenanceStatus } from "@/app/maintenance/maintenance-page-utils";
 import { localDateInputValue } from "@/lib/local-date";
 
@@ -105,7 +106,7 @@ export interface LinkedRequisitionRow {
   status: string;
   submittedAt: string;
   totals: {
-    estimatedTotalCost: number;
+    estimatedTotalCost: MaybeHiddenMoney;
   };
   contextLabels?: {
     projectName: string | null;

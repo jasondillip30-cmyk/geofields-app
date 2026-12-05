@@ -2,6 +2,7 @@
 
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
+import { formatMoneyOrHidden } from "@/lib/cost-visibility";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 import {
   MaintenanceStatusChip,
@@ -306,7 +307,7 @@ export function MaintenanceRecordDetailModal(props: MaintenanceRecordDetailModal
                       row.type,
                       row.status,
                       toDate(row.submittedAt),
-                      formatCurrency(row.totals?.estimatedTotalCost || 0)
+                      formatMoneyOrHidden(row.totals?.estimatedTotalCost, formatCurrency)
                     ])}
                   />
                 </Card>

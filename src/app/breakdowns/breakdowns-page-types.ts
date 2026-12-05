@@ -1,3 +1,4 @@
+import type { MaybeHiddenMoney } from "@/lib/cost-visibility";
 export interface ProjectOption {
   id: string;
   name: string;
@@ -84,7 +85,7 @@ export interface LinkedRequisitionRow {
   status: string;
   submittedAt: string;
   totals: {
-    estimatedTotalCost: number;
+    estimatedTotalCost: MaybeHiddenMoney;
   };
 }
 

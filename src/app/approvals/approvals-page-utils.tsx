@@ -4,6 +4,7 @@ import type {
   ReceiptSpendTag,
   ReceiptStockUse
 } from "@/lib/receipt-approval-classification";
+import { moneyNumber } from "@/lib/cost-visibility";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 
 import type {
@@ -444,13 +445,13 @@ export function buildApprovalCandidates({
       pendingMeta?.bucket === "OVER_3_DAYS" ? "HIGH" : pendingMeta?.bucket === "OVER_24_HOURS" ? "MEDIUM" : "LOW";
     const score =
       (severity === "HIGH" ? 36 : severity === "MEDIUM" ? 22 : 10) +
-      Math.min(18, Math.round((row.totals.estimatedTotalCost || 0) / 10000));
+      Math.min(18, Math.round(moneyNumber(row.totals.estimatedTotalCost) / 10000));
     candidates.push({
       id: `approval-requisition-${row.id}`,
       label: `Requisition approval • ${row.requisitionCode}`,
       reason: `${formatRequisitionType(row.type)} pending ${pendingMeta?.label || "review"}.`,
       severity,
-      amount: row.totals.estimatedTotalCost || 0,
+      amount: moneyNumber(row.totals.estimatedTotalCost),
       pendingAt,
       pendingTimestamp,
       issueType: "APPROVAL_BACKLOG",

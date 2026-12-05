@@ -10,6 +10,7 @@ import {
 } from "@/lib/requisition-lifecycle";
 import { getRoleForcedRequisitionType } from "@/lib/auth/requisition-access";
 import { canCreateShortageReplenishment } from "@/lib/inventory-shortage-workflow";
+import { formatMoneyOrHidden } from "@/lib/cost-visibility";
 import { formatCurrency } from "@/lib/utils";
 import { useRole } from "@/components/layout/role-provider";
 import {
@@ -856,7 +857,7 @@ export function RequisitionWorkflowCard({
             <p className="text-slate-600">{summary.context}</p>
             <p className="text-slate-600">{summary.items}</p>
           </div>,
-          formatCurrency(row.totals.estimatedTotalCost),
+          formatMoneyOrHidden(row.totals.estimatedTotalCost, formatCurrency),
           formatIsoDate(row.submittedAt),
           <div key={`${row.id}-actions`} className="flex max-w-[320px] flex-wrap gap-2">
             {isRequisitionAwaitingReceipt(row.status) && (

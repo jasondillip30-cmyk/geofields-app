@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { canSeeCosts } from "@/lib/cost-visibility-server";
+import { redactRequisitionMoney } from "@/lib/cost-visibility-requisitions";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { isRequisitionTypeAllowedForRole } from "@/lib/auth/requisition-access";
 import { parsePurchaseRequisitionPayload, PURCHASE_REQUISITION_REPORT_TYPE } from "@/lib/requisition-workflow";
@@ -16,6 +18,7 @@ async function handleGET(
   if (!auth.ok) {
     return auth.response;
   }
+  const costsVisible = await canSeeCosts(auth.session.role);
 
   const { requisitionId } = await params;
   if (!requisitionId) {
@@ -38,13 +41,16 @@ async function handleGET(
   }
 
   return NextResponse.json({
-    data: {
-      id: row.id,
-      reportDate: row.reportDate.toISOString(),
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-      ...parsed.payload
-    }
+    data: redactRequisitionMoney(
+      {
+        id: row.id,
+        reportDate: row.reportDate.toISOString(),
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+        ...parsed.payload
+      },
+      { costsVisible: costsVisible, userId: auth.session.userId }
+    )
   });
 }
 

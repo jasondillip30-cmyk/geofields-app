@@ -6,6 +6,8 @@ import {
   canReviewRequisition,
   isOwnRequisition
 } from "@/lib/auth/approval-policy";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
+import { redactRequisitionMoney } from "@/lib/cost-visibility-requisitions";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { isRequisitionTypeAllowedForRole } from "@/lib/auth/requisition-access";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
@@ -29,6 +31,7 @@ async function handlePOST(
   if (!auth.ok) {
     return auth.response;
   }
+  const costsVisible = await canSeeCosts(auth.session.role);
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const action = parseAction(body?.action);
@@ -186,13 +189,17 @@ async function handlePOST(
   }
 
   return NextResponse.json({
-    data: {
-      id: updated.id,
-      reportDate: updated.reportDate.toISOString(),
-      createdAt: updated.createdAt.toISOString(),
-      updatedAt: updated.updatedAt.toISOString(),
-      ...transition.payload
-    }
+    // F-CT7: the echo redacts estimates for a viewer who cannot see them; the stored payload keeps the real values.
+    data: redactRequisitionMoney(
+      {
+        id: updated.id,
+        reportDate: updated.reportDate.toISOString(),
+        createdAt: updated.createdAt.toISOString(),
+        updatedAt: updated.updatedAt.toISOString(),
+        ...transition.payload
+      },
+      { costsVisible: costsVisible, userId: auth.session.userId }
+    )
   });
 }
 

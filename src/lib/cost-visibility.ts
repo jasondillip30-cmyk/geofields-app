@@ -26,13 +26,24 @@ export function canAccessWithCosts(role: UserRole, permission: Permission, costs
 
 export const HIDDEN_COST = "hidden" as const;
 
+/** A money value as the client receives it: a number, or "hidden" when costs are off for the viewer. */
+export type MaybeHiddenMoney = number | typeof HIDDEN_COST;
+export const isHiddenMoney = (value: unknown): value is typeof HIDDEN_COST => value === HIDDEN_COST;
+/** Safe number for client maths (sorting, severity scores): "hidden" and non-numbers count as 0, never NaN. */
+export const moneyNumber = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+/** Display text for a money value: "Hidden" for a redacted one, otherwise `format(value)`. */
+export const formatMoneyOrHidden = (value: unknown, format: (n: number) => string): string =>
+  isHiddenMoney(value) ? "Hidden" : format(moneyNumber(value));
+
 /** Cost keys, compared case-insensitively with `_` removed (billable_amount == billableAmount). Redacted wherever they appear. */
 const COST_KEYS = new Set([
   "billableamount", "billablebasis", "unitrate", "contractrateperm", "contractdayrate", "contractlumpsumvalue", "originalamount",
   "billableactivity", "calculatedbillableamount", "revenue", "margin", "marginpercent", "profit", "invoiceamount", "invoicetotal", "totalbillable", "totalrevenue", "totalcost", "costpermeter", "unitcost",
   // generic money names (dec4 fix): safe because this only runs on money-bearing responses and audit entries
   "amount", "total", "price", "fxrate", "approvedintentamount", "budgetamount", "addedvalue",
-  "expenses", "totalexpenses", "grossprofit", "profitmarginpercent", "totalrecognizedspend", "breakdowncost", "maintenancecost", "stockreplenishmentcost", "operatingcost", "otherunlinkedcost"
+  "expenses", "totalexpenses", "grossprofit", "profitmarginpercent", "totalrecognizedspend", "breakdowncost", "maintenancecost", "stockreplenishmentcost", "operatingcost", "otherunlinkedcost",
+  // F-CT7: purchase requisition estimates count as costs (money only, none of these is a count)
+  "estimatedtotalcost", "estimatedunitcost", "approvedtotalcost", "actualpostedcost", "estimatedamount"
 ]);
 const norm = (key: string) => key.replace(/_/g, "").toLowerCase();
 export const isCostKey = (key: string) => COST_KEYS.has(norm(key));

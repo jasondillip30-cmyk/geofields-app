@@ -19,6 +19,7 @@ import type {
   LinkedUsageRequestRow
 } from "@/app/breakdowns/breakdowns-page-types";
 import { isBreakdownOpenStatus, normalizeBreakdownStatus } from "@/lib/breakdown-lifecycle";
+import { formatMoneyOrHidden } from "@/lib/cost-visibility";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 
 interface RigDetailCaseSummary {
@@ -313,7 +314,7 @@ export function BreakdownsRecordDetailModal(props: BreakdownsRecordDetailModalPr
                       row.type,
                       row.status,
                       toDate(row.submittedAt),
-                      formatCurrency(row.totals?.estimatedTotalCost || 0)
+                      formatMoneyOrHidden(row.totals?.estimatedTotalCost, formatCurrency)
                     ])}
                   />
                 </Card>

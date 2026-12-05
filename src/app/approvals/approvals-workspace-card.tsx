@@ -5,6 +5,7 @@ import { WorkflowAssistPanel, type WorkflowAssistModel } from "@/components/layo
 import { Card } from "@/components/ui/card";
 import { ListPager, type ListPagerProps } from "@/components/ui/list-pager";
 import { DataTable } from "@/components/ui/table";
+import { formatMoneyOrHidden } from "@/lib/cost-visibility";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 
 import type {
@@ -321,7 +322,7 @@ export function ApprovalsWorkspaceCard({
                       formatLiveProjectSpendType(row.liveProjectSpendType),
                       formatRequisitionContext(row.type, row.context, row.contextLabels),
                       <span key={`${row.id}-estimated`} className="inline-block w-full text-right">
-                        {formatCurrency(row.totals.estimatedTotalCost || 0)}
+                        {formatMoneyOrHidden(row.totals.estimatedTotalCost, formatCurrency)}
                       </span>,
                       pendingMeta ? <StatusBadge key={`${row.id}-pending`} label={pendingMeta.label} tone={pendingMeta.badgeTone} /> : "-",
                       row.submittedBy.name || "-",

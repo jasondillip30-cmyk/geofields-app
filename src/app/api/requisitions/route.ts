@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { canAccess } from "@/lib/auth/permissions";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
+import { redactRequisitionMoney, type RequisitionViewer } from "@/lib/cost-visibility-requisitions";
 import {
   getAllowedRequisitionTypesForRole,
   isRequisitionTypeCreatableForRole
@@ -115,6 +117,8 @@ async function handleGET(request: NextRequest) {
   if (!auth.ok) {
     return auth.response;
   }
+  const costsVisible = await canSeeCosts(auth.session.role);
+  const viewer: RequisitionViewer = { costsVisible: costsVisible, userId: auth.session.userId };
   const allowedTypes = new Set(getAllowedRequisitionTypesForRole(auth.session.role));
 
   const from = parseDateOrNull(request.nextUrl.searchParams.get("from"), false);
@@ -293,7 +297,7 @@ async function handleGET(request: NextRequest) {
   );
 
   const parsed = pageEntries.map((entry) =>
-    serializeRequisitionRow(entry.row, entry.payload, {
+    serializeRequisitionRow(entry.row, entry.payload, viewer, {
       clientName:
         entry.payload.context.clientId && clientNameById.has(entry.payload.context.clientId)
           ? clientNameById.get(entry.payload.context.clientId) || null
@@ -349,6 +353,7 @@ async function handlePOST(request: NextRequest) {
   if (!auth.ok) {
     return auth.response;
   }
+  const costsVisible = await canSeeCosts(auth.session.role);
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const type = parseRequisitionType(body?.type);
@@ -378,7 +383,12 @@ async function handlePOST(request: NextRequest) {
       return createdService.response;
     }
     return NextResponse.json(
-      { data: serializeRequisitionRow(createdService.row, createdService.payload) },
+      {
+        data: serializeRequisitionRow(createdService.row, createdService.payload, {
+          costsVisible: costsVisible,
+          userId: auth.session.userId
+        })
+      },
       { status: 201 }
     );
   }
@@ -923,7 +933,7 @@ async function handlePOST(request: NextRequest) {
 
   return NextResponse.json(
     {
-      data: serializeRequisitionRow(created, payload)
+      data: serializeRequisitionRow(created, payload, { costsVisible: costsVisible, userId: auth.session.userId })
     },
     { status: 201 }
   );
@@ -937,6 +947,7 @@ function serializeRequisitionRow(
     updatedAt: Date;
   },
   payload: PurchaseRequisitionPayload,
+  viewer: RequisitionViewer,
   contextLabels?: {
     clientName: string | null;
     projectName: string | null;
@@ -945,7 +956,8 @@ function serializeRequisitionRow(
     breakdownTitle: string | null;
   }
 ): RequisitionRowOutput {
-  return {
+  // F-CT7: estimates are costs; redacted for a viewer who cannot see this requisition's money (own SUBMITTED stays visible).
+  return redactRequisitionMoney({
     id: row.id,
     requisitionCode: payload.requisitionCode,
     type: payload.type,
@@ -981,7 +993,7 @@ function serializeRequisitionRow(
     reportDate: row.reportDate.toISOString(),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString()
-  };
+  }, viewer);
 }
 
 function normalizeLineItems(value: unknown): PurchaseRequisitionLineItem[] {

@@ -1,3 +1,4 @@
+import type { MaybeHiddenMoney } from "@/lib/cost-visibility";
 import type { RequisitionType } from "@/lib/requisition-workflow";
 import type {
   ReceiptApprovalClassification,
@@ -130,9 +131,9 @@ export interface RequisitionApprovalRow {
     maintenanceRequestCode: string | null;
   };
   totals: {
-    estimatedTotalCost: number;
-    approvedTotalCost: number;
-    actualPostedCost: number;
+    estimatedTotalCost: MaybeHiddenMoney;
+    approvedTotalCost: MaybeHiddenMoney;
+    actualPostedCost: MaybeHiddenMoney;
   };
   submittedBy: {
     userId: string;

@@ -1,3 +1,4 @@
+import type { MaybeHiddenMoney } from "@/lib/cost-visibility";
 import type { ServiceDetails } from "@/lib/service-requisition";
 
 export interface ServiceRequestRow {
@@ -12,7 +13,7 @@ export interface ServiceRequestRow {
   submittedBy: { userId: string; name: string; role: string };
   context: { projectId: string | null; rigId: string | null };
   contextLabels: { projectName: string | null; rigCode: string | null };
-  totals: { estimatedTotalCost: number; actualPostedCost: number };
+  totals: { estimatedTotalCost: MaybeHiddenMoney; actualPostedCost: MaybeHiddenMoney };
   approval: { rejectionReason: string | null };
   purchase: { receiptSubmissionId: string | null; expenseId: string | null; postedAt: string | null };
 }

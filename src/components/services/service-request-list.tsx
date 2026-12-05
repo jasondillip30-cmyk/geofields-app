@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useRole } from "@/components/layout/role-provider";
+import { isHiddenMoney } from "@/lib/cost-visibility";
 import { canReviewRequisition } from "@/lib/auth/approval-policy";
 import { canRaiseOrPostServiceRequisition, serviceTypeLabel } from "@/lib/service-requisition";
 import { ServiceInvoiceForm } from "./service-invoice-form";
@@ -19,6 +20,7 @@ const STATUS_LABEL: Record<ServiceRequestRow["status"], { text: string; tone: "b
 
 function estimateText(row: ServiceRequestRow) {
   const service = row.service;
+  if (isHiddenMoney(service?.estimatedAmount)) return "Hidden";
   return service?.estimatedAmount
     ? `${service.estimateCurrency} ${service.estimatedAmount.toLocaleString("en-US")}`
     : "No estimate";
@@ -93,7 +95,7 @@ export function ServiceRequestList({
             )}
             {row.status === "PURCHASE_COMPLETED" && (
               <p className="text-sm font-medium text-emerald-800">
-                Cost posted: USD {row.totals.actualPostedCost.toLocaleString("en-US")}
+                Cost posted: {isHiddenMoney(row.totals.actualPostedCost) ? "Hidden" : `USD ${row.totals.actualPostedCost.toLocaleString("en-US")}`}
               </p>
             )}
             {row.status !== "PURCHASE_COMPLETED" && row.status !== "REJECTED" && (

@@ -1,3 +1,4 @@
+import type { MaybeHiddenMoney } from "@/lib/cost-visibility";
 import type { AnalyticsFilters } from "@/components/layout/analytics-filters-provider";
 
 export type RequisitionType =
@@ -20,8 +21,8 @@ export interface RequisitionLineItem {
   id: string;
   description: string;
   quantity: number;
-  estimatedUnitCost: number;
-  estimatedTotalCost: number;
+  estimatedUnitCost: MaybeHiddenMoney;
+  estimatedTotalCost: MaybeHiddenMoney;
   notes: string | null;
 }
 
@@ -54,9 +55,9 @@ export interface RequisitionRow {
   };
   lineItems: RequisitionLineItem[];
   totals: {
-    estimatedTotalCost: number;
-    approvedTotalCost: number;
-    actualPostedCost: number;
+    estimatedTotalCost: MaybeHiddenMoney;
+    approvedTotalCost: MaybeHiddenMoney;
+    actualPostedCost: MaybeHiddenMoney;
   };
   approval: {
     approvedAt: string | null;
