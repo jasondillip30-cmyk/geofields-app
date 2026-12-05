@@ -1,6 +1,7 @@
 // Plan/trial/pilot/read-only lock (flag ON in-process). Trial start, one extension, read-only blocks writes but
 // allows reads, rig cap, request invoice + platform mark-paid, company #1 pilot default, suspended stays refused, unsuspend restores the plan lock.
 // Local disposable Postgres, synthetic data only. ENABLE_COMPANY_PLANS is restored afterward.
+// Runnable when the Prisma client is generated from this worktree's schema (`npx prisma generate` in the plans worktree).
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
