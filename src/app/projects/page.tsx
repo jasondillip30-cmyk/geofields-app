@@ -6,10 +6,22 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AccessGate } from "@/components/layout/access-gate";
 import { FilterScopeBanner, hasActiveScopeFilters } from "@/components/layout/filter-scope-banner";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
+import dynamic from "next/dynamic";
+
+import { useRole } from "@/components/layout/role-provider";
+import { useViewDensity } from "@/components/layout/view-density-provider";
+import { Badge } from "@/components/ui/badge";
 import { Card, MetricCard } from "@/components/ui/card";
+import { pageMoneyVisible } from "@/lib/cost-visibility-pages";
+import { canAccess } from "@/lib/auth/permissions";
+import { formatPlodDate, latestPlodDateByProject } from "@/lib/projects-list";
 import { DataTable } from "@/components/ui/table";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 import { formatProjectContractRateDisplay } from "@/lib/project-contract-display";
+
+const PlodEntry = dynamic(() =>
+  import("@/app/spending/spending-drilling-entry-modal").then((module) => module.SpendingDrillingEntryModal)
+);
 
 interface ClientOption {
   id: string;
@@ -51,6 +63,15 @@ interface ProjectRecord {
 
 export default function ProjectsPage() {
   const { filters } = useAnalyticsFilters();
+  const { role, costsVisible } = useRole();
+  const { density } = useViewDensity();
+  // Field money (Redesign A section 7): money is for a viewer with finance:view AND costs ON. Everyone else never fetches the money endpoints and
+  // is never shown a revenue, cost or profit figure (or a $0 stand-in for one).
+  const moneyVisible = pageMoneyVisible(role, costsVisible === true);
+  const canLogPlod = Boolean(role) && canAccess(role!, "drilling:submit");
+  const [plodProjectId, setPlodProjectId] = useState<string | null>(null);
+  const [plodNotice, setPlodNotice] = useState<string | null>(null);
+  const [lastPlodByProject, setLastPlodByProject] = useState<Map<string, string>>(new Map());
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [rigs, setRigs] = useState<RigOption[]>([]);
@@ -84,15 +105,17 @@ export default function ProjectsPage() {
         fetch(`/api/projects${query ? `?${query}` : ""}`, { cache: "no-store" }),
         fetch(`/api/clients${query ? `?${query}` : ""}`, { cache: "no-store" }),
         fetch(`/api/rigs${query ? `?${query}` : ""}`, { cache: "no-store" }),
-        fetch(`/api/revenue/summary${query ? `?${query}` : ""}`, { cache: "no-store" }),
-        fetch(`/api/expenses/analytics?${expenseSearch.toString()}`, { cache: "no-store" }),
+        // No money endpoint is called for a viewer without money access.
+        moneyVisible ? fetch(`/api/revenue/summary${query ? `?${query}` : ""}`, { cache: "no-store" }) : Promise.resolve(null),
+        moneyVisible ? fetch(`/api/expenses/analytics?${expenseSearch.toString()}`, { cache: "no-store" }) : Promise.resolve(null),
         fetch(`/api/drilling-reports${query ? `?${query}` : ""}`, { cache: "no-store" })
       ]);
 
+      // clients is a finance-side list a Field crew may not open: a refusal is an empty list, not a crash.
       const [projectsPayload, clientsPayload, rigsPayload] = await Promise.all([
-        projectsRes.json(),
-        clientsRes.json(),
-        rigsRes.json()
+        projectsRes.json().catch(() => ({})),
+        clientsRes.json().catch(() => ({})),
+        rigsRes.json().catch(() => ({}))
       ]);
 
       setProjects((projectsPayload.data || []) as ProjectRecord[]);
@@ -109,7 +132,7 @@ export default function ProjectsPage() {
         }))
       );
 
-      if (revenueRes.ok) {
+      if (revenueRes?.ok) {
         const revenuePayload = await revenueRes.json().catch(() => null);
         const revenueByProject = Array.isArray(revenuePayload?.revenueByProject)
           ? revenuePayload.revenueByProject
@@ -126,7 +149,7 @@ export default function ProjectsPage() {
         setProjectRevenueMap(new Map());
       }
 
-      if (expensesRes.ok) {
+      if (expensesRes?.ok) {
         const expensesPayload = await expensesRes.json().catch(() => null);
         const expensesByProject = Array.isArray(expensesPayload?.expensesByProject)
           ? expensesPayload.expensesByProject
@@ -160,13 +183,15 @@ export default function ProjectsPage() {
           metersMap.set(projectId, (metersMap.get(projectId) || 0) + meters);
         }
         setProjectMetersMap(metersMap);
+        setLastPlodByProject(latestPlodDateByProject(reports));
       } else {
         setProjectMetersMap(new Map());
+        setLastPlodByProject(new Map());
       }
     } finally {
       setLoading(false);
     }
-  }, [filters.clientId, filters.from, filters.projectId, filters.rigId, filters.to]);
+  }, [filters.clientId, filters.from, filters.projectId, filters.rigId, filters.to, moneyVisible]);
 
   useEffect(() => {
     void loadAll();
@@ -310,7 +335,7 @@ export default function ProjectsPage() {
                     ["Assigned rig", selectedProject.assignedRig?.rigCode || "Unassigned"],
                     ["Backup rig", selectedProject.backupRig?.rigCode || "Unassigned"],
                     ["Contract type", formatProjectType(selectedProject.contractType)],
-                    ["Contract rate", formatProjectContractRateDisplay(selectedProject)],
+                    ...(moneyVisible ? [["Contract rate", formatProjectContractRateDisplay(selectedProject)]] : []),
                     ["Start date", formatDateValue(selectedProject.startDate)],
                     ["End date", formatDateValue(selectedProject.endDate)],
                     ["Description", selectedProject.description || "-"]
@@ -356,7 +381,8 @@ export default function ProjectsPage() {
               <MetricCard label="Assigned Rigs" value={String(assignedRigCount)} />
             </section>
 
-            <section className="grid gap-3 md:grid-cols-4">
+            {moneyVisible && density === "detailed" ? (
+              <section className="grid gap-3 md:grid-cols-4">
               <MetricCard
                 label={isScoped ? "Revenue (Scope)" : "Project Revenue"}
                 value={formatCurrency(totals.revenue)}
@@ -372,12 +398,17 @@ export default function ProjectsPage() {
                 value={formatCurrency(totals.profit)}
                 tone={totals.profit >= 0 ? "good" : "danger"}
               />
-              <MetricCard
-                label={isScoped ? "Meters (Scope)" : "Meters Drilled"}
-                value={formatNumber(totals.meters)}
-                change={`${totals.margin.toFixed(1)}% margin`}
-              />
-            </section>
+              </section>
+            ) : null}
+            {!moneyVisible || density === "detailed" ? (
+              <section className="grid gap-3 md:grid-cols-4">
+                <MetricCard
+                  label={isScoped ? "Meters (Scope)" : "Meters Drilled"}
+                  value={formatNumber(totals.meters)}
+                  change={moneyVisible ? `${totals.margin.toFixed(1)}% margin` : undefined}
+                />
+              </section>
+            ) : null}
 
             <AccessGate permission="projects:manage">
               <section className="flex justify-end">
@@ -390,6 +421,66 @@ export default function ProjectsPage() {
               </section>
             </AccessGate>
 
+            {plodNotice ? (
+              <p role="status" className="rounded-card bg-[#34c759]/15 px-4 py-3 text-sm font-medium text-[#248a3d]">
+                {plodNotice}
+              </p>
+            ) : null}
+            {density === "simple" ? (
+              <section aria-label="Projects" data-testid="project-cards" className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {loading ? <p className="text-sm text-ink-600">Loading projects...</p> : null}
+                {!loading && projectPerformanceRows.length === 0 ? <p className="text-sm text-ink-600">No projects yet.</p> : null}
+                {!loading
+                  ? projectPerformanceRows.map((row, index) => {
+                      const lastPlod = formatPlodDate(lastPlodByProject.get(row.project.id));
+                      return (
+                        <article key={row.project.id} className="flex flex-col gap-3 rounded-card bg-white p-5 shadow-card">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <Link href={`/projects/${row.project.id}`} className="block truncate text-lg font-semibold text-clear-text">
+                                {row.project.name}
+                              </Link>
+                              <p className="truncate text-sm text-clear-muted">{row.project.client?.name || "-"}</p>
+                            </div>
+                            <Badge tone={row.project.status === "ACTIVE" ? "green" : "slate"}>{formatStatus(row.project.status)}</Badge>
+                          </div>
+                          <dl className="grid grid-cols-3 gap-2 text-sm">
+                            <div>
+                              <dt className="text-xs text-clear-muted">Rig</dt>
+                              <dd className="font-medium text-clear-text">{row.project.assignedRig?.rigCode || "-"}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs text-clear-muted">Last plod</dt>
+                              <dd className="font-medium text-clear-text">{lastPlod || "None yet"}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs text-clear-muted">Metres</dt>
+                              <dd className="font-medium tabular-nums text-clear-text">{formatNumber(row.meters)}</dd>
+                            </div>
+                          </dl>
+                          {moneyVisible ? (
+                            <p className="text-sm text-clear-muted">
+                              Profit <span className={row.profit >= 0 ? "font-semibold text-[#248a3d]" : "font-semibold text-[#d70015]"}>{formatCurrency(row.profit)}</span>
+                            </p>
+                          ) : null}
+                          {canLogPlod && row.project.status !== "COMPLETED" ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPlodNotice(null);
+                                setPlodProjectId(row.project.id);
+                              }}
+                              className={index === 0 ? "gf-btn-primary min-h-12 w-full text-base" : "gf-btn-secondary min-h-12 w-full text-base"}
+                            >
+                              Log today&apos;s plod
+                            </button>
+                          ) : null}
+                        </article>
+                      );
+                    })
+                  : null}
+              </section>
+            ) : (
             <Card title="Project Register">
               {loading ? (
                 <p className="text-sm text-ink-600">Loading projects...</p>
@@ -400,9 +491,7 @@ export default function ProjectsPage() {
                     "Client",
                     "Status",
                     "Assigned Rig",
-                    "Revenue",
-                    "Cost",
-                    "Profit",
+                    ...(moneyVisible ? ["Revenue", "Cost", "Profit"] : ["Last plod"]),
                     "Meters",
                     "Actions"
                   ]}
@@ -410,33 +499,37 @@ export default function ProjectsPage() {
                     <Link
                       key={row.project.id}
                       href={`/projects/${row.project.id}`}
-                      className="text-brand-700 underline-offset-2 hover:underline"
+                      className="text-clear-text underline-offset-2 hover:underline"
                     >
                       {row.project.name}
                     </Link>,
                     row.project.client?.name || "-",
                     row.project.status,
                     row.project.assignedRig?.rigCode || "-",
-                    formatCurrency(row.revenue),
-                    formatCurrency(row.cost),
-                    <span
-                      key={`profit-${row.project.id}`}
-                      className={row.profit >= 0 ? "text-emerald-700" : "text-rose-700"}
-                    >
-                      {formatCurrency(row.profit)}
-                    </span>,
+                    ...(moneyVisible
+                      ? [
+                          formatCurrency(row.revenue),
+                          formatCurrency(row.cost),
+                          <span
+                            key={`profit-${row.project.id}`}
+                            className={row.profit >= 0 ? "text-[#248a3d]" : "text-[#d70015]"}
+                          >
+                            {formatCurrency(row.profit)}
+                          </span>
+                        ]
+                      : [formatPlodDate(lastPlodByProject.get(row.project.id)) || "None yet"]),
                     formatNumber(row.meters),
                     <div key={`actions-${row.project.id}`} className="flex flex-wrap gap-2">
                       <Link
                         href={`/projects/${row.project.id}`}
-                        className="rounded-md border border-slate-200 px-2 py-1 text-xs text-ink-700 hover:bg-slate-50"
+                        className="gf-btn-secondary px-3 py-1 text-xs"
                       >
                         View
                       </Link>
                       <AccessGate permission="projects:manage">
                         <Link
                           href={`/projects/setup?editProjectId=${row.project.id}`}
-                          className="rounded-md border border-slate-200 px-2 py-1 text-xs text-ink-700 hover:bg-slate-50"
+                          className="gf-btn-secondary px-3 py-1 text-xs"
                         >
                           Edit
                         </Link>
@@ -444,7 +537,7 @@ export default function ProjectsPage() {
                       <AccessGate permission="projects:manage">
                         <button
                           type="button"
-                          className="rounded-md border border-red-200 px-2 py-1 text-xs text-red-700 hover:bg-red-50"
+                          className="rounded-full px-3 py-1 text-xs font-medium text-[#d70015] hover:bg-[#ff3b30]/10"
                           onClick={() => void deleteProject(row.project.id)}
                         >
                           Delete
@@ -455,6 +548,19 @@ export default function ProjectsPage() {
                 />
               )}
             </Card>
+            )}
+            {plodProjectId ? (
+              <PlodEntry
+                open
+                projectId={plodProjectId}
+                reportsHref={`/spending?view=drilling-reports&projectId=${plodProjectId}`}
+                onClose={() => setPlodProjectId(null)}
+                onSaved={() => {
+                  setPlodNotice("Plod submitted for approval.");
+                  void loadAll();
+                }}
+              />
+            ) : null}
           </>
         )}
       </div>

@@ -1,0 +1,52 @@
+// Redesign A slice 1 section 7: the project list. No database. The old /projects page always fetched /api/revenue/summary and /api/expenses/analytics and
+// painted Revenue / Cost / Profit tiles and columns, turning a 403 or a missing payload into $0 (the leak in the picture run). Now money is fetched and drawn
+// only for a viewer with finance:view AND costs ON; everyone else gets cards (name, client, rig, last plod date) with "Log today's plod", and metres.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import { formatPlodDate, latestPlodDateByProject } from "../src/lib/projects-list";
+
+// dates as "2 Dec 2026"
+assert.equal(formatPlodDate("2026-12-02"), "2 Dec 2026");
+assert.equal(formatPlodDate("2026-12-02T00:00:00.000Z"), "2 Dec 2026");
+assert.equal(formatPlodDate("2026-01-09T23:59:59.000Z"), "9 Jan 2026");
+assert.equal(formatPlodDate(null), null);
+assert.equal(formatPlodDate("not a date"), null);
+// last plod per project: newest wins; rows without a project or a date are skipped; no amount field is read
+const latest = latestPlodDateByProject([
+  { projectId: "a", date: "2026-11-30T00:00:00.000Z" },
+  { projectId: "a", date: "2026-12-02T00:00:00.000Z" },
+  { projectId: "a", date: "2026-12-01T00:00:00.000Z" },
+  { projectId: "b", date: "2026-10-01T00:00:00.000Z" },
+  { projectId: 7, date: "2026-12-05" },
+  { projectId: "c", date: "garbage" },
+  { projectId: "d" }
+]);
+assert.deepEqual([...latest.entries()], [["a", "2026-12-02T00:00:00.000Z"], ["b", "2026-10-01T00:00:00.000Z"]]);
+assert.doesNotMatch(readFileSync("src/lib/projects-list.ts", "utf8").split("\n").filter((l) => !l.trim().startsWith("//") && !l.trim().startsWith("*") && !l.trim().startsWith("/**")).join("\n"), /billable|revenue|amount|rate|profit|cost/i, "the helper never touches a money field");
+
+const page = readFileSync("src/app/projects/page.tsx", "utf8");
+// 1. the money endpoints are called only with money access
+assert.match(page, /const moneyVisible = pageMoneyVisible\(role, costsVisible === true\)/);
+assert.match(page, /moneyVisible \? fetch\(`\/api\/revenue\/summary/, "revenue endpoint only with money access");
+assert.match(page, /moneyVisible \? fetch\(`\/api\/expenses\/analytics/, "expense analytics endpoint only with money access");
+assert.equal((page.match(/\/api\/revenue\/summary/g) ?? []).length, 1);
+assert.equal((page.match(/\/api\/expenses\/analytics/g) ?? []).length, 1);
+// 2. every place that formats a money value sits inside a moneyVisible branch
+const lines = page.split("\n");
+lines.forEach((line, i) => {
+  if (!/formatCurrency\(|formatProjectContractRateDisplay\(/.test(line) || /^import /.test(line)) return;
+  const window = lines.slice(Math.max(0, i - 40), i + 1).join("\n");
+  assert.match(window, /moneyVisible/, `line ${i + 1} formats money outside a moneyVisible branch: ${line.trim()}`);
+});
+// 3. no hidden or missing value is formatted as a zero stand-in for a viewer without money
+assert.match(page, /\.\.\.\(moneyVisible \? \["Revenue", "Cost", "Profit"\] : \["Last plod"\]\)/, "register: money columns only with money access");
+assert.match(page, /moneyVisible && density === "detailed"/, "revenue / cost / profit tiles: money access and Detailed only");
+assert.match(page, /\.\.\.\(moneyVisible \? \[\["Contract rate"/, "project profile: contract rate row only with money access");
+// 4. cards: name, client, rig, last plod date, metres, and the plod action
+for (const needle of ["Last plod", "Metres", "Log today&apos;s plod", "data-testid=\"project-cards\"", "canLogPlod"]) assert.ok(page.includes(needle), needle);
+assert.match(page, /density === "simple" \?/, "Simple (and every phone) shows the cards; Detailed keeps the register");
+// 5. only the first card is the solid black button; the rest are the grey pill
+assert.match(page, /index === 0 \? "gf-btn-primary[^"]*" : "gf-btn-secondary/);
+
+console.log("redesign projects list: ok");
