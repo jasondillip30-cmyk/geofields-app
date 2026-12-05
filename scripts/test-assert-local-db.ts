@@ -1,5 +1,6 @@
 // Unit tests for scripts/lib/assert-local-db.ts. No database connection.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 
@@ -186,5 +187,17 @@ const cliOk = spawnSync(
 );
 assert.equal(cliOk.status, 0, `CLI should allow a local URL (exit ${cliOk.status}): ${cliOk.stderr}`);
 passed += 1;
+
+// F-DBG1: every script that seeds runs the guard FIRST. db:doctor prints the masked URL (with the hostname), so it must never run before a remote target is refused.
+{
+  const scripts = (JSON.parse(readFileSync(resolve("package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
+  const steps = (name: string) => scripts[name].split("&&").map((step) => step.trim());
+  const guardIdx = (name: string) => steps(name).findIndex((step) => /assert:local-db/.test(step));
+  const doctorIdx = (name: string) => steps(name).findIndex((step) => /db:doctor/.test(step));
+  assert.equal(guardIdx("predb:seed"), 0, "predb:seed runs assert:local-db as its first step");
+  assert.ok(doctorIdx("predb:seed") > guardIdx("predb:seed"), "predb:seed runs db:doctor only after the guard");
+  assert.ok(guardIdx("db:seed") >= 0, "db:seed keeps its own guard");
+  passed += 1;
+}
 
 console.log(`assert-local-db passed: ${passed} checks`);

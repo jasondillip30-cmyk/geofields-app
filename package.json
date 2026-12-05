@@ -53,7 +53,7 @@
     "db:migrate:contract": "node --import tsx scripts/migrate-contract.ts",
     "db:seed:synthetic": "node --import tsx scripts/assert-prod-db-guard.ts --cli && npm run db:doctor && node --import tsx prisma/seed.ts",
     "predb:push": "npm run db:doctor",
-    "predb:seed": "npm run db:doctor",
+    "predb:seed": "npm run -s assert:local-db && npm run db:doctor",
     "predb:migrate": "npm run db:doctor"
   },
   "dependencies": {
