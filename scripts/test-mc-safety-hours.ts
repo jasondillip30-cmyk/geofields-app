@@ -83,10 +83,13 @@ async function main() {
     await incident(B, adminB.id, "2026-03-05T08:00:00.000Z", "LOST_TIME", projB.id); // another company
     const P = "from=2026-03-01&to=2026-03-31";
 
-    // ---- permissions: Admin or safety reviewer only ----
+    // ---- permissions: hours writes are Admin or safety reviewer only; anyone with safety view can read rates ----
     for (const [name, who] of [["manager (not a reviewer)", manager.id], ["office", office.id], ["field", field.id]] as const) {
       assert.equal((await put(who, { periodStart: "2026-03-01", periodEnd: "2026-03-31", hours: "1000" })).status, 403, `${name}: cannot enter hours`);
-      assert.equal((await rates(who, P)).status, 403, `${name}: cannot read the rates`);
+      const viewed = await rates(who, P);
+      assert.equal(viewed.status, 200, `${name}: can read the rates`);
+      assert.equal(viewed.body!.data.canManageHours, false, `${name}: cannot manage hours`);
+      assert.equal(viewed.body!.data.ltifr, "n/a");
       assert.equal((await call(who, "/api/safety-incidents/hours", hoursRoute.GET as never)).status, 403, `${name}: cannot list hours`);
     }
     assert.equal(await base.safetyHoursWorked.count(), 0, "refused: nothing stored");
@@ -95,6 +98,7 @@ async function main() {
     // ---- no hours yet: n/a, never infinity or 0 ----
     const none1 = await rates(admin.id, P);
     assert.equal(none1.status, 200, JSON.stringify(none1.body));
+    assert.equal(none1.body!.data.canManageHours, true, "Admin can manage hours");
     assert.deepEqual([none1.body!.data.counts, none1.body!.data.ltifr, none1.body!.data.trifr, none1.body!.data.hours.needed, none1.body!.data.hours.used, none1.body!.data.hours.source],
       [{ lostTime: 2, recordable: 3 }, "n/a", "n/a", true, null, null], "counts follow the spec; rates n/a without hours");
     assert.match(none1.body!.data.note, /Hours needed/);

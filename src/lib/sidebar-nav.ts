@@ -25,6 +25,7 @@ export const iconMap: Record<string, typeof LayoutDashboard> = {
   Maintenance: Wrench,
   "Workshop Updates": ClipboardList,
   "Safety Incidents": HardHat,
+  "Hours and rates": HardHat,
   Settings: Settings
 };
 
@@ -43,6 +44,7 @@ export const navGroups: Array<{ title: string; labels: string[] }> = [
       "Maintenance",
       "Workshop Updates",
       "Safety Incidents",
+      "Hours and rates",
       "Inventory",
       "Approvals"
     ]

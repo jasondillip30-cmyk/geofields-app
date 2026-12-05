@@ -512,6 +512,7 @@ function resolveCoreWorkflowSegment(label: string): "primary" | "secondary" | "o
     label === "Maintenance" ||
     label === "Workshop Updates" ||
     label === "Safety Incidents" ||
+    label === "Hours and rates" ||
     label === "Inventory" ||
     label === "Approvals"
   ) {

@@ -18,7 +18,8 @@ export const MODE_VISIBLE_NAV_LABELS: Record<WorkspaceMode, string[]> = {
     "Services",
     "Activity Log",
     "Settings",
-    "Safety Incidents"
+    "Safety Incidents",
+    "Hours and rates"
   ],
   project: [
     "Projects",
@@ -28,9 +29,10 @@ export const MODE_VISIBLE_NAV_LABELS: Record<WorkspaceMode, string[]> = {
     "Inventory",
     "Services",
     "Project Operations",
-    "Safety Incidents"
+    "Safety Incidents",
+    "Hours and rates"
   ],
-  workshop: ["Inventory", "Maintenance", "Workshop Updates", "Rigs", "Approvals", "Purchase Requests", "Services", "Activity Log", "Safety Incidents"]
+  workshop: ["Inventory", "Maintenance", "Workshop Updates", "Rigs", "Approvals", "Purchase Requests", "Services", "Activity Log", "Safety Incidents", "Hours and rates"]
 };
 
 export const MODE_VISIBLE_SETUP_LABELS: Record<WorkspaceMode, string[]> = {

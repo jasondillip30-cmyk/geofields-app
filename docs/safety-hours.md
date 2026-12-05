@@ -23,3 +23,8 @@ API (`/api/safety-incidents/`): `hours` GET (list), PUT (upsert), DELETE `?id=`;
 
 ## Migration
 `20261204170000_wave2_safety_hours` is additive (new table, partial unique indexes, CHECKs, one composite tenant FK). Rollback: `prisma/rollback/20261204170000_wave2_safety_hours.down.sql`.
+
+## Hours and rates screen
+`/safety-incidents/hours` (also linked from the safety incidents page and the sidebar, only in workspace modes that already show Safety Incidents).
+Everyone who can open the safety area can look up LTIFR and TRIFR for a period and scope; missing hours show `n/a`.
+Enter, replace and delete stay with an Admin or an active safety reviewer. The server enforces that; the screen hides the editor until `/rates` returns `canManageHours: true`. Delete asks for confirmation. Validation, 403 and 409 messages from the API are shown on the page.

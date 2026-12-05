@@ -1,5 +1,6 @@
 // Manual hours worked for LTIFR / TRIFR (dec4 spec §4): tenant-scoped (the request's scoped Prisma client), audited in the same transaction.
-// Who may enter or read: an Admin, or a safety reviewer (an active Manager or Admin flagged as reviewer). Nobody else, Managers included.
+// Who may enter, list or delete hours: an Admin, or a safety reviewer (an active Manager or Admin flagged as reviewer).
+// Anyone who can open the safety area may read the rates (LTIFR / TRIFR); the server still refuses hours writes for everyone else.
 import { Prisma, type UserRole } from "@prisma/client";
 
 import { recordAuditLog } from "@/lib/audit";
@@ -7,6 +8,9 @@ import { prisma } from "@/lib/prisma";
 import { SafetyInputError, safetyDate, safetyText } from "@/lib/safety-incident-server";
 import { injuryRates } from "@/lib/safety/injury-rates";
 import { resolveHours, type HoursScope } from "@/lib/safety/hours-sources";
+import { canManageSafetyHours } from "@/lib/safety/hours-screen";
+
+export { canManageSafetyHours };
 
 export const SAFETY_HOURS_AUDIT_MODULE = "safety-hours";
 export const SAFETY_HOURS_ENTITY = "SafetyHoursWorked";
@@ -15,7 +19,7 @@ const MAX_HOURS = 9_999_999_999.99;
 type Actor = { id: string; name: string; role: UserRole; canReview: boolean };
 
 export function assertHoursAccess(actor: { role: UserRole; canReview: boolean }) {
-  if (actor.role !== "ADMIN" && !actor.canReview) throw new SafetyInputError("Only an Admin or a safety reviewer can manage hours worked.", 403);
+  if (!canManageSafetyHours(actor)) throw new SafetyInputError("Only an Admin or a safety reviewer can manage hours worked.", 403);
 }
 
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
@@ -98,7 +102,6 @@ export async function listManualHours(actor: { role: UserRole; canReview: boolea
 
 /** Counts and rates for a period (and project). Incidents by `occurredAt` (UTC dates, end day included), reviewed ones only, each counted once. */
 export async function injuryRatesFor(actor: { role: UserRole; canReview: boolean }, input: { periodStart?: unknown; periodEnd?: unknown; projectId?: unknown }) {
-  assertHoursAccess(actor);
   const scope = parseScope(input);
   await assertProject(scope.projectId);
   const { periodStart, periodEnd } = scopeWhere(scope);
@@ -113,6 +116,7 @@ export async function injuryRatesFor(actor: { role: UserRole; canReview: boolean
   const { counts, ltifr, trifr } = injuryRates(incidents.map((i) => i.confirmedImpact), resolved.used.hours);
   return {
     scope, counts, ltifr, trifr,
+    canManageHours: canManageSafetyHours(actor),
     hours: { used: resolved.used.hours, source: resolved.used.source, manual: resolved.manual, auto: resolved.auto, needed: resolved.used.hours === null },
     note: resolved.used.hours === null ? "Hours needed: enter hours worked for this period to see the rates." : null
   };
