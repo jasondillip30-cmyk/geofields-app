@@ -82,7 +82,7 @@ export default function SafetyIncidentsPage() {
     <main className="mx-auto max-w-5xl space-y-4 pb-6">
       <SafetyAreaNav current="incidents" />
       <header className="border-b border-slate-200 pb-3">
-        <h2 className="text-xl font-semibold">Record what happened. Verify what changed.</h2>
+        <h2 className="text-xl font-semibold">Report an incident</h2>
         <p className="mt-1 text-sm text-ink-700">For injuries, near misses, damage and vehicle incidents.</p>
       </header>
       <SafetyReportForm onSaved={() => setRevision((value) => value + 1)} />

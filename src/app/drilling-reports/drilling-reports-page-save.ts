@@ -114,7 +114,7 @@ export async function persistDrillingReport(
     return { ok: false, error: "Choose a hole to continue or start a new hole." };
   }
   if (params.metersDrilledToday < 0) {
-    return { ok: false, error: "Meters drilled today must be zero or greater." };
+    return { ok: false, error: "Metres drilled today must be zero or greater." };
   }
 
   const parsedDelayHours = Number(params.form.delayHours);

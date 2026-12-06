@@ -109,7 +109,7 @@ export function DrillingReportsBrowserSection({
             <div className="overflow-hidden rounded-xl border border-slate-200">
               <div className="max-h-[560px] overflow-auto">
                 <DataTable
-                  columns={["Date", "Hole Number", "Rig", "Meters", "Work Hrs", "Delay Hrs", "Rig Moves", "Crew", "Status"]}
+                  columns={["Date", "Hole Number", "Rig", "Metres", "Work Hrs", "Delay Hrs", "Rig Moves", "Crew", "Status"]}
                   rows={reports.map((report) => [
                     toIsoDate(report.date),
                     report.holeNumber,
@@ -176,7 +176,7 @@ export function DrillingReportsBrowserSection({
                 <DetailRow label="Area" value={selectedReport.areaLocation} />
                 <DetailRow label="Start depth" value={selectedReport.fromMeter.toFixed(1)} />
                 <DetailRow label="End depth" value={selectedReport.toMeter.toFixed(1)} />
-                <DetailRow label="Meters drilled today" value={formatNumber(selectedReport.totalMetersDrilled)} />
+                <DetailRow label="Metres drilled today" value={formatNumber(selectedReport.totalMetersDrilled)} />
                 <DetailRow label="Work hours" value={selectedReport.workHours.toFixed(1)} />
                 <DetailRow label="Rig moves" value={String(selectedReport.rigMoves)} />
                 <DetailRow label="Standby hours" value={selectedReport.standbyHours.toFixed(1)} />
@@ -242,10 +242,10 @@ export function DrillingReportsBrowserSection({
                     Operational KPI view
                   </p>
                   <div className="mt-2 grid gap-1">
-                    <DetailRow label="Meters drilled" value={formatNumber(selectedReportOperationalKpis.metersDrilled)} />
+                    <DetailRow label="Metres drilled" value={formatNumber(selectedReportOperationalKpis.metersDrilled)} />
                     <DetailRow label="Work hours" value={formatNumber(selectedReportOperationalKpis.workHours)} />
                     <DetailRow
-                      label="Meters per hour"
+                      label="Metres per hour"
                       value={
                         selectedReportOperationalKpis.metersPerHour === null
                           ? "—"

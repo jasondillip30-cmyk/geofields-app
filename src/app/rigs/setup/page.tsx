@@ -234,7 +234,7 @@ function RigSetupPageContent() {
               onChange={(value) => setForm((current) => ({ ...current, totalHoursWorked: value }))}
             />
             <Input
-              label="Total Meters Drilled"
+              label="Total metres drilled"
               type="number"
               value={form.totalMetersDrilled}
               onChange={(value) => setForm((current) => ({ ...current, totalMetersDrilled: value }))}

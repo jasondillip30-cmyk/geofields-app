@@ -168,7 +168,7 @@ export function ProjectCommercialsPanel({
           value={revenueSnapshot.progressPercent !== null ? formatPercent(revenueSnapshot.progressPercent) : "-"}
           change={
             revenueSnapshot.progressBasis === "METERS"
-              ? "Based on drilled meters"
+              ? "Based on drilled metres"
               : revenueSnapshot.progressBasis === "DAYS"
                 ? "Based on worked days"
                 : revenueSnapshot.progressBasis === "STATUS"
@@ -185,9 +185,9 @@ export function ProjectCommercialsPanel({
             rows={[
               ["Contract type", contractTerms.contractTypeLabel],
               [commercialRateLabel, formatCurrency(commercialRateValue)],
-              ["Estimated meters", contractTerms.estimatedMeters > 0 ? formatNumber(contractTerms.estimatedMeters) : "-"],
+              ["Estimated metres", contractTerms.estimatedMeters > 0 ? formatNumber(contractTerms.estimatedMeters) : "-"],
               ["Estimated days", contractTerms.estimatedDays > 0 ? formatNumber(contractTerms.estimatedDays) : "-"],
-              ["Adjusted estimated meters", revenueSnapshot.adjustedEstimatedMeters > 0 ? formatNumber(revenueSnapshot.adjustedEstimatedMeters) : "-"],
+              ["Adjusted estimated metres", revenueSnapshot.adjustedEstimatedMeters > 0 ? formatNumber(revenueSnapshot.adjustedEstimatedMeters) : "-"],
               ["Adjusted estimated days", revenueSnapshot.adjustedEstimatedDays > 0 ? formatNumber(revenueSnapshot.adjustedEstimatedDays) : "-"]
             ]}
           />
@@ -199,7 +199,7 @@ export function ProjectCommercialsPanel({
             columns={["Input", "Value"]}
             rows={[
               ["Approved drilling reports", formatNumber(revenueSnapshot.approvedReportCount)],
-              ["Drilled meters", formatNumber(revenueSnapshot.totalMetersDrilled)],
+              ["Drilled metres", formatNumber(revenueSnapshot.totalMetersDrilled)],
               ["Worked days", formatNumber(revenueSnapshot.workedDays)],
               ["Base contract value", revenueSnapshot.baseContractValue !== null ? formatCurrency(revenueSnapshot.baseContractValue) : "Not derivable"],
               ["Change-order value", formatCurrency(revenueSnapshot.changeOrderTotalValue)],
@@ -220,7 +220,7 @@ export function ProjectCommercialsPanel({
             <p className="text-sm text-ink-600">No change orders recorded yet.</p>
           ) : (
             <DataTable
-              columns={["Date", "Description", "Added Value", "Added Meters", "Added Days"]}
+              columns={["Date", "Description", "Added Value", "Added metres", "Added Days"]}
               rows={changeOrders.map((order) => [
                 order.createdAt.slice(0, 10),
                 order.description,

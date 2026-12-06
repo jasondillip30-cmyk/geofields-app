@@ -56,7 +56,7 @@ export function validateProjectSetupStep({
       form.estimatedMeters &&
       (!Number.isFinite(Number(form.estimatedMeters)) || Number(form.estimatedMeters) <= 0)
     ) {
-      issues.push("Expected meters must be a positive number.");
+      issues.push("Expected metres must be a positive number.");
     }
     if (
       form.estimatedDays &&

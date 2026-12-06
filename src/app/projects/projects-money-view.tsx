@@ -35,7 +35,7 @@ export function ProjectMoneyMetricCards({
       {!moneyVisible || density === "detailed" ? (
         <section className="grid gap-3 md:grid-cols-4">
           <MetricCard
-            label={isScoped ? "Meters (Scope)" : "Meters Drilled"}
+            label={isScoped ? "Metres (scope)" : "Metres drilled"}
             value={formatNumber(totals.meters)}
             change={moneyVisible ? `${totals.margin.toFixed(1)}% margin` : undefined}
           />

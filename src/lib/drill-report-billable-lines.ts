@@ -166,7 +166,7 @@ export async function validateDrillReportBillableLinesForProject(
       if (line.quantity > allowedMeters) {
         return {
           lines: [],
-          error: "Billable quantity is higher than the allowed meters for this depth band."
+          error: "Billable quantity is higher than the allowed metres for this depth band."
         };
       }
     }

@@ -308,10 +308,10 @@ export function DrillingReportEntryFormCard({
 
               <ReadOnlyField label="Previous depth" value={`${formatNumber(derivedFromMeter)}m`} />
               <ReadOnlyField label="New depth" value={`${formatNumber(derivedToMeter)}m`} />
-              <ReadOnlyField label="Stage guidance" value={stageContextText} />
+              {stageContextText ? <ReadOnlyField label="Stage guidance" value={stageContextText} /> : null}
 
               <InputField
-                label="Rig moves (count)"
+                label="Rig moves"
                 type="number"
                 value={form.rigMoves}
                 onChange={(value) => setForm((current) => ({ ...current, rigMoves: value }))}
@@ -371,7 +371,7 @@ export function DrillingReportEntryFormCard({
             ) : null}
             {guidedBillableInputs.meterMode === "single" && guidedBillableInputs.singleMeterItem ? (
               <p className="mt-2 text-xs text-slate-600">
-                Meters drilled today automatically map to{" "}
+                Metres drilled today automatically map to{" "}
                 <span className="font-medium">{guidedBillableInputs.singleMeterItem.label}</span>.
               </p>
             ) : null}
@@ -382,11 +382,11 @@ export function DrillingReportEntryFormCard({
             ) : null}
             {guidedBillableLinesResult.hasStagedAutoAllocation ? (
               <div className="mt-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
-                <p className="font-semibold text-ink-900">Staged meter allocation (auto)</p>
+                <p className="font-semibold text-ink-900">Staged metre allocation (auto)</p>
                 <div className="mt-1 space-y-1">
                   {guidedBillableLinesResult.stagedAllocationPreview.filter((line) => line.quantity > 0)
                     .length === 0 ? (
-                    <p>No meters from this report range match configured stage bands.</p>
+                    <p>No metres from this report range match configured stage bands.</p>
                   ) : (
                     guidedBillableLinesResult.stagedAllocationPreview
                       .filter((line) => line.quantity > 0)

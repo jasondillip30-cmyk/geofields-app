@@ -41,7 +41,7 @@ export function ProjectProfitabilityOverview({
       </div>
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-        <MetricCard label="Drilled meters" value={formatNumber(drilledMeters)} />
+        <MetricCard label="Drilled metres" value={formatNumber(drilledMeters)} />
         <MetricCard label="Contract rate" value={formatCurrency(contractRate)} />
         <MetricCard label="Revenue" value={formatCurrency(revenue)} tone="good" />
         <MetricCard label="Expenses" value={formatCurrency(cost)} tone="warn" />

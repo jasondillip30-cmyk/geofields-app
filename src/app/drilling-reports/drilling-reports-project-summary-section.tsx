@@ -66,7 +66,7 @@ export function DrillingReportsProjectSummarySection(
             </div>
 
             <section className="grid gap-3 md:grid-cols-4">
-              <MetricCard label="Total Meters Drilled" value={formatNumber(stats.totalMeters)} />
+              <MetricCard label="Total metres drilled" value={formatNumber(stats.totalMeters)} />
               <MetricCard label="Total Reports" value={String(stats.reportsLogged)} />
               {typeof stats.billableActivity === "number" && <MetricCard label="Approved Billable" value={formatCurrency(stats.billableActivity)} tone="good" />}
               <MetricCard label="Average Work Hours" value={formatNumber(stats.averageWorkHours)} />
@@ -103,10 +103,10 @@ export function DrillingReportsProjectSummarySection(
                 Operational KPI view
               </p>
               <div className="mt-2 grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-                <MetricCard label="Meters drilled" value={formatNumber(selectedProjectOperationalKpis.metersDrilled)} />
+                <MetricCard label="Metres drilled" value={formatNumber(selectedProjectOperationalKpis.metersDrilled)} />
                 <MetricCard label="Work hours" value={formatNumber(selectedProjectOperationalKpis.workHours)} />
                 <MetricCard
-                  label="Meters per hour"
+                  label="Metres per hour"
                   value={
                     selectedProjectOperationalKpis.metersPerHour === null
                       ? "—"

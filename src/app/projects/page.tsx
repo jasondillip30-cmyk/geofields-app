@@ -497,7 +497,7 @@ export default function ProjectsPage() {
                     "Status",
                     "Assigned Rig",
                     ...projectRegisterMoneyColumns(moneyVisible),
-                    "Meters",
+                    "Metres",
                     "Actions"
                   ]}
                   rows={projectPerformanceRows.map((row) => [

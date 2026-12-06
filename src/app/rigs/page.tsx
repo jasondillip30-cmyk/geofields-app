@@ -533,7 +533,7 @@ export default function RigsPage() {
                           ],
                           ["Total hours", String(rig.totalHoursWorked)],
                           ["Lifetime days", String(rig.totalLifetimeDays)],
-                          ["Approved meters (scope)", String(rigApprovedMetersMap.get(rig.id) || 0)],
+                          ["Metres drilled", String(rigApprovedMetersMap.get(rig.id) || 0)],
                           ["Revenue", formatCurrency(revenue)],
                           ["Expenses", formatCurrency(expenses)],
                           ["Profitability", formatCurrency(profitability)]
@@ -632,7 +632,7 @@ export default function RigsPage() {
                       "Condition",
                       "Score",
                       "Hours",
-                      "Approved Meters (Scope)",
+                      "Metres drilled",
                       ...(canManageRigs ? ["Actions"] : [])
                     ]}
                     rows={visibleRigs.map((rig) => [

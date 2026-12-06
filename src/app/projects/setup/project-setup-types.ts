@@ -126,7 +126,7 @@ export const STEP_LABELS: Array<{ step: ProjectSetupStep; title: string; subtitl
 export const BILLABLE_ITEM_TEMPLATES: BillableItemTemplate[] = [
   {
     itemCode: "METER_DRILLED",
-    label: "Drilled meters",
+    label: "Drilled metres",
     unit: "meter",
     sortOrder: 10,
     isMeterBased: true,

@@ -326,7 +326,7 @@ async function RigProfilePage({
             value={formatNumber(rig.totalLifetimeDays)}
           />
           <MetricCard
-            label="Approved Meters (Scope)"
+            label="Metres drilled"
             value={formatNumber(totalApprovedMeters)}
           />
           {!hideFinancials ? (
@@ -348,7 +348,7 @@ async function RigProfilePage({
               <p>Utilization rate: {formatPercent(utilization)}</p>
               <p>Total hours worked: {formatNumber(rig.totalHoursWorked)}</p>
               <p>
-                Approved meters in scope: {formatNumber(totalApprovedMeters)}
+                Metres drilled: {formatNumber(totalApprovedMeters)}
               </p>
               {rig.photoUrl && (
                 // eslint-disable-next-line @next/next/no-img-element

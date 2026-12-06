@@ -352,7 +352,7 @@ export function ProjectSetupStepSections({
               onChange={(value) => setForm((current) => ({ ...current, budgetAmount: value }))}
             />
             <Input
-              label="Expected Meters (optional)"
+              label="Expected metres (optional)"
               type="number"
               value={form.estimatedMeters}
               onChange={(value) => setForm((current) => ({ ...current, estimatedMeters: value }))}
@@ -503,7 +503,7 @@ export function ProjectSetupStepSections({
                 {form.budgetAmount ? formatCurrency(Number(form.budgetAmount)) : "-"}
               </p>
               <p>
-                <span className="font-semibold">Expected meters:</span>{" "}
+                <span className="font-semibold">Expected metres:</span>{" "}
                 {form.estimatedMeters ? formatNumber(Number(form.estimatedMeters)) : "-"}
               </p>
               <p>

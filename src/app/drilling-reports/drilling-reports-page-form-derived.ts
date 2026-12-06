@@ -97,7 +97,7 @@ export function useDrillingReportsFormDerived({
 
   const stageContextText = useMemo(() => {
     if (metersDrilledToday <= 0) {
-      return "Enter meters drilled today to preview stage context.";
+      return "Enter metres drilled today to preview stage context.";
     }
     if (stageContextRows.length === 0) {
       return "No staged billing band overlaps this report range.";

@@ -386,7 +386,7 @@ function ScopedReports({ filters, query }: { filters: AnalyticsFilters; query: s
                     <DataTable columns={["Metric", "Value"]} rows={[
                       ["Projects worked today", String(summary.summaries.daily.projectsWorked)],
                       ["Rigs used today", String(summary.summaries.daily.rigsUsed)],
-                      ["Meters drilled", formatNumber(summary.summaries.daily.metersDrilled)],
+                      ["Metres drilled", formatNumber(summary.summaries.daily.metersDrilled)],
                       ["Revenue (recognized)", formatCurrency(summary.summaries.daily.revenue)],
                       ["Expenses (recognized)", formatCurrency(summary.summaries.daily.expenses)],
                       ["Issues reported", String(summary.summaries.daily.issuesReported)]
@@ -396,7 +396,7 @@ function ScopedReports({ filters, query }: { filters: AnalyticsFilters; query: s
                 <Card title="Weekly / Monthly Summary">
                   {summary.availability.weeklyMonthlySummary ? (
                     <DataTable columns={["Metric", "Weekly", "Monthly"]} rows={[
-                      ["Meters drilled", formatNumber(summary.summaries.weekly.metersDrilled), formatNumber(summary.summaries.monthly.metersDrilled)],
+                      ["Metres drilled", formatNumber(summary.summaries.weekly.metersDrilled), formatNumber(summary.summaries.monthly.metersDrilled)],
                       ["Revenue (recognized)", formatCurrency(summary.summaries.weekly.revenue), formatCurrency(summary.summaries.monthly.revenue)],
                       ["Expenses (recognized)", formatCurrency(summary.summaries.weekly.expenses), formatCurrency(summary.summaries.monthly.expenses)],
                       ["Profit", formatCurrency(summary.summaries.weekly.profit), formatCurrency(summary.summaries.monthly.profit)],

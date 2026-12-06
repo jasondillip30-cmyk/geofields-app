@@ -106,7 +106,7 @@ export function buildApprovalWorkflowAssist({
         assistTarget?.reason ||
         `Drilling report ${focusedDrillingRow.holeNumber} is pending and affects daily production visibility.`,
       inspectFirst: [
-        "Verify meters drilled, work hours, and delay hours.",
+        "Verify metres drilled, work hours, and delay hours.",
         "Confirm rig/project/client alignment and hole reference.",
         "Check comment context before approve/reject."
       ],

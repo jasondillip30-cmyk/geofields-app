@@ -181,7 +181,7 @@ export function SpendingDrillingWorkspace({
       <div className="grid gap-4 lg:grid-cols-[2.2fr_1fr]">
         <Card
           title="Drilling reports by hole"
-          subtitle="Meters drilled in this project scope."
+          subtitle="Metres drilled in this project scope."
           action={
             <div className="flex items-center gap-2">
               <button type="button" onClick={onRefresh} className="gf-btn-subtle inline-flex items-center gap-1">
@@ -225,13 +225,13 @@ export function SpendingDrillingWorkspace({
                       maximumFractionDigits: 2
                     })}
                   </p>
-                  <p className="mt-1 text-xs text-slate-500">Meters drilled</p>
+                  <p className="mt-1 text-xs text-slate-500">Metres drilled</p>
                 </button>
               </div>
 
               <DataTable
                 className="mt-3"
-                columns={["Hole", "Meters drilled", "% of meters", "Stage"]}
+                columns={["Hole", "Metres drilled", "% of metres", "Stage"]}
                 rows={drillingRows}
                 compact
               />
@@ -247,7 +247,7 @@ export function SpendingDrillingWorkspace({
                   ? "—"
                   : formatCurrency(drillingSummary.summary.totalCostPerMeter)}
               </p>
-              <p className="mt-1 text-xs text-slate-500">Based on project expenses and total meters in scope.</p>
+              <p className="mt-1 text-xs text-slate-500">Based on project expenses and total metres in scope.</p>
             </Card>
           ) : null}
 

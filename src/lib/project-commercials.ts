@@ -105,7 +105,7 @@ export function buildProjectCommercialRevenueSnapshot(options: {
   let revenueFormula = "No commercial formula configured.";
 
   if (contractType === ProjectContractType.PER_METER) {
-    revenueFormula = "Earned revenue = drilled meters x meter rate.";
+    revenueFormula = "Earned revenue = drilled metres x metre rate.";
     earnedRevenue = drilledMeters * meterRate;
     if (adjustedEstimatedMeters > 0) {
       baseContractValue = estimatedMeters > 0 ? estimatedMeters * meterRate : adjustedEstimatedMeters * meterRate;

@@ -167,7 +167,7 @@ export function DrillingReportsWorkspaceShellCard(
             <p className="gf-guided-strip-title">Guided daily flow</p>
             <div className="gf-guided-step-list">
               <p className="gf-guided-step">1. Choose hole progression.</p>
-              <p className="gf-guided-step">2. Enter meters and operational hours.</p>
+              <p className="gf-guided-step">2. Enter metres and operational hours.</p>
               <p className="gf-guided-step">3. Submit the report for approval.</p>
             </div>
           </div>

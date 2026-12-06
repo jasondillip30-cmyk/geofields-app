@@ -83,31 +83,31 @@ export function assessProjectBudgetHealth(input: {
   }
   if (budgetUsed >= 1 && (progress === null || progress < 1)) {
     return { ...base, verdict: "AT_RISK", headline: "The budget is spent, with no confirmed room to finish.",
-      why: "Posted expenses have used the full budget and approved meters have not confirmed completion against the target.",
+      why: "Posted expenses have used the full budget and approved metres have not confirmed completion against the target.",
       next: "Confirm the remaining work and any unposted costs before committing more spend.", followUp: "expenses" };
   }
   if (progress === null) {
     return { ...base, verdict: "INSUFFICIENT", headline: "We can’t tell whether spending is on pace.",
       why: "There is no planned meter target to compare with approved drilling progress.",
-      next: "Add or verify estimated meters in Project Setup.", followUp: "setup" };
+      next: "Add or verify estimated metres in Project Setup.", followUp: "setup" };
   }
   if (progress >= 1) {
     return { ...base, verdict: "WATCH", headline: "The meter target is met; check remaining costs.",
-      why: "Approved meters have reached the target and posted costs are within budget. That does not confirm the job is financially closed.",
+      why: "Approved metres have reached the target and posted costs are within budget. That does not confirm the job is financially closed.",
       next: "Check for unfinished work and costs that have not posted.", followUp: "expenses" };
   }
   if (progress < budgetHealthThresholds.minimumProgressForPace || actual <= 0) {
     return { ...base, verdict: budgetUsed >= budgetHealthThresholds.lowHeadroom ? "AT_RISK" : "INSUFFICIENT",
       headline: budgetUsed >= budgetHealthThresholds.lowHeadroom ? "Budget headroom is tight this early." : "It’s too early to judge spending pace.",
       why: actual <= 0 ? "There are no positive net posted costs to estimate a spending pace from."
-        : "Less than 20% of planned meters are approved. Mobilization or reports awaiting approval can skew the comparison.",
+        : "Less than 20% of planned metres are approved. Mobilization or reports awaiting approval can skew the comparison.",
       next: "Check approved drilling progress and whether early setup costs are one-off.", followUp: "drilling" };
   }
   const gap = budgetUsed - progress;
   const paceEstimate = actual / progress;
   if (gap >= budgetHealthThresholds.riskGap - 1e-9) {
     return { ...base, paceEstimate, verdict: "AT_RISK", headline: "Spending is well ahead of drilling progress.",
-      why: "Budget use is at least 15 percentage points ahead of approved meters. If the pattern continues, posted costs could exceed the budget.",
+      why: "Budget use is at least 15 percentage points ahead of approved metres. If the pattern continues, posted costs could exceed the budget.",
       next: "Separate one-off mobilization from recurring costs, then check the biggest cost category.", followUp: "expenses" };
   }
   if (gap >= budgetHealthThresholds.watchGap - 1e-9 || budgetUsed >= budgetHealthThresholds.lowHeadroom) {
@@ -117,6 +117,6 @@ export function assessProjectBudgetHealth(input: {
       next: "Check what is still needed to finish and whether recent costs will repeat.", followUp: "expenses" };
   }
   return { ...base, paceEstimate, verdict: "ON_TRACK", headline: "Posted spending is broadly in line with drilling progress.",
-    why: "Budget use is less than 5 percentage points ahead of approved meters, with more than 10% of the budget unspent.",
+    why: "Budget use is less than 5 percentage points ahead of approved metres, with more than 10% of the budget unspent.",
     next: "Check remaining crew, fuel and parts costs before relying on the current pace.", followUp: "reports" };
 }

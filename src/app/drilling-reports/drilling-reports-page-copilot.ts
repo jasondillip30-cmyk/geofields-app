@@ -41,7 +41,7 @@ export function buildDrillingReportsCopilotContext(params: {
     },
     summaryMetrics: [
       { key: "reportsLogged", label: "Reports Logged", value: stats.reportsLogged },
-      { key: "totalMeters", label: "Total Meters", value: stats.totalMeters },
+      { key: "totalMeters", label: "Total metres", value: stats.totalMeters },
       { key: "billableActivity", label: "Total Billable", value: stats.billableActivity },
       { key: "averageWorkHours", label: "Average Work Hours", value: stats.averageWorkHours }
     ],
@@ -50,7 +50,7 @@ export function buildDrillingReportsCopilotContext(params: {
         key: "drilling-reports",
         title: "Drilling Reports",
         rowCount: reports.length,
-        columns: ["Date", "Project", "Rig", "Hole", "Meters", "WorkHours", "DelayHours"],
+        columns: ["Date", "Project", "Rig", "Hole", "Metres", "WorkHours", "DelayHours"],
         rows: reports.slice(0, 10).map((report) => ({
           id: report.id,
           date: toIsoDate(report.date),
@@ -155,7 +155,7 @@ export function buildReportingWorkflowAssist(params: {
         ? `Report ${active.holeNumber} affects daily production completeness.`
         : "This reporting target was prioritized to improve operational visibility."),
     inspectFirst: [
-      "Confirm drilling meters, work hours, and delay values are accurate.",
+      "Confirm drilling metres, work hours, and delay values are accurate.",
       "Verify rig/project alignment and hole reference fields.",
       "Check for missing daily notes."
     ],

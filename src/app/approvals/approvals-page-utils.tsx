@@ -440,7 +440,7 @@ export function buildApprovalCandidates({
       targetId: makeApprovalFocusRowId("drilling", row.id),
       sectionId: APPROVAL_SECTION_IDS.drilling,
       actionLabel: "Review approval",
-      inspectHint: "Inspect meters, work hours, and comments before approve/reject.",
+      inspectHint: "Inspect metres, work hours, and comments before approve/reject.",
       targetPageKey: "approvals",
       score
     });

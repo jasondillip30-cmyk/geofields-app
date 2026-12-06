@@ -216,7 +216,7 @@ export function CompanyDashboardTrendSection({
       </Card>
 
       <Card
-        title="Meters Drilled Trend"
+        title="Metres drilled trend"
         subtitle="Drilling output trend by selected period."
         className="transition-shadow hover:shadow-md"
       >

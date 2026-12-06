@@ -455,7 +455,7 @@ export default function SpendingDrillingReportsPage() {
                   <p className="text-sm text-slate-600">No drilling reports in this scope.</p>
                 ) : (
                   <DataTable
-                    columns={["Date", "Hole", "Rig", "Meters", "Work hours", "Delay hours", "Rig moves", "Crew"]}
+                    columns={["Date", "Hole", "Rig", "Metres", "Work hours", "Delay hours", "Rig moves", "Crew"]}
                     rows={tableRows}
                     rowClassNames={rowClassNames}
                     onRowClick={(index) => setSelectedReportId(rows[index]?.id || null)}
@@ -537,7 +537,7 @@ export default function SpendingDrillingReportsPage() {
                           <DetailRow label="Meters drilled" value={formatNumber(reportOperationalKpi.metersDrilled)} />
                           <DetailRow label="Work hours" value={formatNumber(reportOperationalKpi.workHours)} />
                           <DetailRow
-                            label="Meters per hour"
+                            label="Metres per hour"
                             value={
                               reportOperationalKpi.metersPerHour === null
                                 ? "—"

@@ -380,7 +380,7 @@ function formatTrendDirection(value: ProjectJobLedgerSnapshot["forecastLite"]["t
 
 function progressBasisLabel(value: ProjectJobLedgerSnapshot["progressBasis"]) {
   if (value === "METERS") {
-    return "Meters";
+    return "Metres";
   }
   if (value === "DAYS") {
     return "Days";

@@ -16,8 +16,8 @@ check("phone: text and light buttons get a real 44px box (not only an invisible 
 check("approvals filter pills: 44px on a phone (the scrolling row clips an invisible hit box)", () => {
   assert.match(read("src/app/approvals/approvals-workspace-card.tsx"), /className="whitespace-nowrap max-lg:!min-h-\[44px\]"/);
 });
-check("safety: Report incident summary is a 44px row", () => {
-  assert.match(read("src/app/safety-incidents/safety-report-form.tsx"), /<summary className="flex min-h-\[44px\] cursor-pointer items-center font-semibold">Report incident<\/summary>/);
+check("safety: Report an incident summary is a 44px row", () => {
+  assert.match(read("src/app/safety-incidents/safety-report-form.tsx"), /<summary className="flex min-h-\[44px\] cursor-pointer items-center font-semibold">Report an incident<\/summary>/);
 });
 check("Office projects: Create project is a 46px pill", () => {
   const page = read("src/app/projects/page.tsx");
