@@ -6,6 +6,7 @@ import { assertLocalDb } from "./lib/assert-local-db";
 import { manualBillingProvider } from "../src/lib/plans/company-plans";
 import { setBillingProvider } from "../src/lib/billing/provider";
 import { loadCompanyPlan } from "../src/lib/plans/company-plans";
+import { applyMarkPaid } from "../src/lib/plans/access";
 
 setBillingProvider(manualBillingProvider);
 
@@ -39,6 +40,8 @@ async function main() {
     const row = await db.company.findFirst({ where: { OR: [{ id: key }, { code: key.toLowerCase() }] }, select: { id: true, code: true, status: true } });
     if (!row) throw new Error("No company matches that id or code.");
     if (row.status === "SUSPENDED") throw new Error("Refusing: this company is suspended. Mark-paid will not unsuspend it.");
+    // Dry-run uses the same refusals as a real run (missing --plan on an ex-pilot, "pilot", or an unknown code).
+    if (!args.unpaid) applyMarkPaid(await loadCompanyPlan(row.id), new Date(), args.plan);
     if (!args.apply) {
       console.log(`DRY RUN (pass --apply to write). Would ${args.unpaid ? "mark unpaid" : "mark paid"} ${row.code} (${row.id})${!args.unpaid && args.plan ? ` as ${args.plan}` : ""}.`);
       return;

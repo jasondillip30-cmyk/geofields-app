@@ -36,7 +36,7 @@ node --import tsx scripts/unsuspend-company.ts --company <id or code> --reason "
 
 Marks a company paid or unpaid (`scripts/mark-company-paid.ts`). Dry-run until `--apply`. This never unsuspends a company, and it refuses `OFFBOARDING` and `DELETED` companies. Running against production needs Jason's approval.
 
-When the company is (or was) on the complimentary Pilot plan, `--plan` is required and must be one of `starter`, `professional`, or `business` (from the plans catalog). `--plan pilot` and a missing code are refused, and the company is never left on `planCode` `pilot`. A company already on a paid plan can be marked paid without repeating the code.
+When the company is (or was) on the complimentary Pilot plan, `--plan` is required and must be one of `starter`, `professional`, or `business` (from the plans catalog). `--plan pilot` and a missing code are refused, and the company is never left on `planCode` `pilot`. A company already on a paid plan can be marked paid without repeating the code. A dry-run uses the same refusals as `--apply` and writes nothing.
 
 ```
 node --import tsx scripts/mark-company-paid.ts --company <id or code> --plan starter

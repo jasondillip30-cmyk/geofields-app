@@ -3,6 +3,7 @@
 // Local disposable Postgres, synthetic data only. ENABLE_COMPANY_PLANS is restored afterward.
 // Runnable when the Prisma client is generated from this worktree's schema (`npx prisma generate` in the plans worktree).
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { NextRequest } from "next/server";
@@ -228,6 +229,26 @@ async function main() {
     assert.equal(geo.id, GEOFIELDS_COMPANY_ID);
     assert.equal(geo.planCode, "pilot");
     assert.equal(geo.pilotEndsAt?.toISOString(), GEOFIELDS_PILOT_ENDS_AT.toISOString());
+
+    // Dry-run mark-company-paid validates --plan the same way as a real run (ex-pilot).
+    const markPaidCli = (extra: string[]) =>
+      spawnSync(process.execPath, ["--import", "tsx", "scripts/mark-company-paid.ts", "--company", COMPANY_A, ...extra], {
+        cwd: process.cwd(),
+        env: process.env,
+        encoding: "utf8"
+      });
+    const dryMissing = markPaidCli([]);
+    assert.notEqual(dryMissing.status, 0, "dry-run must refuse a missing --plan on an ex-pilot company: " + (dryMissing.stderr || dryMissing.stdout));
+    assert.match(dryMissing.stderr || dryMissing.stdout, /explicit paid plan|starter, professional, or business/i);
+    const dryPilot = markPaidCli(["--plan", "pilot"]);
+    assert.notEqual(dryPilot.status, 0, "dry-run must refuse --plan pilot: " + (dryPilot.stderr || dryPilot.stdout));
+    const dryUnknown = markPaidCli(["--plan", "no-such-plan"]);
+    assert.notEqual(dryUnknown.status, 0, "dry-run must refuse an unknown --plan: " + (dryUnknown.stderr || dryUnknown.stdout));
+    const dryOk = markPaidCli(["--plan", "starter"]);
+    assert.equal(dryOk.status, 0, dryOk.stderr || dryOk.stdout);
+    assert.match(dryOk.stdout, /DRY RUN/);
+    assert.equal((await loadCompanyPlan(COMPANY_A)).paidAt, null, "a validating dry-run must not mark the company paid");
+    assert.equal((await loadCompanyPlan(COMPANY_A)).planCode, "pilot");
 
     // Ex-pilot mark-paid needs an explicit paid plan and must not leave planCode "pilot".
     const geoMissing = await billingAction(
