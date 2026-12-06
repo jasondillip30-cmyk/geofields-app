@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { isUserAssignedToProject } from "@/lib/auth/field-project-assignment";
 import { canAccess } from "@/lib/auth/permissions";
+import { omitMoneyWithoutFinanceView } from "@/lib/cost-visibility-pages";
 import { buildProjectConsumablesPool } from "@/lib/project-consumables-pool";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
@@ -39,7 +40,7 @@ async function handleGET(request: NextRequest) {
     excludeDrillReportId
   });
 
-  return NextResponse.json({ data: rows });
+  return NextResponse.json(omitMoneyWithoutFinanceView({ data: rows }, role)); // sweep L5: unitCost
 }
 
 export const GET = withCompanyRequest(handleGET);

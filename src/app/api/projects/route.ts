@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireAnyApiPermission, requireApiPermission } from "@/lib/auth/api-guard";
 import { shapeMoneyForRole } from "@/lib/cost-visibility-pages";
+import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import {
   NEW_PROJECT_BILLING_REQUIRED,
@@ -253,7 +254,11 @@ async function handlePOST(request: NextRequest) {
     return inserted;
   });
 
-  return NextResponse.json({ data: { ...created, status: resolveProjectOperationalStatus(created) } }, { status: 201 });
+  // Sweep L1: the create reply is shaped like the GET (costs OFF for the creator: the "hidden" marker, never the figure).
+  return NextResponse.json(
+    shapeMoneyForRole({ data: { ...created, status: resolveProjectOperationalStatus(created) } }, auth.session.role, await canSeeCosts(auth.session.role)),
+    { status: 201 }
+  );
 }
 
 function projectAuditSnapshot(project: {

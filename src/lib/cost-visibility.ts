@@ -49,7 +49,9 @@ const COST_KEYS = new Set([
   // F-CT8: receipt-intake movement audit writes lineTotal (Scout: still visible with costs OFF). Compared case-insensitively with '_' removed.
   "linetotal",
   // Sentinel S1 (Redesign A review): summary/profit totals, so a later omitCostFields / redactCostFields call cannot miss them
-  "totalcostpermeter", "income", "netcashflow", "totalprofit"
+  "totalcostpermeter", "income", "netcashflow", "totalprofit",
+  // Sentinel sweep L4 (Scout QA ff390f4): rig cost rates
+  "costrateperday", "costrateperhour"
 ]);
 const norm = (key: string) => key.replace(/_/g, "").toLowerCase();
 export const isCostKey = (key: string) => COST_KEYS.has(norm(key));

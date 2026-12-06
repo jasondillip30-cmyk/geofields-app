@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { requireAnyApiPermission } from "@/lib/auth/api-guard";
+import { omitMoneyWithoutFinanceView } from "@/lib/cost-visibility-pages";
 import { isUserAssignedToProject } from "@/lib/auth/field-project-assignment";
 import { canAccess } from "@/lib/auth/permissions";
 import { isBreakdownOpenStatus } from "@/lib/breakdown-lifecycle";
@@ -662,7 +663,9 @@ async function handlePOST(request: NextRequest) {
       actor: auditActorFromSession(auth.session)
     });
 
-    return NextResponse.json({ data: serializeUsageRequestForClient(created) }, { status: 201 });
+    // Sweep L12, Field part: a Field requester (no inventory:view) gets no item.unitCost. Staff and Mechanic keep inventory costs (Jason, 2026-12-05).
+    const body = { data: serializeUsageRequestForClient(created) };
+    return NextResponse.json(fieldRequester ? omitMoneyWithoutFinanceView(body, auth.session.role) : body, { status: 201 });
   } catch (error) {
     return handleUsageRequestApiError(error, {
       operation: "create",

@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
+import { omitMoneyWithoutFinanceView } from "@/lib/cost-visibility-pages";
 import { prisma } from "@/lib/prisma";
 import { withCompanyRequest } from "@/lib/db/company-context";
 import { isCompanyPlansEnabled } from "@/lib/feature-flags";
@@ -88,7 +89,7 @@ async function handleGET(request: NextRequest) {
       .map((id) => rigById.get(id))
       .filter((entry): entry is (typeof rigs)[number] => Boolean(entry));
 
-    return NextResponse.json({ data: orderedRigs });
+    return NextResponse.json(omitMoneyWithoutFinanceView({ data: orderedRigs }, auth.session.role)); // sweep L4: rig cost rates
   }
 
   const hasDateFilter = Boolean(fromDate || toDate);
@@ -100,7 +101,7 @@ async function handleGET(request: NextRequest) {
   });
 
   if (!hasScopeFilter) {
-    return NextResponse.json({ data: rigs });
+    return NextResponse.json(omitMoneyWithoutFinanceView({ data: rigs }, auth.session.role));
   }
 
   const [reports, projects] = await Promise.all([
@@ -156,7 +157,7 @@ async function handleGET(request: NextRequest) {
 
   const filteredRigs = rigs.filter((rig) => scopedRigIds.has(rig.id));
 
-  return NextResponse.json({ data: filteredRigs });
+  return NextResponse.json(omitMoneyWithoutFinanceView({ data: filteredRigs }, auth.session.role));
 }
 
 async function handlePOST(request: NextRequest) {
@@ -215,7 +216,7 @@ async function handlePOST(request: NextRequest) {
     return inserted;
   });
 
-  return NextResponse.json({ data: created }, { status: 201 });
+  return NextResponse.json(omitMoneyWithoutFinanceView({ data: created }, auth.session.role), { status: 201 });
 }
 
 function rigAuditSnapshot(rig: {

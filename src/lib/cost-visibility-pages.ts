@@ -29,6 +29,16 @@ export function shapeMoneyForRole<T>(value: T, role: UserRole | string | null | 
   return roleCanEverSeeMoney ? redactCostFields(value, false) : omitCostFields(value, false);
 }
 
+/**
+ * Sentinel sweep (L4 rigs, L5 consumables, Field L12): for a route whose money a role with finance:view still needs as plain numbers (rig setup
+ * edits the rates, the plod form prices consumables), only a role WITHOUT finance:view loses the money keys (omitted, never "hidden", never 0).
+ * The cost toggle plays no part: ON never grants it. An unknown role fails closed.
+ */
+export function omitMoneyWithoutFinanceView<T>(value: T, role: UserRole | string | null | undefined): T {
+  const known = Boolean(role) && role! in DEFAULT_COST_VISIBILITY;
+  return known && canAccess(role as UserRole, "finance:view") ? value : omitCostFields(value, false);
+}
+
 /** Rig profile: revenue, expenses, profit and estimated costs. Mechanic and Field never see them (unchanged); everyone else needs finance:view AND the toggle. */
 export function rigFinancialsVisible(role: UserRole | string, costsVisible: boolean) {
   if (role === "MECHANIC" || role === "FIELD") return false;
