@@ -240,6 +240,7 @@ export function DrillingReportEntryFormCard({
             <HoursStepper label="Work hours" value={form.workHours} onChange={(value) => setForm((current) => ({ ...current, workHours: value }))} />
             <HoursStepper label="Delay hours" value={form.delayHours} onChange={(value) => setForm((current) => ({ ...current, delayHours: value }))} />
             <HoursStepper label="Standby hours" value={form.standbyHours} onChange={(value) => setForm((current) => ({ ...current, standbyHours: value }))} />
+            {/* TODO(setup-hours): add a "Setup hours" HoursStepper here once setupbill-v2 and plans have both landed (Frankie, 5 Dec 2026: deferred from Redesign A slice 1; setupHours is not in this tree). */}
           </div>
 
 
