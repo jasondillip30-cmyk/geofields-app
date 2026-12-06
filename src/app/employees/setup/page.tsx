@@ -223,7 +223,14 @@ function EmployeeSetupPageContent() {
                 ...current, role,
                 isSafetyReviewer: current.isSafetyReviewer && isSafetyReviewerEligible(role, current.isActive)
               }))}
-              options={["ADMIN", "MANAGER", "OFFICE", "MECHANIC", "FIELD", "STAFF"]}
+              options={[
+                { value: "ADMIN", label: "Admin" },
+                { value: "MANAGER", label: "Manager" },
+                { value: "OFFICE", label: "Office" },
+                { value: "MECHANIC", label: "Mechanic" },
+                { value: "FIELD", label: "Field crew" },
+                { value: "STAFF", label: "Staff" }
+              ]}
             />
             {form.id ? (<>
             <Input
@@ -354,7 +361,7 @@ function Select({
   label: string;
   value: string;
   onChange: (value: string) => void;
-  options: string[];
+  options: Array<{ value: string; label: string }>;
 }) {
   return (
     <label className="text-sm text-ink-700">
@@ -365,8 +372,8 @@ function Select({
         className="w-full rounded-lg border border-slate-200 px-3 py-2"
       >
         {options.map((option) => (
-          <option key={option} value={option}>
-            {option}
+          <option key={option.value} value={option.value}>
+            {option.label}
           </option>
         ))}
       </select>
