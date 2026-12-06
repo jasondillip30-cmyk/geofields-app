@@ -175,7 +175,8 @@ async function handlePATCH(
     return NextResponse.json({ message: setupHoursInput.error }, { status: 400 });
   }
   const setupHours = setupHoursInput.value;
-  const standbyInput = parseStandbyHours(body?.standbyHours, 0); // F-SS4/F-SS6: blank = 0, negative or not a number = 400
+  // F-SS4/F-SS6: blank = 0, negative or not a number = 400. F-SS8: omitted = unchanged, the same as set-up hours (an old client or a partial PATCH never resets standby to 0).
+  const standbyInput = parseStandbyHours(body?.standbyHours, existing.standbyHours);
   if (standbyInput.error) {
     return NextResponse.json({ message: standbyInput.error }, { status: 400 });
   }

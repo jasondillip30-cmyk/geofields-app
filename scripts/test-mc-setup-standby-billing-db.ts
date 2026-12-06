@@ -337,6 +337,30 @@ async function main() {
     assert.match(inboxSrc, /label: "Setup hours"/, "the Approvals queue shows Setup hours");
     assert.match(inboxSrc, /formatBillingReview\(row\)/, "and the Needs review flag");
 
+    // ---- F-SS8: a PATCH that omits setupHours and/or standbyHours keeps the stored value for BOTH fields (omitted = unchanged; explicit null/blank = 0) ----
+    const keepId = await create({ setupHours: 2, standbyHours: 3 });
+    const keepRow = await row(keepId);
+    assert.deepEqual([keepRow.setupHours, keepRow.standbyHours, keepRow.billableAmount], [2, 3, 200.75], "2 h x 55 + 3 h x 30.25");
+    const stateOf = async () => { const x = await row(keepId); return [x.setupHours, x.standbyHours, x.billableAmount, linesOf(x)]; };
+    const keepLines = [["SETUP_HOURS", "hour", 2], ["STANDBY_HOURS", "hour", 3]];
+    const pBoth = await patch(keepId, body({ holeNumber: keepRow.holeNumber, comments: "omits both hour fields" }));
+    assert.equal(pBoth.status, 200, JSON.stringify(pBoth.body).slice(0, 200));
+    assert.deepEqual(await stateOf(), [2, 3, 200.75, keepLines], "omitting BOTH keeps both hours, the lines and the amount (standby was reset to 0 before)");
+    const pNoStandby = await patch(keepId, body({ holeNumber: keepRow.holeNumber, setupHours: 4 }));
+    assert.equal(pNoStandby.status, 200);
+    assert.deepEqual(await stateOf(), [4, 3, 310.75, [["SETUP_HOURS", "hour", 4], ["STANDBY_HOURS", "hour", 3]]], "omitting standbyHours keeps standby; setup 4 h x 55 + 3 h x 30.25");
+    const pNoSetup = await patch(keepId, body({ holeNumber: keepRow.holeNumber, standbyHours: 1 }));
+    assert.equal(pNoSetup.status, 200);
+    assert.deepEqual(await stateOf(), [4, 1, 250.25, [["SETUP_HOURS", "hour", 4], ["STANDBY_HOURS", "hour", 1]]], "omitting setupHours keeps set-up; standby 1 h x 30.25");
+    const pNull = await patch(keepId, body({ holeNumber: keepRow.holeNumber, standbyHours: null }));
+    assert.equal(pNull.status, 200);
+    assert.deepEqual(await stateOf(), [4, 0, 220, [["SETUP_HOURS", "hour", 4]]], "an explicit null is 0 (the hours-input rule), the line goes away");
+    const pBlank = await patch(keepId, body({ holeNumber: keepRow.holeNumber, setupHours: "" }));
+    assert.equal(pBlank.status, 200);
+    assert.deepEqual(await stateOf(), [0, 0, 0, []], "a blank set-up hours is 0; standby (omitted) stays at its stored 0");
+    const pBad = await patch(keepId, body({ holeNumber: keepRow.holeNumber, standbyHours: -1 }));
+    assert.equal(pBad.status, 400, "a negative is still refused");
+
     // ---- composite FK / tenant gates unchanged (no table, no tenant column, no FK was added) ----
     const gates = (await evaluateGates(base)).gates;
     const g1 = gates.find((g) => g.gate.startsWith("G1"))!;

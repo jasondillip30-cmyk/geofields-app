@@ -170,6 +170,10 @@ for (const [name, src] of [["POST", post], ["PATCH", patch]] as const) {
   assert.doesNotMatch(src, /[^a-zA-Z]priceReportBillable\(/, `${name} no longer calls priceReportBillable directly`);
   assert.match(src, /billingReview: reviewFlagsToStore\(/, `${name} stores the REVIEW flags`);
 }
+// F-SS8: a PATCH that omits either hour field keeps the stored value for BOTH fields
+assert.match(patch, /parseSetupHours\(body\?\.setupHours, existing\.setupHours\)/, "PATCH: omitted set-up hours = stored");
+assert.match(patch, /parseStandbyHours\(body\?\.standbyHours, existing\.standbyHours\)/, "PATCH: omitted standby hours = stored (was 0)");
+assert.match(post, /parseStandbyHours\(body\?\.standbyHours, 0\)/, "POST: omitted standby hours = 0");
 assert.match(fs.readFileSync("src/app/projects/setup/project-setup-types.ts", "utf8"), /itemCode: "SETUP_HOURS"[^}]*unit: "hour"/, "project setup offers the SETUP_HOURS rate (hour)");
 assert.match(fs.readFileSync("src/app/projects/setup/project-setup-types.ts", "utf8"), /itemCode: "STANDBY_HOURS"[^}]*unit: "hour"/, "project setup offers the STANDBY_HOURS rate (hour)");
 assert.match(fs.readFileSync("public/offline-drilling.html", "utf8"), /name="setupHours"/);
