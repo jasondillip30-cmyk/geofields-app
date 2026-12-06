@@ -9,6 +9,7 @@ import type {
 import { DRILL_DELAY_REASON_OPTIONS } from "@/lib/drill-report-delay-reasons";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 import { ClearIcon } from "@/components/clear/clear-icon";
+import { PlodFormError } from "./plod-form-error";
 import { canStepDown, canStepUp, stepHoursText, stepMetresText } from "@/lib/plod-stepper";
 import { useRole } from "@/components/layout/role-provider";
 import { pageMoneyVisible } from "@/lib/cost-visibility-pages";
@@ -135,7 +136,7 @@ export function DrillingReportEntryFormCard({
   // Redesign A rework: the plod form exactly as the approved mockup draws it (team redesign/round1/after/plod-phone.png and
   // plod-desktop.png; build.py plod_form()). The page or dialog around it draws the back link, "Log today's plod" and the date line.
   return (
-    <form onSubmit={saveReport} data-testid="plod-form">
+    <form onSubmit={saveReport} data-testid="plod-form" className="pb-[140px] lg:pb-0">
       <div data-testid="plod-primary">
         <div className="cl-seg mb-3 mt-4 flex w-full" role="radiogroup" aria-label="Shift">
           {(["DAY", "NIGHT"] as const).map((shift) => (
@@ -603,11 +604,7 @@ export function DrillingReportEntryFormCard({
         <DrillingStockRequestPanel projectId={form.projectId} rigId={form.rigId} triggerLabel="Request stock" triggerClassName="cl-btn text" />
       </div>
 
-      {formError && (
-        <div role="alert" className="mt-3 rounded-[14px] bg-[#ffe9e7] px-4 py-3 text-sm text-[#c4261c]">
-          {formError}
-        </div>
-      )}
+      {formError && <PlodFormError message={formError} saving={formSaving} />}
 
       <div
         className="fixed inset-x-0 bottom-0 z-40 border-t border-[#d2d2d7] bg-[#f5f5f7]/[.94] px-4 pb-[max(30px,env(safe-area-inset-bottom))] pt-3 backdrop-blur-xl lg:static lg:mt-[18px] lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
