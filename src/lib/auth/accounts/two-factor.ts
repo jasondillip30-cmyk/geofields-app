@@ -7,7 +7,8 @@
 import { SignJWT, jwtVerify } from "jose";
 
 import { recordAccountEvent } from "@/lib/auth/accounts/events";
-import { getAccountMailer } from "@/lib/auth/accounts/mailer";
+import { runAfterResponse } from "@/lib/after-response";
+import { sendAccountMailQuietly } from "@/lib/auth/accounts/mailer";
 import { accountHasTotpRequiredMembership } from "@/lib/auth/accounts/memberships";
 import { consumeRecoveryCode, replaceRecoveryCodes } from "@/lib/auth/accounts/recovery-codes";
 import { decryptTotpSecret, encryptTotpSecret, generateTotpSecret, otpauthUri, verifyTotp } from "@/lib/auth/accounts/totp";
@@ -134,5 +135,6 @@ export async function disableTotp(accountId: string): Promise<"disabled" | "requ
 async function afterChange(accountId: string, event: "2fa_enabled" | "2fa_disabled" | "recovery_code_used" | "recovery_codes_regenerated") {
   await recordAccountEvent(accountId, event);
   const account = await unscopedPrisma.account.findUnique({ where: { id: accountId }, select: { email: true } });
-  if (account) await getAccountMailer().send({ kind: "security_notice", to: account.email, event });
+  // F-LR1: the 2FA change, the recovery codes shown, and the session must not depend on mail. Send the notice quietly after the response.
+  if (account) runAfterResponse("security_notice", () => sendAccountMailQuietly({ kind: "security_notice", to: account.email, event }));
 }
