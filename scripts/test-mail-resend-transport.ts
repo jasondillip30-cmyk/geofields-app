@@ -69,6 +69,19 @@ async function main() {
   assert.equal(describeAccountMailer({ NODE_ENV: "test", RESEND_API_KEY: KEY, EMAIL_FROM: FROM, APP_BASE_URL: BASE } as unknown as NodeJS.ProcessEnv).kind, "stub");
   assert.equal(describeAccountMailer({ GEOFIELDS_MC_TEST: "1", RESEND_API_KEY: KEY, EMAIL_FROM: FROM, APP_BASE_URL: BASE } as unknown as NodeJS.ProcessEnv).kind, "stub");
   assert.throws(() => createResendTransport({ apiKey: KEY, env: { NODE_ENV: "test" } as unknown as NodeJS.ProcessEnv }), /test/i, "the real transport refuses a test context");
+  // 2b. S-b: a *_TEST=1 flag never disables mail in production (NODE_ENV or VERCEL_ENV), so prod still uses Resend or fails closed.
+  const flags = { GEOFIELDS_MC_TEST: "1", SOME_OTHER_TEST: "1" };
+  const prodFull = { RESEND_API_KEY: KEY, EMAIL_FROM: FROM, APP_BASE_URL: BASE };
+  for (const prodEnv of [{ NODE_ENV: "production" }, { NODE_ENV: "development", VERCEL_ENV: "production" }, { NODE_ENV: "test", VERCEL_ENV: "production" }]) {
+    const full = { ...prodEnv, ...flags, ...prodFull } as unknown as NodeJS.ProcessEnv;
+    assert.equal(describeAccountMailer(full).kind, "resend", `prod with test flags and full config uses Resend (${JSON.stringify(prodEnv)})`);
+    assert.equal(resolveAccountMailer(full).kind, "resend", "resolved mailer is Resend, not the stub");
+    assert.doesNotThrow(() => createResendTransport({ apiKey: KEY, env: full }), "the real transport starts in production despite a test flag");
+    const bare = { ...prodEnv, ...flags } as unknown as NodeJS.ProcessEnv;
+    assert.equal(describeAccountMailer(bare).kind, "unconfigured", "prod with test flags and no config fails closed, never the stub");
+    await assert.rejects(() => resolveAccountMailer(bare).send(verifyMail), MailConfigError);
+  }
+  assert.equal(describeAccountMailer({ NODE_ENV: "development", ...flags, ...prodFull } as unknown as NodeJS.ProcessEnv).kind, "stub", "outside production a test flag still means stub");
   // The default app mailer in this process is not Resend.
   setAccountMailerForTests(null);
   assert.equal(accountMailIsConfigured(), false, "no provider in this test process");
