@@ -12,16 +12,19 @@ export function ProjectMoneyMetricCards({
   moneyVisible,
   density,
   isScoped,
-  totals
+  totals,
+  unassignedCost = null
 }: {
   moneyVisible: boolean;
   density: "simple" | "detailed";
   isScoped: boolean;
   totals: ProjectMoneyTotals;
+  unassignedCost?: number | null;
 }) {
   return (
     <>
       {moneyVisible && density === "detailed" ? (
+        <>
         <section className="grid gap-3 md:grid-cols-4">
           <MetricCard label={isScoped ? "Revenue (Scope)" : "Project Revenue"} value={formatCurrency(totals.revenue)} tone="good" />
           <MetricCard label={isScoped ? "Costs (Scope)" : "Project Costs"} value={formatCurrency(totals.cost)} tone="warn" />
@@ -30,7 +33,14 @@ export function ProjectMoneyMetricCards({
             value={formatCurrency(totals.profit)}
             tone={totals.profit >= 0 ? "good" : "danger"}
           />
+          {typeof unassignedCost === "number" ? (
+            <MetricCard label="Unassigned" value={formatCurrency(unassignedCost)} tone="warn" />
+          ) : null}
         </section>
+        <p className="mt-2 text-sm text-clear-muted">
+          Project Costs include only spend linked to the projects listed here. Stock replenishment and unlinked spend are left out — they still appear in Expenses on Overview.
+        </p>
+        </>
       ) : null}
       {!moneyVisible || density === "detailed" ? (
         <section className="grid gap-3 md:grid-cols-4">

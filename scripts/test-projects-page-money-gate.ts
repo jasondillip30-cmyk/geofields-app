@@ -26,9 +26,10 @@ for (const role of ["FIELD", "STAFF", "MECHANIC"] as const) {
     assert.equal(mv, false, `${role} costs=${costs}: no page money`);
     for (const density of ["detailed", "simple"] as const) {
       for (const isScoped of [false, true]) {
-        const cards = html(React.createElement(ProjectMoneyMetricCards, { moneyVisible: mv, density, isScoped, totals }));
+        const cards = html(React.createElement(ProjectMoneyMetricCards, { moneyVisible: mv, density, isScoped, totals, unassignedCost: 9000 }));
         assert.doesNotMatch(cards, MONEY, `${role} ${density} scoped=${isScoped}: money cards absent: ${cards}`);
-        if (density === "detailed" || !mv) assert.match(cards, /Meters/, "the meters card still shows");
+        assert.doesNotMatch(cards, /Unassigned|stock replenishment|unlinked spend/, `${role}: money notes and Unassigned stay hidden`);
+        if (density === "detailed" || !mv) assert.match(cards, /Metres/, "the metres card still shows");
       }
     }
     assert.equal(html(React.createElement(ProjectCardProfit, { moneyVisible: mv, profit: 0 })), "", `${role}: no card-view profit line`);
@@ -43,10 +44,13 @@ for (const role of ["FIELD", "STAFF", "MECHANIC"] as const) {
 for (const role of ["OFFICE", "ADMIN", "MANAGER"] as const) {
   const mv = pageMoneyVisible(role, DEFAULT_COST_VISIBILITY[role]);
   assert.equal(mv, true, `${role}: money visible by default`);
-  const cards = html(React.createElement(ProjectMoneyMetricCards, { moneyVisible: mv, density: "detailed", isScoped: false, totals: { ...totals, revenue: 1000, cost: 400, profit: 600, margin: 60 } }));
-  for (const label of ["Project Revenue", "Project Costs", "Project Profit", "60.0% margin"]) assert.ok(cards.includes(label), `${role}: ${label} shown`);
-  const scoped = html(React.createElement(ProjectMoneyMetricCards, { moneyVisible: mv, density: "detailed", isScoped: true, totals }));
-  for (const label of ["Revenue (Scope)", "Costs (Scope)", "Profit (Scope)"]) assert.ok(scoped.includes(label), `${role}: ${label} shown`);
+  const cards = html(React.createElement(ProjectMoneyMetricCards, { moneyVisible: mv, density: "detailed", isScoped: false, totals: { ...totals, revenue: 1000, cost: 400, profit: 600, margin: 60 }, unassignedCost: 9000 }));
+  for (const label of ["Project Revenue", "Project Costs", "Project Profit", "60.0% margin", "Unassigned"]) assert.ok(cards.includes(label), `${role}: ${label} shown`);
+  assert.match(cards, /9,000/, `${role}: Unassigned amount shown`);
+  assert.match(cards, /Project Costs include only spend linked to the projects listed here/, `${role}: Project Costs includes/excludes note`);
+  assert.match(cards, /Stock replenishment and unlinked spend are left out/, `${role}: Project Costs excludes stock and unlinked spend`);
+  const scoped = html(React.createElement(ProjectMoneyMetricCards, { moneyVisible: mv, density: "detailed", isScoped: true, totals, unassignedCost: 9000 }));
+  for (const label of ["Revenue (Scope)", "Costs (Scope)", "Profit (Scope)", "Unassigned"]) assert.ok(scoped.includes(label), `${role}: ${label} shown`);
   assert.match(html(React.createElement(ProjectCardProfit, { moneyVisible: mv, profit: 600 })), /Profit/);
   assert.deepEqual(projectRegisterMoneyColumns(mv), ["Revenue", "Cost", "Profit"]);
   const cells = projectRegisterMoneyCells({ ...row, revenue: 1000, cost: 400, profit: 600 }, mv, "Dec 5");
@@ -54,7 +58,8 @@ for (const role of ["OFFICE", "ADMIN", "MANAGER"] as const) {
   assert.match(cellsText(cells), /1,000/);
   // Toggle OFF takes money away from a finance:view role too.
   assert.equal(pageMoneyVisible(role, false), false);
-  assert.doesNotMatch(html(React.createElement(ProjectMoneyMetricCards, { moneyVisible: false, density: "detailed", isScoped: false, totals })), MONEY);
+  assert.doesNotMatch(html(React.createElement(ProjectMoneyMetricCards, { moneyVisible: false, density: "detailed", isScoped: false, totals, unassignedCost: 9000 })), MONEY);
+  assert.doesNotMatch(html(React.createElement(ProjectMoneyMetricCards, { moneyVisible: false, density: "detailed", isScoped: false, totals, unassignedCost: 9000 })), /Unassigned|stock replenishment/);
 }
 
 // The page renders money only through these helpers: no other currency formatting on /projects.

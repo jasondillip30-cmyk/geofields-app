@@ -425,7 +425,7 @@ export default function ProjectsPage() {
               <MetricCard label="Assigned Rigs" value={String(assignedRigCount)} />
             </section>
 
-            <ProjectMoneyMetricCards moneyVisible={moneyVisible} density={density} isScoped={isScoped} totals={totals} />
+            <ProjectMoneyMetricCards moneyVisible={moneyVisible} density={density} isScoped={isScoped} totals={totals} unassignedCost={moneyVisible && projectExpenseMap.has("unassigned-project") ? projectExpenseMap.get("unassigned-project") || 0 : null} />
 
             <AccessGate permission="projects:manage">
               <section className="flex justify-end">

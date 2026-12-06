@@ -643,6 +643,11 @@ export function CompanyDashboard() {
                 change={getScopedKpiHelper(undefined, isFilteredEmpty)}
               />
             </div>
+            {!financialKpis.hidden ? (
+              <p className="mt-3 text-sm text-clear-muted">
+                Expenses include all recognized spend, including stock replenishment and costs not linked to a project. Project Costs on Projects leaves those out.
+              </p>
+            ) : null}
             <div className="mt-3">
               <Link href={buildHref("/approvals", { workspace: "workshop" })} className="gf-btn-primary min-h-11 inline-flex">
                 Approvals waiting
