@@ -40,7 +40,7 @@ export function DataTable({
         className
       )}
     >
-      <div className="space-y-2 p-2 lg:hidden">
+      <div className="space-y-2 p-3 lg:hidden">
         {rows.length === 0 ? (
           <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-3 text-xs text-slate-600">
             No rows available.
@@ -55,7 +55,7 @@ export function DataTable({
                 id={rowIds?.[rowIndex]}
                 onClick={onRowClick ? () => onRowClick(rowIndex) : undefined}
                 className={cn(
-                  "space-y-2 rounded-card bg-clear-page px-3.5 py-3",
+                  "space-y-1.5 rounded-card bg-clear-page px-4 py-3",
                   onRowClick ? "cursor-pointer transition-colors hover:bg-brand-50/35" : "",
                   rowClassName,
                   rowClassNames?.[rowIndex]
@@ -63,7 +63,7 @@ export function DataTable({
               >
                 <div className="text-sm font-semibold text-ink-900">{primaryCell}</div>
                 {secondaryCells.length > 0 ? (
-                  <dl className="space-y-1.5">
+                  <dl className="space-y-1">
                     {secondaryCells.map((cell, secondaryIndex) => (
                       <div
                         key={`mobile-cell-${rowIndex}-${secondaryIndex + 1}`}

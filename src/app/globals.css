@@ -120,7 +120,7 @@ a {
   }
 
   .gf-grid-4 {
-    @apply grid gap-4 sm:grid-cols-2 xl:grid-cols-4;
+    @apply grid grid-cols-2 gap-4 xl:grid-cols-4;
   }
 
   /* Cards in one grid row share a height. */
@@ -159,12 +159,13 @@ a {
     @apply text-xs leading-4 text-slate-600;
   }
 
+  /* Number tiles sit two across on a phone (a shorter page) and four across on a laptop. */
   .gf-kpi-grid-primary {
-    @apply grid gap-4 sm:grid-cols-2 xl:grid-cols-4;
+    @apply grid grid-cols-2 gap-4 xl:grid-cols-4;
   }
 
   .gf-kpi-grid-secondary {
-    @apply grid gap-4 sm:grid-cols-2 xl:grid-cols-4;
+    @apply grid grid-cols-2 gap-4 xl:grid-cols-4;
   }
 
   .gf-chart-grid {

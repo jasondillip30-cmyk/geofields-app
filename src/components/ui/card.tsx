@@ -122,7 +122,7 @@ export function MetricCard({
   const content = (
     <>
       <p className="break-words text-[13px] font-semibold uppercase tracking-wide text-slate-600 sm:text-xs">{label}</p>
-      <p className="mt-1.5 text-[1.9rem] font-semibold tabular-nums tracking-tight text-ink-900">{value}</p>
+      <p className="mt-1.5 break-words text-2xl font-semibold tabular-nums tracking-tight text-ink-900 sm:text-[1.9rem]">{value}</p>
       {change && <p className={cn("mt-2 text-sm font-medium", toneClass[tone])}>{change}</p>}
       {!interactive && href && (
         <p className={cn("mt-3 text-xs font-medium", interactive ? "text-brand-700" : "text-slate-400")}>
