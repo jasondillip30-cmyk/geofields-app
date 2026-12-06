@@ -1,358 +1,334 @@
 "use client";
 
+// Redesign A rework: the Profit page as the approved mockups draw it (geofields-team/redesign/round1/after/profit-simple-desktop.png,
+// profit-detailed-desktop.png, profit-phone.png; build.py profit_*). Simple: Revenue, Expenses and a dark Profit card, then "Where the money went".
+// Detailed: the same cards, then profit by month, expenses by category, revenue vs expenses, largest expense lines and budget health (no flow chart).
+// Phones always get the phone layout. Money comes only from the finance-guarded routes (/api/profit/summary, /api/budgets/summary) and the page is
+// guarded on the server (page.tsx) as well as here.
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import dynamic from "next/dynamic";
-import { RotateCw } from "lucide-react";
-import type { ComponentType } from "react";
 
+import { ClearAreaChart, ClearBarsChart, ClearDonut, ClearHBar, CLEAR_CATEGORY_COLOURS } from "@/components/clear/clear-charts";
+import { ClearPageHeader } from "@/components/clear/page-header";
 import { AccessGate } from "@/components/layout/access-gate";
-import { AnalyticsEmptyState } from "@/components/layout/analytics-empty-state";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
-import { Card, MetricCard } from "@/components/ui/card";
-import { formatCurrency, formatPercent } from "@/lib/utils";
 import { useRole } from "@/components/layout/role-provider";
 import { useViewDensity } from "@/components/layout/view-density-provider";
-import { categoryRows } from "@/lib/profit-view";
+import { budgetHealth, categoryRows, largestExpenseLines, marginPercent, profitSeries, revenuePerMetre, type ExpenseRowLike, type TrendPoint } from "@/lib/profit-view";
+import { formatLocalDay, formatPlodDate } from "@/lib/projects-list";
 import { projectOperationsLabel } from "@/lib/project-operations-label";
-
-const LineTrendChart = dynamic(
-  () => import("@/components/charts/line-trend-chart").then((module) => module.LineTrendChart),
-  {
-    loading: () => <p className="text-sm text-ink-600">Preparing profit trend chart...</p>
-  }
-) as ComponentType<{
-  data: Array<Record<string, unknown>>;
-  xKey: string;
-  yKey: string;
-  color?: string;
-}>;
-
-const SpendingProfitFlowChart = dynamic(
-  () =>
-    import("@/components/charts/spending-profit-flow-chart").then(
-      (module) => module.SpendingProfitFlowChart
-    ),
-  {
-    loading: () => <p className="text-sm text-ink-600">Preparing cash-flow chart...</p>
-  }
-);
-
-interface ProfitTrendPoint {
-  bucketStart: string;
-  label: string;
-  revenue: number;
-  expenses: number;
-  profit: number;
-}
+import { formatCurrency, formatNumber } from "@/lib/utils";
 
 interface SpendingProfitSummaryPayload {
-  totals: {
-    totalRevenue: number;
-    totalExpenses: number;
-    totalProfit: number;
-  };
-  costBreakdownByCategory: Array<{
-    category: string;
-    totalCost: number;
-    percentOfTotalExpenses: number;
-  }>;
+  totals: { totalRevenue: number; totalExpenses: number; totalProfit: number };
+  costBreakdownByCategory: Array<{ category: string; totalCost: number; percentOfTotalExpenses: number }>;
   trendGranularity: "day" | "month";
-  profitTrend: ProfitTrendPoint[];
+  profitTrend: TrendPoint[];
 }
 
+interface BudgetPayload {
+  totals: { totalBudget: number; recognizedSpend: number; remainingBudget: number };
+  classification?: { rows: ExpenseRowLike[] };
+}
+
+type ProjectInfo = { id: string; name: string; status: string; startDate: string | null; client?: { name: string } | null };
+
 const emptySummary: SpendingProfitSummaryPayload = {
-  totals: {
-    totalRevenue: 0,
-    totalExpenses: 0,
-    totalProfit: 0
-  },
+  totals: { totalRevenue: 0, totalExpenses: 0, totalProfit: 0 },
   costBreakdownByCategory: [],
   trendGranularity: "day",
   profitTrend: []
 };
 
+const marginTone = (margin: number | null) => (margin === null ? "" : margin >= 40 ? "green" : margin >= 15 ? "amber" : "red");
+
 export function SpendingProfitPageClient() {
   const areaLabel = projectOperationsLabel(useRole().role);
-  const { filters, resetFilters, setFilters } = useAnalyticsFilters();
+  const { filters } = useAnalyticsFilters();
   const { density } = useViewDensity();
   const scopeProjectId = filters.projectId !== "all" ? filters.projectId : "";
-  const isSingleProjectScope = scopeProjectId.length > 0;
   const [summary, setSummary] = useState<SpendingProfitSummaryPayload>(emptySummary);
+  const [budget, setBudget] = useState<BudgetPayload | null>(null);
+  const [project, setProject] = useState<ProjectInfo | null>(null);
+  const [metres, setMetres] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const [trendBy, setTrendBy] = useState<"month" | "week">("month");
 
-  const hasData = useMemo(
-    () => summary.profitTrend.length > 0 || summary.totals.totalRevenue > 0 || summary.totals.totalExpenses > 0,
-    [summary.profitTrend.length, summary.totals.totalExpenses, summary.totals.totalRevenue]
-  );
-
-  const loadSummary = useCallback(
-    async (silent = false) => {
-      if (!isSingleProjectScope) {
-        setSummary(emptySummary);
-        setLoading(false);
-        setRefreshing(false);
-        return;
-      }
-
-      if (silent) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
-
-      try {
-        const search = new URLSearchParams();
-        search.set("projectId", scopeProjectId);
-        if (filters.from) search.set("from", filters.from);
-        if (filters.to) search.set("to", filters.to);
-
-        const query = search.toString();
-        const response = await fetch(`/api/profit/summary${query ? `?${query}` : ""}`, { cache: "no-store" });
-        const payload = response.ok ? ((await response.json()) as SpendingProfitSummaryPayload) : emptySummary;
-        setSummary(payload || emptySummary);
-      } catch {
-        setSummary(emptySummary);
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [filters.from, filters.to, isSingleProjectScope, scopeProjectId]
-  );
+  const load = useCallback(async () => {
+    if (!scopeProjectId) {
+      setSummary(emptySummary);
+      setBudget(null);
+      setProject(null);
+      return;
+    }
+    setLoading(true);
+    try {
+      const search = new URLSearchParams({ projectId: scopeProjectId });
+      if (filters.from) search.set("from", filters.from);
+      if (filters.to) search.set("to", filters.to);
+      const query = search.toString();
+      const [summaryRes, budgetRes, projectsRes, reportsRes] = await Promise.all([
+        fetch(`/api/profit/summary?${query}`, { cache: "no-store" }),
+        fetch(`/api/budgets/summary?${query}`, { cache: "no-store" }),
+        fetch(`/api/projects?projectId=${encodeURIComponent(scopeProjectId)}`, { cache: "no-store" }),
+        fetch(`/api/drilling-reports?${query}`, { cache: "no-store" })
+      ]);
+      setSummary(summaryRes.ok ? (((await summaryRes.json()) as SpendingProfitSummaryPayload) ?? emptySummary) : emptySummary);
+      setBudget(budgetRes.ok ? ((await budgetRes.json()) as BudgetPayload) : null);
+      const projects = projectsRes.ok ? (((await projectsRes.json()) as { data?: ProjectInfo[] }).data ?? []) : [];
+      setProject(projects.find((entry) => entry.id === scopeProjectId) ?? null);
+      const reports = reportsRes.ok ? (((await reportsRes.json()) as { data?: Array<{ projectId?: string; approvalStatus?: string; totalMetersDrilled?: number }> }).data ?? []) : [];
+      setMetres(
+        reportsRes.ok
+          ? reports.filter((r) => r.projectId === scopeProjectId && r.approvalStatus === "APPROVED").reduce((sum, r) => sum + Number(r.totalMetersDrilled || 0), 0)
+          : null
+      );
+    } catch {
+      setSummary(emptySummary);
+      setBudget(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [filters.from, filters.to, scopeProjectId]);
 
   useEffect(() => {
-    void loadSummary();
-  }, [loadSummary]);
+    void load();
+  }, [load]);
 
-  const applyDatePreset = useCallback(
-    (days: number) => {
-      const end = new Date();
-      end.setUTCHours(0, 0, 0, 0);
-      const start = new Date(end);
-      start.setUTCDate(end.getUTCDate() - Math.max(days - 1, 0));
-      setFilters((current) => ({
-        ...current,
-        from: toDateIso(start),
-        to: toDateIso(end)
-      }));
-    },
-    [setFilters]
-  );
-
-  const margin = useMemo(() => {
-    if (summary.totals.totalRevenue <= 0) {
-      return 0;
-    }
-    return (summary.totals.totalProfit / summary.totals.totalRevenue) * 100;
-  }, [summary.totals.totalProfit, summary.totals.totalRevenue]);
-
-  const spendingHref = useMemo(() => {
-    const search = new URLSearchParams();
-    if (isSingleProjectScope) {
-      search.set("projectId", scopeProjectId);
-    }
-    if (filters.from) search.set("from", filters.from);
-    if (filters.to) search.set("to", filters.to);
-    const query = search.toString();
-    return query ? `/spending?${query}` : "/spending";
-  }, [filters.from, filters.to, isSingleProjectScope, scopeProjectId]);
-
-  const drillingWorkspaceHref = useMemo(() => {
-    const search = new URLSearchParams();
-    if (isSingleProjectScope) {
-      search.set("projectId", scopeProjectId);
-    }
-    if (filters.from) search.set("from", filters.from);
-    if (filters.to) search.set("to", filters.to);
-    search.set("view", "drilling-reports");
-    const query = search.toString();
-    return query ? `/spending?${query}` : "/spending?view=drilling-reports";
-  }, [filters.from, filters.to, isSingleProjectScope, scopeProjectId]);
-
-  const marginTone = useMemo<"good" | "warn" | "danger">(() => {
-    if (margin >= 40) return "good";
-    if (margin >= 15) return "warn";
-    return "danger";
-  }, [margin]);
-
-  const profitTone = useMemo<"good" | "danger">(
-    () => (summary.totals.totalProfit >= 0 ? "good" : "danger"),
-    [summary.totals.totalProfit]
-  );
-
+  const totals = summary.totals;
+  const margin = marginPercent(totals);
   const categories = useMemo(() => categoryRows(summary.costBreakdownByCategory), [summary.costBreakdownByCategory]);
+  const expenseShare = totals.totalRevenue > 0 ? (totals.totalExpenses / totals.totalRevenue) * 100 : null;
+  const series = useMemo(() => profitSeries(summary.profitTrend, summary.trendGranularity, trendBy), [summary.profitTrend, summary.trendGranularity, trendBy]);
+  const monthly = useMemo(() => profitSeries(summary.profitTrend, summary.trendGranularity, "month").slice(-6), [summary.profitTrend, summary.trendGranularity]);
+  const lines = useMemo(() => largestExpenseLines(budget?.classification?.rows ?? [], scopeProjectId), [budget, scopeProjectId]);
+  const health = budget ? budgetHealth(budget.totals) : null;
+  const rate = metres !== null ? revenuePerMetre(totals.totalRevenue, metres) : null;
 
-  const isFilteredEmpty = (filters.from || filters.to) && !hasData;
-
-  const cashFlowSankey = useMemo(() => {
-    const revenue = Math.max(0, summary.totals.totalRevenue);
-    const expenses = Math.max(0, summary.totals.totalExpenses);
-    const profit = summary.totals.totalProfit;
-    if (revenue <= 0 || expenses <= 0) {
-      return null;
-    }
-
-    return {
-      revenue,
-      expenses,
-      profit,
-      categories: summary.costBreakdownByCategory
-        .filter((entry) => entry.totalCost > 0)
-        .map((entry) => ({
-          name: entry.category,
-          value: entry.totalCost
-        }))
-    };
-  }, [summary.costBreakdownByCategory, summary.totals.totalExpenses, summary.totals.totalProfit, summary.totals.totalRevenue]);
+  const range =
+    filters.from || filters.to
+      ? `${formatPlodDate(filters.from) ?? "Start"} – ${formatPlodDate(filters.to) ?? formatLocalDay(new Date())}`
+      : project?.startDate
+        ? `${formatPlodDate(project.startDate)} – ${formatLocalDay(new Date())}`
+        : "All dates";
+  const sub = [project?.name, project?.client?.name, range].filter(Boolean).join(" · ");
+  const expensesHref = `/spending/expenses?${new URLSearchParams({ projectId: scopeProjectId, ...(filters.from ? { from: filters.from } : {}), ...(filters.to ? { to: filters.to } : {}) }).toString()}`;
+  const active = project?.status === "ACTIVE";
 
   return (
     <AccessGate denyBehavior="redirect"
       permission="finance:view"
-      fallback={
-        <Card title="Finance permission required">
-          <p className="text-sm text-ink-700">
-            Profit view is available to finance roles only.
-          </p>
-          <Link href={drillingWorkspaceHref} className="gf-btn-subtle mt-3 inline-flex">
-            Open drilling reports in {areaLabel}
-          </Link>
-        </Card>
-      }
+      fallback={<p className="cl-card p-5 text-[15px]">Profit is for finance roles only.</p>}
     >
-      <div className="gf-page-stack">
-        {!isSingleProjectScope ? (
-          <Card title="Select one project to continue">
-            <p className="text-sm text-ink-700">
-              {areaLabel} profit is project-first. Choose one project in the top bar to view project profit and margin.
-            </p>
-          </Card>
-        ) : (
-          density === "detailed" ? (
-          <section className="gf-section">
-            <Card
-              title="Project profit view"
-              subtitle="Operational finance view for the locked project."
-              action={
-                <Link href={spendingHref} className="gf-btn-primary" data-testid="see-all-expenses">
-                  See all expenses
-                </Link>
-              }
-            >
-              <div className="gf-kpi-grid-primary">
-                <MetricCard label="Revenue" value={formatCurrency(summary.totals.totalRevenue)} />
-                <MetricCard label="Expenses" value={formatCurrency(summary.totals.totalExpenses)} />
-                <MetricCard label="Profit" value={formatCurrency(summary.totals.totalProfit)} tone={profitTone} />
-                <MetricCard label="Margin" value={formatPercent(margin)} tone={marginTone} />
-              </div>
-            </Card>
-
-            <Card
-              title="Cash flow by category"
-              subtitle="Revenue to expenses and profit, with expense category breakdown."
-            >
-              {!cashFlowSankey ? (
-                <p className="text-sm text-ink-600">No cash-flow category data available in this scope.</p>
-              ) : (
-                <SpendingProfitFlowChart
-                  revenue={cashFlowSankey.revenue}
-                  expenses={cashFlowSankey.expenses}
-                  profit={cashFlowSankey.profit}
-                  categories={cashFlowSankey.categories}
-                />
-              )}
-            </Card>
-
-            <Card
-              title="Profit trend over time"
-              subtitle={summary.trendGranularity === "day" ? "Grouped by day" : "Grouped by month"}
-              action={
-                <button
-                  type="button"
-                  onClick={() => void loadSummary(true)}
-                  className="gf-btn-subtle inline-flex items-center gap-1"
-                >
-                  <RotateCw size={13} className={refreshing ? "animate-spin" : ""} />
-                  Refresh
-                </button>
-              }
-            >
-              {loading ? (
-                <p className="text-sm text-ink-600">Loading profit trend...</p>
-              ) : !hasData ? (
-                <AnalyticsEmptyState
-                  variant={isFilteredEmpty ? "filtered-empty" : "no-data"}
-                  moduleHint="Create drilling reports and recognized project operations records to populate profit trend."
-                  onClearFilters={resetFilters}
-                  onLast30Days={() => applyDatePreset(30)}
-                  onLast90Days={() => applyDatePreset(90)}
-                />
-              ) : (
-                <LineTrendChart
-                  data={summary.profitTrend.map((entry) => ({
-                    bucketStart: entry.bucketStart,
-                    label: entry.label,
-                    profit: entry.profit
-                  }))}
-                  xKey="label"
-                  yKey="profit"
-                  color="#15803d"
-                />
-              )}
-            </Card>
-          </section>
-          ) : (
-          <section className="gf-page-stack" data-testid="profit-simple">
-            <div className="rounded-card bg-white p-5 shadow-card">
-              <p className="text-sm font-medium text-clear-muted">Profit</p>
-              <p
-                className={`mt-1 text-5xl font-semibold tabular-nums tracking-tight ${summary.totals.totalProfit >= 0 ? "text-clear-text" : "text-[#d70015]"}`}
-                data-testid="profit-hero"
-              >
-                {loading ? "..." : formatCurrency(summary.totals.totalProfit)}
-              </p>
-              <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
-                <div>
-                  <dt className="text-clear-muted">Revenue</dt>
-                  <dd className="text-lg font-semibold tabular-nums text-clear-text">{formatCurrency(summary.totals.totalRevenue)}</dd>
-                </div>
-                <div>
-                  <dt className="text-clear-muted">Expenses</dt>
-                  <dd className="text-lg font-semibold tabular-nums text-clear-text">{formatCurrency(summary.totals.totalExpenses)}</dd>
-                </div>
-              </dl>
-            </div>
-
-            <div className="rounded-card bg-white p-5 shadow-card">
-              <h3 className="text-base font-semibold text-clear-text">Where the money went</h3>
-              {categories.length === 0 ? (
-                <p className="mt-2 text-sm text-clear-muted">No expense categories in this scope yet.</p>
-              ) : (
-                <ul className="mt-2 divide-y divide-clear-hairline/60" data-testid="category-list">
-                  {categories.map((row) => (
-                    <li key={row.category} className="flex items-center justify-between gap-3 py-3 text-sm">
-                      <span className="text-clear-text">{row.category}</span>
-                      <span className="tabular-nums text-clear-text">
-                        {formatCurrency(row.totalCost)} <span className="text-clear-muted">· {formatPercent(row.share)}</span>
-                      </span>
-                    </li>
+      {!scopeProjectId ? (
+        <>
+          <ClearPageHeader title="Profit" sub={`Choose one project in Scope · ${areaLabel}`} />
+          <p className="cl-card p-6 text-[15px] text-clear-muted">Profit is shown one project at a time. Pick a project in the Scope box to see its revenue, expenses and profit.</p>
+        </>
+      ) : (
+        <>
+          <div className="hidden lg:block">
+            <ClearPageHeader title="Profit" sub={loading && !project ? "Loading..." : sub} />
+            <ProfitKpis revenue={totals.totalRevenue} expenses={totals.totalExpenses} profit={totals.totalProfit} margin={margin} />
+            {density === "detailed" ? null : (
+              <section data-testid="profit-simple" className="cl-card mt-[18px] flex gap-12 px-7 py-[26px]">
+                <div className="min-w-0 flex-1">
+                  <div className="cl-h-title">Where the money went</div>
+                  <div className="cl-sub mb-1.5">Expenses by category</div>
+                  {categories.length === 0 ? <p className="cl-sub mt-3">No expenses recorded for this project yet.</p> : null}
+                  {categories.map((row, index) => (
+                    <ClearHBar key={row.category} label={row.category} value={row.totalCost} percent={row.share} colour={CLEAR_CATEGORY_COLOURS[index % CLEAR_CATEGORY_COLOURS.length]} />
                   ))}
-                </ul>
-              )}
-            </div>
+                </div>
+                <div className="w-px bg-[#ededf0]" />
+                <div className="flex w-[300px] flex-col justify-center gap-3.5">
+                  <div className="cl-sub">
+                    {expenseShare !== null ? `Expenses are ${expenseShare.toFixed(1)}% of revenue. ` : ""}Posted costs only; unposted commitments are not included.
+                  </div>
+                  <Link href={expensesHref} className="cl-btn" data-testid="see-all-expenses">
+                    See all expenses
+                  </Link>
+                </div>
+              </section>
+            )}
+            {density === "detailed" ? (
+              <section data-testid="profit-detailed">
+                <div className="mt-[18px] grid grid-cols-[2fr_1fr] gap-[18px]">
+                  <div className="cl-card px-6 py-[22px]">
+                    <div className="flex items-center justify-between">
+                      <div className="cl-h-title">Profit by month</div>
+                      <div className="cl-seg" role="radiogroup" aria-label="Group profit by">
+                        {(["week", "month"] as const).map((by) => (
+                          <button key={by} type="button" role="radio" aria-checked={trendBy === by} onClick={() => setTrendBy(by)} disabled={by === "week" && summary.trendGranularity !== "day"}>
+                            {by === "week" ? "Week" : "Month"}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="mt-2">
+                      <ClearAreaChart values={series.map((point) => point.cumulative)} />
+                    </div>
+                    <div className="flex justify-between px-1.5 text-xs text-clear-muted">
+                      {axisLabels(series.map((point) => point.label)).map((label, i) => (
+                        <span key={`${label}-${i}`}>{label}</span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="cl-card px-6 py-[22px]">
+                    <div className="cl-h-title">Expenses by category</div>
+                    {categories.length === 0 ? (
+                      <p className="cl-sub mt-3">No expenses recorded yet.</p>
+                    ) : (
+                      <div className="mt-3 flex items-center gap-[18px]">
+                        <ClearDonut parts={categories.map((row, i) => ({ share: row.share, colour: CLEAR_CATEGORY_COLOURS[i % CLEAR_CATEGORY_COLOURS.length] }))} />
+                        <div className="space-y-2.5 text-[15px]">
+                          {categories.map((row, i) => (
+                            <div key={row.category} className="flex items-center gap-1.5">
+                              <span className="cl-dot" style={{ background: CLEAR_CATEGORY_COLOURS[i % CLEAR_CATEGORY_COLOURS.length] }} /> {row.category}{" "}
+                              <b className="cl-num">{formatCurrency(row.totalCost)}</b>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-[18px] grid grid-cols-3 gap-[18px]">
+                  <div className="cl-card px-6 py-[22px]">
+                    <div className="cl-h-title">Revenue vs expenses</div>
+                    <div className="mt-2.5">
+                      <ClearBarsChart a={monthly.map((p) => p.revenue)} b={monthly.map((p) => p.expenses)} labels={monthly.map((p) => p.label)} />
+                    </div>
+                    <div className="flex gap-4 text-[13px] text-clear-muted">
+                      <span className="flex items-center gap-1.5">
+                        <span className="cl-dot" style={{ background: "#0071E3" }} /> Revenue
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="cl-dot" style={{ background: "#C7C7CC" }} /> Expenses
+                      </span>
+                    </div>
+                  </div>
+                  <div className="cl-card px-6 py-[22px]">
+                    <div className="cl-h-title">Largest expense lines</div>
+                    {lines.length === 0 ? <p className="cl-sub mt-3">No expense lines yet.</p> : null}
+                    {lines.map((line) => (
+                      <div key={line.id} className="mt-0.5 flex justify-between gap-3 border-t border-[#ededf0] py-[11px] text-[15px]">
+                        <div className="min-w-0">
+                          <div className="truncate">{line.label}</div>
+                          <div className="cl-sub" style={{ fontSize: 13 }}>
+                            {line.date}
+                          </div>
+                        </div>
+                        <b className="cl-num">{formatCurrency(line.amount)}</b>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="cl-card px-6 py-[22px]">
+                    <div className="cl-h-title">Budget health</div>
+                    {health && health.budget > 0 ? (
+                      <>
+                        <div className="cl-sub mb-3.5 mt-0.5">Budget {formatCurrency(health.budget)} · {range}</div>
+                        <div className="h-3 rounded-full bg-[#ededf0]">
+                          <div className="h-3 rounded-full" style={{ width: `${health.percent}%`, background: health.tone === "green" ? "#34C759" : health.tone === "amber" ? "#FF9F0A" : "#FF3B30" }} />
+                        </div>
+                        <div className="cl-num mt-2 flex justify-between">
+                          <span>{formatCurrency(health.used)} used</span>
+                          <span className="cl-sub">{health.left >= 0 ? `${formatCurrency(health.left)} left` : `${formatCurrency(-health.left)} over`}</span>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="cl-sub mb-3.5 mt-0.5">No budget set for this project</div>
+                        <span className="cl-pill amber">Add a budget to check the whole job</span>
+                      </>
+                    )}
+                    <div className="mt-5 flex gap-[18px]">
+                      <div>
+                        <div className="cl-cap">Metres</div>
+                        <div className="cl-num text-2xl font-semibold">{metres === null ? "—" : formatNumber(metres)}</div>
+                      </div>
+                      <div>
+                        <div className="cl-cap">Rate</div>
+                        <div className="cl-num text-2xl font-semibold">{rate === null ? "—" : `${formatCurrency(Math.round(rate))}/m`}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            ) : null}
+          </div>
 
-            <Link href={spendingHref} className="gf-btn-primary w-full justify-center" data-testid="see-all-expenses">
-              See all expenses
-            </Link>
+          <section data-testid="profit-phone" className="lg:hidden">
+            <div className="cl-sub mt-2 flex items-center gap-1.5">
+              {project?.name ?? "Project"}
+              {project ? (
+                <>
+                  <span className="cl-dot ml-1" style={{ background: active ? "#34C759" : "#C7C7CC" }} /> {active ? "Active" : project.status.charAt(0) + project.status.slice(1).toLowerCase()}
+                </>
+              ) : null}
+            </div>
+            <h1 className="cl-h-large mb-3.5 mt-0.5">Profit</h1>
+            <div className="cl-card p-[22px]" data-testid="profit-hero">
+              <div className="cl-cap">Profit</div>
+              <div className="cl-num my-1 text-[46px] font-semibold leading-tight tracking-[-0.03em]">{formatCurrency(totals.totalProfit)}</div>
+              {margin !== null ? <span className={`cl-pill ${marginTone(margin)}`}>{margin.toFixed(1)}% margin</span> : null}
+              <div className="mt-5 flex gap-3">
+                <div className="flex-1">
+                  <div className="cl-cap">Revenue</div>
+                  <div className="cl-num text-[22px] font-semibold">{formatCurrency(totals.totalRevenue)}</div>
+                </div>
+                <div className="flex-1">
+                  <div className="cl-cap">Expenses</div>
+                  <div className="cl-num text-[22px] font-semibold">{formatCurrency(totals.totalExpenses)}</div>
+                </div>
+              </div>
+            </div>
+            <div className="cl-card mt-3.5 p-5">
+              <div className="cl-h-title">Where the money went</div>
+              {categories.length === 0 ? <p className="cl-sub mt-3">No expenses recorded for this project yet.</p> : null}
+              {categories.map((row, index) => (
+                <ClearHBar key={row.category} label={row.category} value={row.totalCost} percent={row.share} colour={CLEAR_CATEGORY_COLOURS[index % CLEAR_CATEGORY_COLOURS.length]} />
+              ))}
+              <div className="cl-sub mt-1.5" style={{ fontSize: 14 }}>
+                Total expenses {formatCurrency(totals.totalExpenses)}
+                {expenseShare !== null ? ` · ${expenseShare.toFixed(1)}% of revenue` : ""}
+              </div>
+            </div>
+            <div className="mt-4">
+              <Link href={expensesHref} className="cl-btn grey lg" style={{ fontSize: 16 }} data-testid="see-all-expenses">
+                See all expenses
+              </Link>
+            </div>
           </section>
-          )
-        )}
-      </div>
+        </>
+      )}
     </AccessGate>
   );
 }
 
-function toDateIso(value: Date) {
-  return value.toISOString().slice(0, 10);
+/** The three mockup cards: Revenue, Expenses, and Profit in the dark hero card with its margin pill. */
+function ProfitKpis({ revenue, expenses, profit, margin }: { revenue: number; expenses: number; profit: number; margin: number | null }) {
+  const card = (caption: string, value: number, hero = false, extra: React.ReactNode = null) => (
+    <div className={`cl-card flex-1 px-6 py-[22px] ${hero ? "bg-[#1d1d1f] text-white" : ""}`}>
+      <div className="cl-cap" style={hero ? { color: "#aaa" } : undefined}>
+        {caption}
+      </div>
+      <div className="cl-num mt-1.5 text-4xl font-semibold tracking-[-0.03em]">{formatCurrency(value)}</div>
+      {extra}
+    </div>
+  );
+  return (
+    <div className="flex gap-[18px]">
+      {card("Revenue", revenue)}
+      {card("Expenses", expenses)}
+      {card("Profit", profit, true, margin !== null ? <div className="mt-1.5"><span className={`cl-pill ${marginTone(margin)}`}>{margin.toFixed(1)}% margin</span></div> : null)}
+    </div>
+  );
+}
+
+/** At most six evenly spaced axis labels (the mockup shows Feb, Apr, Jun, ...). */
+function axisLabels(labels: string[]): string[] {
+  if (labels.length <= 6) return labels;
+  const step = Math.ceil(labels.length / 6);
+  return labels.filter((_, i) => i % step === 0 || i === labels.length - 1);
 }
