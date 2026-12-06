@@ -196,7 +196,7 @@ export default function ClientsPage() {
           </Card>
         ) : (
           <>
-            <section className="grid gap-3 md:grid-cols-3">
+            <section className="grid gap-4 md:grid-cols-3">
               <MetricCard label={isScoped ? "Clients in Scope" : "Total Clients"} value={String(clients.length)} />
               <MetricCard
                 label="Clients with Active Projects"

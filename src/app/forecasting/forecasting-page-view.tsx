@@ -681,7 +681,7 @@ export default function ForecastingPage() {
           }}
         />
 
-        <section className="grid gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <section className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
           <MetricCard
             label="Current 7-Day Profit"
             value={formatCurrency(baselineTotals.profit7)}
@@ -714,7 +714,7 @@ export default function ForecastingPage() {
           />
         </section>
 
-        <section className="grid gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <section className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
           <MetricCard label="Simulated 7-Day Revenue" value={formatCurrency(simulation.forecast7Revenue)} tone="good" />
           <MetricCard label="Simulated 7-Day Expenses" value={formatCurrency(simulation.forecast7Expenses)} tone="warn" />
           <MetricCard label="Simulated 7-Day Margin" value={formatPercent(simulation.margin7)} />
