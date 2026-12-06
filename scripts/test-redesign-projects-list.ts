@@ -32,16 +32,24 @@ assert.match(page, /moneyVisible \? fetch\(`\/api\/revenue\/summary/, "revenue e
 assert.match(page, /moneyVisible \? fetch\(`\/api\/expenses\/analytics/, "expense analytics endpoint only with money access");
 assert.equal((page.match(/\/api\/revenue\/summary/g) ?? []).length, 1);
 assert.equal((page.match(/\/api\/expenses\/analytics/g) ?? []).length, 1);
-// 2. every place that formats a money value sits inside a moneyVisible branch
-const lines = page.split("\n");
-lines.forEach((line, i) => {
-  if (!/formatCurrency\(|formatProjectContractRateDisplay\(/.test(line) || /^import /.test(line)) return;
-  const window = lines.slice(Math.max(0, i - 40), i + 1).join("\n");
-  assert.match(window, /moneyVisible/, `line ${i + 1} formats money outside a moneyVisible branch: ${line.trim()}`);
-});
+// 2. every place that formats a money value sits inside a moneyVisible branch (the page, and the gated module it renders the list money
+//    through since the launch release: src/app/projects/projects-money-view.tsx, rendered per role in test-projects-page-money-gate.ts)
+const moneyView = readFileSync("src/app/projects/projects-money-view.tsx", "utf8");
+for (const [file, source] of [["page.tsx", page], ["projects-money-view.tsx", moneyView]] as const) {
+  const lines = source.split("\n");
+  lines.forEach((line, i) => {
+    if (!/formatCurrency\(|formatProjectContractRateDisplay\(/.test(line) || /^import /.test(line)) return;
+    const window = lines.slice(Math.max(0, i - 40), i + 1).join("\n");
+    assert.match(window, /moneyVisible/, `${file} line ${i + 1} formats money outside a moneyVisible branch: ${line.trim()}`);
+  });
+}
 // 3. no hidden or missing value is formatted as a zero stand-in for a viewer without money
-assert.match(page, /\.\.\.\(moneyVisible \? \["Revenue", "Cost", "Profit"\] : \["Last plod"\]\)/, "register: money columns only with money access");
-assert.match(page, /moneyVisible && density === "detailed"/, "revenue / cost / profit tiles: money access and Detailed only");
+const registerInPage = /\.\.\.\(moneyVisible \? \["Revenue", "Cost", "Profit"\] : \["Last plod"\]\)/.test(page);
+const registerViaModule = /\.\.\.projectRegisterMoneyColumns\(moneyVisible\)/.test(page) && /return moneyVisible \? \["Revenue", "Cost", "Profit"\] : \["Last plod"\];/.test(moneyView);
+assert.ok(registerInPage || registerViaModule, "register: money columns only with money access");
+const tilesInPage = /moneyVisible && density === "detailed"/.test(page);
+const tilesViaModule = /<ProjectMoneyMetricCards moneyVisible=\{moneyVisible\}/.test(page) && /moneyVisible && density === "detailed"/.test(moneyView);
+assert.ok(tilesInPage || tilesViaModule, "revenue / cost / profit tiles: money access and Detailed only");
 assert.match(page, /\.\.\.\(moneyVisible \? \[\["Contract rate"/, "project profile: contract rate row only with money access");
 // 4. cards: name, client, rig, last plod date, metres, and the plod action
 for (const needle of ["Last plod", "Metres", "Log today&apos;s plod", "data-testid=\"project-cards\"", "canLogPlod"]) assert.ok(page.includes(needle), needle);
