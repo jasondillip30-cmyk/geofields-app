@@ -390,7 +390,7 @@ export default function InventoryExpensesPage() {
                       const primaryMovement = expense.inventoryMovements[0] || null;
                       const contextLink = deriveExpenseContextLink(expense);
                       return (
-                        <article key={expense.id} className="rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-2">
+                        <article key={expense.id} className="rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3">
                           <div className="flex flex-wrap items-center gap-2">
                             <ExpenseQueueStatusBadge status={status} />
                             <p className="text-sm font-semibold text-ink-900">{deriveExpenseTitle(expense)}</p>
@@ -400,7 +400,7 @@ export default function InventoryExpensesPage() {
                             {formatCurrency(expense.amount)}
                             <span className="ml-1 font-normal text-slate-600">• {deriveExpenseSource(expense)}</span>
                           </p>
-                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0">
                             <button
                               type="button"
                               onClick={(event) => {
@@ -416,20 +416,20 @@ export default function InventoryExpensesPage() {
                                 setSelectedExpenseId(expense.id);
                                 setExpenseModalOpen(true);
                               }}
-                              className="gf-btn-primary px-2.5 py-1 text-[11px]"
+                              className="gf-btn-subtle inline-flex min-h-11 items-center text-sm text-brand-700 underline"
                             >
                               Review Expense
                             </button>
                             {primaryMovement?.id ? (
                               <Link
                                 href={`/inventory/stock-movements?movementId=${encodeURIComponent(primaryMovement.id)}`}
-                                className="gf-btn-secondary px-2.5 py-1 text-[11px]"
+                                className="gf-btn-subtle inline-flex min-h-11 items-center text-sm text-brand-700 underline"
                               >
                                 Open Movement
                               </Link>
                             ) : null}
                             {contextLink ? (
-                              <Link href={contextLink.href} className="gf-btn-secondary px-2.5 py-1 text-[11px]">
+                              <Link href={contextLink.href} className="gf-btn-subtle inline-flex min-h-11 items-center text-sm text-brand-700 underline">
                                 View Context
                               </Link>
                             ) : null}
