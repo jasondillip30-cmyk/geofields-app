@@ -15,7 +15,8 @@ export function ClearPageHeader({
   eyebrow,
   controls = true,
   dates = true,
-  viewSwitch = true
+  viewSwitch = true,
+  className
 }: {
   title: ReactNode;
   sub?: ReactNode;
@@ -24,9 +25,10 @@ export function ClearPageHeader({
   controls?: boolean;
   dates?: boolean;
   viewSwitch?: boolean;
+  className?: string;
 }) {
   return (
-    <div className="mb-[22px] flex items-center justify-between gap-4" data-testid="clear-page-header">
+    <div className={`mb-[22px] flex items-center justify-between gap-4 ${className ?? ""}`} data-testid="clear-page-header">
       <div className="min-w-0">
         {back ? (
           <Link href={back.href} className="cl-sub mb-1 flex items-center gap-1">

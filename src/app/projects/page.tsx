@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AccessGate } from "@/components/layout/access-gate";
 import { FilterScopeBanner, hasActiveScopeFilters } from "@/components/layout/filter-scope-banner";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
-import dynamic from "next/dynamic";
 
 import { useRole } from "@/components/layout/role-provider";
 import { useViewDensity } from "@/components/layout/view-density-provider";
@@ -14,14 +13,12 @@ import { Badge } from "@/components/ui/badge";
 import { Card, MetricCard } from "@/components/ui/card";
 import { pageMoneyVisible } from "@/lib/cost-visibility-pages";
 import { canAccess } from "@/lib/auth/permissions";
-import { formatPlodDate, latestPlodDateByProject } from "@/lib/projects-list";
+import { formatLocalDay, formatPlodDate, latestPlodDateByProject, projectRigLine } from "@/lib/projects-list";
+import { ClearPageHeader } from "@/components/clear/page-header";
 import { DataTable } from "@/components/ui/table";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 import { formatProjectContractRateDisplay } from "@/lib/project-contract-display";
 
-const PlodEntry = dynamic(() =>
-  import("@/app/spending/spending-drilling-entry-modal").then((module) => module.SpendingDrillingEntryModal)
-);
 
 interface ClientOption {
   id: string;
@@ -69,8 +66,8 @@ export default function ProjectsPage() {
   // is never shown a revenue, cost or profit figure (or a $0 stand-in for one).
   const moneyVisible = pageMoneyVisible(role, costsVisible === true);
   const canLogPlod = Boolean(role) && canAccess(role!, "drilling:submit");
-  const [plodProjectId, setPlodProjectId] = useState<string | null>(null);
-  const [plodNotice, setPlodNotice] = useState<string | null>(null);
+  // The crew list (mockup landing-phone / landing-desktop): someone who logs plods, sees no money and does not run projects.
+  const crewList = canLogPlod && !moneyVisible && !canAccess(role!, "projects:manage");
   const [lastPlodByProject, setLastPlodByProject] = useState<Map<string, string>>(new Map());
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [clients, setClients] = useState<ClientOption[]>([]);
@@ -290,7 +287,14 @@ export default function ProjectsPage() {
 
   return (
     <AccessGate denyBehavior="redirect" permission="projects:view">
-      <div className="gf-page-stack">
+      <div className={crewList ? "mx-auto w-full lg:w-[720px]" : "gf-page-stack"}>
+        <ClearPageHeader
+          title="Projects"
+          sub={crewList ? <>Pick a project to log today&apos;s plod · {formatLocalDay(new Date())}</> : `${projects.length} ${projects.length === 1 ? "project" : "projects"} · ${formatLocalDay(new Date())}`}
+          controls={!crewList}
+          dates={!crewList}
+          className={crewList ? "mt-2 lg:mt-0" : undefined}
+        />
         <FilterScopeBanner
           filters={filters}
           projectLabel={selectedProject?.name || null}
@@ -306,7 +310,46 @@ export default function ProjectsPage() {
           </p>
         ) : null}
 
-        {isSingleProjectScope ? (
+        {crewList ? (
+          <section aria-label="Projects" data-testid="crew-project-list" className="-mt-2">
+            {loading ? <p className="cl-sub mt-3">Loading projects...</p> : null}
+            {!loading && projectPerformanceRows.length === 0 ? <p className="cl-sub mt-3">No projects yet.</p> : null}
+            {!loading
+              ? projectPerformanceRows.map((row, index) => {
+                  const lastPlod = formatPlodDate(lastPlodByProject.get(row.project.id));
+                  const active = row.project.status === "ACTIVE";
+                  return (
+                    <article key={row.project.id} className="cl-card mt-3 px-5 py-[18px]">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <Link href={`/projects/${row.project.id}`} className="cl-h-title block">
+                            {row.project.name}
+                          </Link>
+                          <p className="cl-sub" style={{ fontSize: 14 }}>
+                            {projectRigLine(row.project) || "-"}
+                          </p>
+                        </div>
+                        <span className={active ? "cl-pill green mt-0.5" : "cl-pill mt-0.5"}>
+                          {active ? <span className="cl-dot" style={{ width: 6, height: 6 }} /> : null}
+                          {formatStatus(row.project.status)}
+                        </span>
+                      </div>
+                      <div className="mt-3.5 flex items-center justify-between gap-3">
+                        <span className="cl-sub" style={{ fontSize: 14 }}>
+                          {lastPlod ? `Last plod ${lastPlod}` : "No plod yet"}
+                        </span>
+                        {row.project.status !== "COMPLETED" ? (
+                          <Link href={`/plod?projectId=${encodeURIComponent(row.project.id)}`} className={index === 0 ? "cl-btn" : "cl-btn grey"} style={{ height: 42 }}>
+                            Log today&apos;s plod
+                          </Link>
+                        ) : null}
+                      </div>
+                    </article>
+                  );
+                })
+              : null}
+          </section>
+        ) : isSingleProjectScope ? (
           <Card
             title="Project profile"
             action={
@@ -421,11 +464,6 @@ export default function ProjectsPage() {
               </section>
             </AccessGate>
 
-            {plodNotice ? (
-              <p role="status" className="rounded-card bg-[#34c759]/15 px-4 py-3 text-sm font-medium text-[#248a3d]">
-                {plodNotice}
-              </p>
-            ) : null}
             {density === "simple" ? (
               <section aria-label="Projects" data-testid="project-cards" className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {loading ? <p className="text-sm text-ink-600">Loading projects...</p> : null}
@@ -464,16 +502,13 @@ export default function ProjectsPage() {
                             </p>
                           ) : null}
                           {canLogPlod && row.project.status !== "COMPLETED" ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPlodNotice(null);
-                                setPlodProjectId(row.project.id);
-                              }}
-                              className={index === 0 ? "gf-btn-primary min-h-12 w-full text-base" : "gf-btn-secondary min-h-12 w-full text-base"}
+                            <Link
+                              href={`/plod?projectId=${encodeURIComponent(row.project.id)}`}
+                              className={index === 0 ? "cl-btn" : "cl-btn grey"}
+                              style={{ width: "100%" }}
                             >
                               Log today&apos;s plod
-                            </button>
+                            </Link>
                           ) : null}
                         </article>
                       );
@@ -549,18 +584,6 @@ export default function ProjectsPage() {
               )}
             </Card>
             )}
-            {plodProjectId ? (
-              <PlodEntry
-                open
-                projectId={plodProjectId}
-                reportsHref={`/spending?view=drilling-reports&projectId=${plodProjectId}`}
-                onClose={() => setPlodProjectId(null)}
-                onSaved={() => {
-                  setPlodNotice("Plod submitted for approval.");
-                  void loadAll();
-                }}
-              />
-            ) : null}
           </>
         )}
       </div>

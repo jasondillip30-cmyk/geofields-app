@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { formatPlodDate, latestPlodDateByProject } from "../src/lib/projects-list";
+import { formatPlodDate, formatLocalDay, latestPlodDateByProject, projectRigLine } from "../src/lib/projects-list";
 
 // dates as "2 Dec 2026"
 assert.equal(formatPlodDate("2026-12-02"), "2 Dec 2026");
@@ -46,7 +46,19 @@ assert.match(page, /\.\.\.\(moneyVisible \? \[\["Contract rate"/, "project profi
 // 4. cards: name, client, rig, last plod date, metres, and the plod action
 for (const needle of ["Last plod", "Metres", "Log today&apos;s plod", "data-testid=\"project-cards\"", "canLogPlod"]) assert.ok(page.includes(needle), needle);
 assert.match(page, /density === "simple" \?/, "Simple (and every phone) shows the cards; Detailed keeps the register");
-// 5. only the first card is the solid black button; the rest are the grey pill
-assert.match(page, /index === 0 \? "gf-btn-primary[^"]*" : "gf-btn-secondary/);
+// 5. only the first card is the solid blue button (mockup .btn); the rest are the grey pill (.btn.grey)
+assert.match(page, /index === 0 \? "cl-btn" : "cl-btn grey"/);
+
+// REWORK (mockup landing-phone / landing-desktop): the crew list. Header "Projects" + "Pick a project to log today's plod · <today>", one card per
+// project (name, client · rigs, Active pill, "Last plod <date>", Log today's plod), a 720px column on laptop, and the button opens the /plod page.
+assert.equal(formatLocalDay(new Date(2026, 11, 5, 21, 30)), "5 Dec 2026", "today in the viewer's own zone, not UTC");
+assert.equal(projectRigLine({ client: { name: "Northstar Mining" }, assignedRig: { rigCode: "GF-RIG-001" }, backupRig: { rigCode: "GF-RIG-006" } }), "Northstar Mining · GF-RIG-001 · GF-RIG-006");
+assert.equal(projectRigLine({ client: null, assignedRig: { rigCode: "GF-RIG-002" }, backupRig: null }), "GF-RIG-002");
+assert.match(page, /data-testid="crew-project-list"/);
+assert.match(page, /Pick a project to log today&apos;s plod · \{formatLocalDay\(new Date\(\)\)\}/);
+assert.match(page, /lg:w-\[720px\]/);
+assert.match(page, /href=\{`\/plod\?projectId=\$\{/, "Log today's plod opens the plod page");
+assert.doesNotMatch(page, /<PlodEntry/, "no modal plod form on the list any more");
+assert.match(page, /<ClearPageHeader/);
 
 console.log("redesign projects list: ok");

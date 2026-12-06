@@ -21,3 +21,19 @@ export function latestPlodDateByProject(reports: ReadonlyArray<{ projectId?: unk
   }
   return latest;
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "5 Dec 2026" for a moment in the viewer's own time zone (the header's "today"). */
+export function formatLocalDay(value: Date): string {
+  return `${value.getDate()} ${MONTHS[value.getMonth()]} ${value.getFullYear()}`;
+}
+
+/** The card sub line in the mockup: "Client · RIG-A · RIG-B" (assigned, then backup rig), skipping what is missing. */
+export function projectRigLine(project: {
+  client?: { name?: string | null } | null;
+  assignedRig?: { rigCode?: string | null } | null;
+  backupRig?: { rigCode?: string | null } | null;
+}): string {
+  return [project.client?.name, project.assignedRig?.rigCode, project.backupRig?.rigCode].filter((part): part is string => Boolean(part)).join(" · ");
+}
