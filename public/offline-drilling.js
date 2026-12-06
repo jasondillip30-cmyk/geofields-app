@@ -48,6 +48,14 @@ const queueKey = (owner, id) => "report:" + owner + ":" + id;
 const draftKey = (owner) => "draft:" + owner;
 const ownedBy = () => localStorage.getItem(ownerKey);
 const message = (text) => { byId("message").textContent = text; };
+// Scout F-RA9 / F-RA10 / F-RA11: the same plain words the server uses (src/lib/plod-guards.ts; test-mc-redesign-plod-offline pins them equal).
+const EMPTY_PLOD_WORDS = "Nothing to submit yet. Enter the metres drilled or the hours for this shift.";
+const ALREADY_LOGGED_WORDS = "Already logged for this shift. Open it to edit.";
+function emptyPlodWords(payload) {
+  const metres = Math.max(0, Number(payload.toMeter) - Number(payload.fromMeter)) || 0;
+  const hours = [payload.workHours, payload.standbyHours, payload.delayHours].map((value) => Number(value) || 0);
+  return metres > 0 || hours.some((value) => value > 0) ? null : EMPTY_PLOD_WORDS;
+}
 const draftConflict = "This draft changed in another tab. Reopen it to get the latest saved version.";
 
 function reportFields() {
@@ -384,8 +392,12 @@ async function sync() {
           } });
         message(result.replayed ? "Gevro already received this report. No duplicate was created." : "Report submitted for approval.");
       } else if ([400, 404, 409, 422].includes(response.status)) {
-        await save(queueKey(owner, row.id), { ...row, status: "review", error: result?.message || "Review this report online." });
+        // Scout F-RA11: the report stays whole in the queue as "review" (never retried by sync(), never dropped) with the server's words
+        // (empty plod, already logged for this shift, ...). A 400 or 409 is about this one report, so the next waiting report still goes out.
+        await save(queueKey(owner, row.id), { ...row, status: "review",
+          error: result?.message || (response.status === 409 ? ALREADY_LOGGED_WORDS : "Review this report online.") });
         message("A saved report needs review. No data was discarded.");
+        if (response.status === 400 || response.status === 409) continue;
         break;
       } else if (response.status === 401 || response.status === 403) {
         message("Sign in online with the same account to send your saved reports.");
@@ -436,6 +448,11 @@ reportForm.addEventListener("submit", async (event) => {
   };
   if (!payload.holeNumber || payload.toMeter < payload.fromMeter || (payload.delayHours > 0 && !payload.delayReasonCategory)) {
     byId("save-status").textContent = "Check the hole number and depths. Choose a delay reason if you entered delay hours.";
+    return;
+  }
+  const emptyWords = emptyPlodWords(payload);
+  if (emptyWords) {
+    byId("save-status").textContent = emptyWords;
     return;
   }
   const button = reportForm.querySelector("[type=submit]");

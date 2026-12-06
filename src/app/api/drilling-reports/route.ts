@@ -249,11 +249,15 @@ async function handlePOST(request: NextRequest) {
       { status: 400 }
     );
   }
-  // Scout F-RA9 / F-RA10 (online submits; an offline sync keeps its own replay rules): no empty plod, one plod per date + shift + hole.
-  if (!offlineScope) {
+  // Scout F-RA9 / F-RA10 / F-RA11: no empty plod, one plod per date + shift + hole - on the online submit AND on an offline sync with a new
+  // Idempotency-Key (a same-key replay already returned above, so it never reaches this check). An offline sync ignores totalMetersDrilled
+  // and measures the plod by its depths, as the insert below does.
+  {
+    const metres = offlineScope
+      ? Math.max(0, toNumber(body?.toMeter) - toNumber(body?.fromMeter))
+      : toNumber(body?.totalMetersDrilled) > 0 ? toNumber(body?.totalMetersDrilled) : Math.max(0, toNumber(body?.toMeter) - toNumber(body?.fromMeter));
     const emptyMessage = emptyPlodMessage({
-      metres: toNumber(body?.totalMetersDrilled) > 0 ? toNumber(body?.totalMetersDrilled) : Math.max(0, toNumber(body?.toMeter) - toNumber(body?.fromMeter)),
-      workHours: toNumber(body?.workHours), standbyHours: toNumber(body?.standbyHours), delayHours
+      metres, workHours: toNumber(body?.workHours), standbyHours: toNumber(body?.standbyHours), delayHours
     });
     if (emptyMessage) return NextResponse.json({ message: emptyMessage }, { status: 400 });
     const existingReportId = await findDuplicatePlodId({ projectId, holeNumber, date, shift: shift.value });

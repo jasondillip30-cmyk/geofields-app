@@ -119,6 +119,7 @@
     "scripts/test-mc-redesign-sentinel.ts": "multi-company test (Redesign A Sentinel R1): base client seeds members, a project and a drilling summary to probe billableAmount on /api/drilling-summaries",
     "scripts/test-mc-redesign-field-money.ts": "multi-company test (Redesign A field money): base client seeds one company's members, a project, rate lines and a drilling report, to probe Field-reachable API JSON for omitted money keys",
     "scripts/test-mc-redesign-scout-money.ts": "multi-company test (Redesign A, Scout F-RA4/F-RA5 money sweep): base client seeds synthetic rigs, projects, stock and invoices, flips the cost toggle through the route",
+    "scripts/test-mc-redesign-plod-offline.ts": "multi-company test (Redesign A, Scout F-RA11 offline plod guards): base client seeds a synthetic project and rig and counts the plod rows the offline sync writes",
     "scripts/test-mc-redesign-plod-guards.ts": "multi-company test (Redesign A, Scout F-RA9/F-RA10 plod guards): base client seeds a synthetic project and rig and counts the plod rows the route writes"
   }
 }
