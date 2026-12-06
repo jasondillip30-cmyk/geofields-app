@@ -35,7 +35,7 @@ export function ApprovalsInbox({ items, loading, actingRowId, focusedRowId, note
   const [expanded, setExpanded] = useState<string | null>(null);
 
   if (loading) return <p className="cl-sub">Loading approvals...</p>;
-  if (items.length === 0) return <p className="cl-card p-5 text-[15px] text-clear-muted">Nothing is waiting for approval.</p>;
+  if (items.length === 0) return <p className="cl-card p-4 md:p-6 text-[15px] text-clear-muted">Nothing is waiting for approval.</p>;
 
   const startReject = (item: InboxItem) => setRejecting((current) => new Set(current).add(item.key));
   const stopReject = (item: InboxItem) =>
@@ -170,7 +170,7 @@ export function ApprovalsInbox({ items, loading, actingRowId, focusedRowId, note
         const large = index === 0 || expanded === item.key || isRejecting || focused;
         if (!large) {
           return (
-            <li key={item.key} id={item.focusId} data-testid="approvals-inbox-item" className="cl-card mt-3 flex items-center gap-3 px-4 py-3.5">
+            <li key={item.key} id={item.focusId} data-testid="approvals-inbox-item" className="cl-card mt-4 flex items-center gap-3 p-4">
               <button type="button" onClick={() => setExpanded(item.key)} className="min-h-0 min-w-0 flex-1 rounded-none text-left" aria-label={`Open ${item.typeLabel}: ${item.heading}`}>
                 <span className={`cl-pill mb-1.5 ${item.tone === "grey" ? "" : "amber"}`}>
                   {item.typeLabel}
@@ -190,7 +190,7 @@ export function ApprovalsInbox({ items, loading, actingRowId, focusedRowId, note
             key={item.key}
             id={item.focusId}
             data-testid="approvals-inbox-item"
-            className={`cl-card p-[18px] ${index ? "mt-3" : ""} ${focused ? "ring-2 ring-link" : ""}`}
+            className={`cl-card p-4 md:p-6 ${index ? "mt-4" : ""} ${focused ? "ring-2 ring-link" : ""}`}
           >
             <div data-testid={index === 0 ? "approvals-first-card" : undefined}>
               <div className="flex items-center justify-between gap-2">
