@@ -26,6 +26,7 @@ export interface GuidedBillableInputsModel {
   hasWorkHoursLine: boolean;
   hasRigMovesLine: boolean;
   hasStandbyLine: boolean;
+  hasSetupLine: boolean;
 }
 
 export interface GuidedBillableLineInput {
@@ -42,6 +43,8 @@ export interface BuildGuidedBillableLinesOptions {
   workHours: number;
   rigMoves: number;
   standbyHours: number;
+  /** Pack / move / set-up hours (item code SETUP_HOURS). Optional so older callers keep working. */
+  setupHours?: number;
   manualQuantities: Record<string, string>;
 }
 
@@ -72,6 +75,7 @@ export function buildGuidedBillableInputsModel(items: GuidedBillingRateItem[]): 
   const hasWorkHoursLine = nonMeterItems.some((item) => isWorkHoursCode(item.itemCode));
   const hasRigMovesLine = nonMeterItems.some((item) => isRigMovesCode(item.itemCode));
   const hasStandbyLine = nonMeterItems.some((item) => isStandbyCode(item.itemCode));
+  const hasSetupLine = nonMeterItems.some((item) => isSetupCode(item.itemCode));
 
   const extraItems = nonMeterItems
     .filter(
@@ -88,7 +92,8 @@ export function buildGuidedBillableInputsModel(items: GuidedBillingRateItem[]): 
     extraItems,
     hasWorkHoursLine,
     hasRigMovesLine,
-    hasStandbyLine
+    hasStandbyLine,
+    hasSetupLine
   };
 }
 
@@ -183,6 +188,8 @@ export function buildGuidedBillableLineInputs(
       quantity = sanitizeNonNegativeNumber(options.rigMoves);
     } else if (isStandbyCode(item.itemCode)) {
       quantity = sanitizeNonNegativeNumber(options.standbyHours);
+    } else if (isSetupCode(item.itemCode)) {
+      quantity = sanitizeNonNegativeNumber(options.setupHours ?? 0);
     } else {
       const rawValue = options.manualQuantities[item.itemCode];
       if (typeof rawValue !== "string" || rawValue.trim().length === 0) {
@@ -320,8 +327,13 @@ function isStandbyCode(itemCode: string) {
   return normalized === "STANDBY" || normalized === "STANDBY_HOURS";
 }
 
+function isSetupCode(itemCode: string) {
+  const normalized = normalizeGuidedItemCode(itemCode);
+  return normalized === "SETUP_HOURS" || normalized === "PACK_MOVE_SET";
+}
+
 function isPrimaryOperationalCode(itemCode: string) {
-  return isWorkHoursCode(itemCode) || isRigMovesCode(itemCode) || isStandbyCode(itemCode);
+  return isWorkHoursCode(itemCode) || isRigMovesCode(itemCode) || isStandbyCode(itemCode) || isSetupCode(itemCode);
 }
 
 function isLegacyFallbackPricingCode(itemCode: string) {

@@ -116,6 +116,7 @@ export function createEmptyForm(projectId = "", rigId = ""): DrillReportFormStat
     workHours: "0",
     rigMoves: "0",
     standbyHours: "0",
+    setupHours: "0",
     delayHours: "0",
     delayReasonCategory: "",
     delayReasonNote: "",
@@ -358,4 +359,16 @@ export async function readApiError(response: Response, fallbackMessage: string) 
   }
 
   return `${fallbackMessage} (HTTP ${response.status})`;
+}
+
+/** One line for the report detail: which item codes are NOT in the billed amount and why (codes only, never money). Empty string = nothing to review. */
+export function formatBillingReview(report: { billingReview?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; beforeProjectStart?: boolean } | null; unpriced?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; beforeProjectStart?: boolean } }): string {
+  const flags = report.unpriced ?? report.billingReview;
+  if (!flags) return "";
+  const parts: string[] = [];
+  if (flags.beforeProjectStart) parts.push("dated before the project start");
+  if (flags.noRate?.length) parts.push(`no rate in force on this date for ${flags.noRate.join(", ")}`);
+  if (flags.unitMismatch?.length) parts.push(`unit does not match the rate for ${flags.unitMismatch.join(", ")}`);
+  if (flags.held?.length) parts.push(`rate waiting for an exchange rate: ${flags.held.join(", ")}`);
+  return parts.length > 0 ? `Needs review: ${parts.join("; ")}` : "";
 }

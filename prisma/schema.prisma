@@ -641,6 +641,8 @@ model DrillReport {
   workHours                    Float
   rigMoves                     Int                          @default(0)
   standbyHours                 Float                        @default(0)
+  /// Pack / move / set-up hours (billed as SETUP_HOURS x the rate in force on the report date, see docs/billing-setup-standby.md). rigMoves stays the COUNT of moves (RIG_MOVE).
+  setupHours                   Float                        @default(0)
   delayHours                   Float                        @default(0)
   delayReasonCategory          DrillDelayReasonCategory?
   delayReasonNote              String?
@@ -650,6 +652,8 @@ model DrillReport {
   leadOperatorName             String?
   assistantCount               Int                          @default(0)
   billableAmount               Float                        @default(0)
+  /// REVIEW flags stored with the price: { noRate, unitMismatch, held, beforeProjectStart? } item codes the amount does NOT include. NULL = nothing to review. Written only by create and edit.
+  billingReview                Json?
   createdAt                    DateTime                     @default(now())
   updatedAt                    DateTime                     @updatedAt
   client                       Client                       @relation(fields: [clientId], references: [id])

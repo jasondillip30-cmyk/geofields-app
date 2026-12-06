@@ -62,7 +62,7 @@ for (const bad of ["85.1234567", "85.1234560"]) assert.match(buildRatePlan(sheet
 assert.equal(buildRatePlan(sheet([R({ rate: "85.123456" })]), existing()).errors.length, 0);
 let p = buildRatePlan(sheet([R()]), existing());
 assert.deepEqual(p.errors, []);
-assert.deepEqual([p.toAddRates.length, p.toAddRates[0].itemCode, p.toAddRates[0].label, p.toAddRates[0].unit, p.toAddRates[0].unitRate, p.toAddRates[0].effectiveFrom, p.toAddRates[0].originalCurrency, p.toAddRates[0].fxRate], [1, "METER_DRILLED", "Drilled meters", "meter", "85", null, "USD", null], "blank effective_from stays NULL (= project start); label defaults from the built-in; USD has no FX");
+assert.deepEqual([p.toAddRates.length, p.toAddRates[0].itemCode, p.toAddRates[0].label, p.toAddRates[0].unit, p.toAddRates[0].unitRate, p.toAddRates[0].effectiveFrom, p.toAddRates[0].originalCurrency, p.toAddRates[0].fxRate], [1, "METER_DRILLED", "Drilled metres", "meter", "85", null, "USD", null], "blank effective_from stays NULL (= project start); label defaults from the built-in; USD has no FX");
 p = buildRatePlan(sheet([R({ effectiveFrom: "2021-03-01", effectiveTo: "2021-12-31" })]), existing());
 assert.deepEqual([p.toAddRates[0].effectiveFrom, p.toAddRates[0].effectiveTo], ["2021-03-01", "2021-12-31"]);
 // unknown project: ERROR (the sheet is blocked, no project is created)
@@ -99,6 +99,11 @@ assert.match(p.errors[0].message, /different line for this item code and start d
 // a known unit that is not the built-in unit is REVIEW, not written
 p = buildRatePlan(sheet([R({ unit: "hr" })]), existing());
 assert.deepEqual([p.errors.length, p.unitReview, p.toAddRates.length], [0, [{ row: "r0001", itemCode: "METER_DRILLED" }], 0]);
+// the two hour items of the drilling report (setup/standby billing): known to project setup, so the importer accepts them in hours and sends a per-move unit to REVIEW
+p = buildRatePlan(sheet([R({ itemCode: "SETUP_HOURS", unit: "hr", rate: "80" }), R({ row: "r0002", itemCode: "STANDBY_HOURS", unit: "hours", rate: "120" })]), existing());
+assert.deepEqual([p.errors.length, p.unitReview.length, p.toAddRates.map((a) => [a.itemCode, a.unit, a.unitRate])], [0, 0, [["SETUP_HOURS", "hour", "80"], ["STANDBY_HOURS", "hour", "120"]]], "SETUP_HOURS and STANDBY_HOURS rows plan as hour lines with their built-in labels");
+p = buildRatePlan(sheet([R({ itemCode: "SETUP_HOURS", unit: "move", rate: "80" })]), existing());
+assert.deepEqual([p.unitReview, p.toAddRates.length], [[{ row: "r0001", itemCode: "SETUP_HOURS" }], 0], "a per-move unit on SETUP_HOURS is REVIEW, not written");
 p = buildRatePlan(sheet([R({ itemCode: "custom charge", label: "Custom charge", unit: "each", rate: "12.5" })]), existing());
 assert.deepEqual([p.toAddRates[0].itemCode, p.toAddRates[0].unit, p.toAddRates[0].sortOrder], ["CUSTOM_CHARGE", "each", 1000], "custom codes are allowed with any known unit");
 p = buildRatePlan(sheet([R({ itemCode: "METER_DRILLED_0_50", label: "Stage 1", depthFrom: "0", depthTo: "50", stage: "Stage 1" })]), existing());

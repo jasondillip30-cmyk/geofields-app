@@ -12,7 +12,7 @@ const perM: ContractTerms = { contractType: "PER_METER", contractRatePerM: 85, c
 const dayR: ContractTerms = { contractType: "DAY_RATE", contractRatePerM: 0, contractDayRate: 4200, projectStart: "2021-01-01" };
 const lump: ContractTerms = { contractType: "LUMP_SUM", contractRatePerM: 0, contractDayRate: 0, projectStart: "2021-01-01" };
 const L = (o: Partial<RateLine>): RateLine => ({ itemCode: "METER_DRILLED", unit: "m", unitRate: 100, effectiveFrom: null, effectiveTo: null, ...o });
-const S = (o: Partial<{ isoDate: string; metres: string | null; workHours: string | null; packMoves: string | null }> = {}) => ({ isoDate: "2021-03-01", metres: "10.00", workHours: "5.00", ...o });
+const S = (o: Partial<{ isoDate: string; metres: string | null; workHours: string | null; packMoves: string | null; standbyHours: string | null }> = {}) => ({ isoDate: "2021-03-01", metres: "10.00", workHours: "5.00", ...o });
 
 // units and cents
 assert.equal(canonicalUnit(" Metres "), "m");
@@ -125,8 +125,8 @@ assert.deepEqual(summaryBillable(S({ packMoves: "2.00" }), perM, [L({}), MV()]),
 assert.deepEqual(summaryBillable(S({ metres: null, workHours: null, packMoves: "1" }), perM, [MV()]), { amount: "1500.00", basis: "LINES", unmatched: [], unitMismatch: [] }, "a move-only day bills the move");
 assert.equal(summaryBillable(S({ metres: null, workHours: null, packMoves: "1" }), perM, [MV({ unit: "moves" })]).amount, "1500.00", "unit synonym: moves");
 assert.equal(summaryBillable(S({ packMoves: "0.00" }), perM, [MV()]).basis, "PER_METER", "no move that day: nothing to bill, contract fallback as before");
-assert.equal(summaryBillable(S({ packMoves: "2" }), perM, [L({})]).amount, "1000.00", "no RIG_MOVE rate in force: the move is not billed, listed as no-rate");
-assert.deepEqual(summaryBillable(S({ packMoves: "2" }), perM, [L({}), MV({ effectiveTo: "2021-02-28" })]).unmatched, ["WORK_TIME", "RIG_MOVE"], "RIG_MOVE rate expired on the summary date");
+assert.equal(summaryBillable(S({ packMoves: "2" }), perM, [L({})]).amount, "1000.00", "no hours or move rate in force: the pack-move-set value is not billed, listed for review (missingRate)");
+assert.deepEqual([summaryBillable(S({ packMoves: "2" }), perM, [L({}), MV({ effectiveTo: "2021-02-28" })]).unmatched, summaryBillable(S({ packMoves: "2" }), perM, [L({}), MV({ effectiveTo: "2021-02-28" })]).missingRate], [["WORK_TIME"], ["SETUP_HOURS"]], "RIG_MOVE rate expired on the summary date: the hours have no rate, REVIEW");
 assert.deepEqual(summaryBillable(S({ packMoves: "2" }), perM, [L({}), MV({ unit: "hr" })]), { amount: "1000.00", basis: "LINES", unmatched: ["WORK_TIME"], unitMismatch: ["RIG_MOVE"] }, "unit mismatch: REVIEW, adds 0");
 assert.deepEqual(summaryBillable(S({ packMoves: "1.50" }), perM, [L({}), MV()]), { amount: "1000.00", basis: "LINES", unmatched: ["WORK_TIME"], unitMismatch: [], notWhole: ["RIG_MOVE"] }, "a fractional pack-move value is not a move count: REVIEW, adds 0");
 assert.equal(summaryBillable(S({ packMoves: "1.50" }), perM, [L({})]).notWhole, undefined, "no RIG_MOVE rate in force: no review noise");
@@ -136,6 +136,33 @@ assert.deepEqual(summaryBillable(S(), perM, [L({}), SB()]), { amount: "1000.00",
 assert.deepEqual(summaryBillable(S(), perM, [SB()]).missingSource, ["STANDBY"], "also on the contract fallback path");
 assert.equal(summaryBillable(S(), perM, [SB({ effectiveTo: "2021-02-28" })]).missingSource, undefined, "STANDBY rate not in force: no review");
 assert.equal(summaryBillable(S({ packMoves: "3" }), perM, [L({}), SB(), MV()]).amount, "5500.00", "STANDBY never adds an amount");
+// ---- Jason (5 Dec): pack / move / set is HOURS. SETUP_HOURS x hours and STANDBY_HOURS x hours are the default; a per-move rate is kept only where a project already has one ----
+const SU = (o: Partial<RateLine> = {}) => L({ itemCode: "SETUP_HOURS", unit: "hr", unitRate: 80, ...o });
+const SBH = (o: Partial<RateLine> = {}) => L({ itemCode: "STANDBY_HOURS", unit: "hour", unitRate: 120, ...o });
+assert.deepEqual(summaryBillable(S({ metres: null, workHours: null, packMoves: "2.50" }), perM, [SU()]), { amount: "200.00", basis: "LINES", unmatched: [], unitMismatch: [] }, "2.5 h x 80: a fraction is hours, not a REVIEW");
+assert.equal(summaryBillable(S({ packMoves: "1.50" }), perM, [L({}), SU()]).amount, "1120.00", "10 m x 100 + 1.5 h x 80");
+assert.equal(summaryBillable(S({ metres: null, workHours: null, packMoves: "2" }), perM, [L({ itemCode: "PACK_MOVE_SET", unit: "hr", unitRate: 90 })]).amount, "180.00", "an older PACK_MOVE_SET hour line prices too");
+assert.equal(summaryBillable(S({ packMoves: "2" }), perM, [L({}), SU(), MV()]).amount, "1160.00", "hours win: with a SETUP_HOURS rate the per-move rate is NOT also billed (no double billing)");
+assert.equal(summaryBillable(S({ packMoves: "2" }), perM, [L({}), SU(), MV()]).notWhole, undefined);
+assert.deepEqual(summaryBillable(S({ metres: null, workHours: null, packMoves: "2" }), perM, [MV()]).amount, "3000.00", "a project that only has a per-move rate keeps billing moves (no data loss)");
+let sb = summaryBillable(S({ metres: null, workHours: null, packMoves: "2" }), perM, []);
+assert.deepEqual([sb.amount, sb.missingRate], ["0.00", ["SETUP_HOURS"]], "set-up hours and no rate at all: REVIEW naming the code, never a silent 0");
+sb = summaryBillable(S({ packMoves: "2" }), perM, [L({}), SU({ effectiveTo: "2021-02-28" })]);
+assert.deepEqual([sb.amount, sb.missingRate], ["1000.00", ["SETUP_HOURS"]], "rate expired on the summary date: REVIEW, never another date's rate");
+assert.deepEqual(summaryBillable(S({ packMoves: "2" }), perM, [L({}), SU({ unit: "move" })]).unitMismatch, ["SETUP_HOURS"], "a per-move unit on the hours code is a unit-mismatch REVIEW");
+assert.equal(summaryBillable(S({ packMoves: "2" }), perM, [L({}), SU({ held: true })]).basis, "NONE", "held FX applies to set-up hours too");
+assert.equal(summaryBillable(S({ packMoves: "0" }), perM, [L({}), SU()]).missingRate, undefined, "no hours, no review");
+sb = summaryBillable(S({ metres: null, workHours: null, standbyHours: "3.5" }), perM, [SBH()]);
+assert.deepEqual([sb.amount, sb.missingSource], ["420.00", undefined], "STANDBY_HOURS x standby hours when the caller has them");
+assert.equal(summaryBillable(S({ metres: null, workHours: null, standbyHours: "2" }), perM, [L({ itemCode: "STANDBY", unit: "hr", unitRate: 100 })]).amount, "200.00", "an older STANDBY hour line prices too");
+sb = summaryBillable(S({ metres: null, workHours: null, standbyHours: "2" }), perM, []);
+assert.deepEqual([sb.amount, sb.missingRate], ["0.00", ["STANDBY_HOURS"]], "standby hours and no rate: REVIEW");
+assert.deepEqual(summaryBillable(S(), perM, [L({}), SBH()]).missingSource, ["STANDBY_HOURS"], "a standby rate but no standby hours supplied (the import has no such column): REVIEW, adds 0");
+assert.equal(summaryBillable(S({ packMoves: "2", standbyHours: "1" }), perM, [L({}), SU(), SBH()]).amount, "1280.00", "10 m x 100 + 2 h x 80 + 1 h x 120");
+dp = buildDrillPlan(sheet([R({ packMove: "2.5" })]), ex([], perM, [L({}), SU()]), NOW);
+assert.deepEqual([dp.toAdd.map((a) => [a.billableAmount, a.billableBasis]), dp.billing!.notWhole.length, dp.billing!.missingRate.length], [[["1200.00", "LINES"]], 0, 0], "the import prices the pack-move-set column as hours");
+dp = buildDrillPlan(sheet([R({ packMove: "2.5" })]), ex([], perM, [L({})]), NOW);
+assert.deepEqual([dp.billing!.missingRate, drillPlanSummary(dp).missingRateLines], [[{ row: "d0001", itemCode: "SETUP_HOURS" }], 1], "no hours rate: listed for review (row + code only)");
 for (let i = 0; i < 1000; i += 1) {
   const moves = String(Math.floor(rnd() * 40));
   const rateV = Math.round(rnd() * 3_000_000) / 1000 + (rnd() < 0.3 ? 0.0005 : 0);

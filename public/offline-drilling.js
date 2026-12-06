@@ -251,7 +251,7 @@ async function drawQueue() {
       for (const [label, value] of [
         ["Rig", row.rigName], ["Shift", row.payload.shift === "DAY" ? "Day" : row.payload.shift === "NIGHT" ? "Night" : "Not recorded"], ["From depth", row.payload.fromMeter], ["To depth", row.payload.toMeter],
         ["Work hours", row.payload.workHours], ["Area", row.payload.areaLocation], ["Lead operator", row.payload.leadOperatorName],
-        ["Assistants", row.payload.assistantCount], ["Rig moves", row.payload.rigMoves], ["Standby hours", row.payload.standbyHours],
+        ["Assistants", row.payload.assistantCount], ["Rig moves", row.payload.rigMoves], ["Pack / move / set-up hours", row.payload.setupHours ?? 0], ["Standby hours", row.payload.standbyHours],
         ["Delay hours", row.payload.delayHours], ["Delay reason", row.payload.delayReasonCategory], ["Delay note", row.payload.delayReasonNote],
         ["Depth override", row.payload.holeContinuityOverrideReason], ["Comments", row.payload.comments],
         ...Object.entries(row.payload.manualQuantities ?? {})
@@ -439,7 +439,7 @@ reportForm.addEventListener("submit", async (event) => {
   const payload = {
     date: fields.date, shift: fields.shift, projectId: selected.id, rigId: fields.rigId, holeNumber: fields.holeNumber.trim(),
     areaLocation: fields.areaLocation.trim() || "Project site", fromMeter: Number(fields.fromMeter), toMeter: Number(fields.toMeter),
-    workHours: Number(fields.workHours), rigMoves: Number(fields.rigMoves), standbyHours: Number(fields.standbyHours),
+    workHours: Number(fields.workHours), rigMoves: Number(fields.rigMoves), standbyHours: Number(fields.standbyHours), setupHours: Number(fields.setupHours || 0),
     delayHours: Number(fields.delayHours), delayReasonCategory: fields.delayReasonCategory,
     delayReasonNote: fields.delayReasonNote, holeContinuityOverrideReason: fields.holeContinuityOverrideReason,
     leadOperatorName: fields.leadOperatorName, assistantCount: Number(fields.assistantCount), comments: fields.comments,

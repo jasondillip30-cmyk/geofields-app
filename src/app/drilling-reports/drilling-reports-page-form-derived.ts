@@ -117,6 +117,7 @@ export function useDrillingReportsFormDerived({
         workHours: Number(form.workHours),
         rigMoves: Number(form.rigMoves),
         standbyHours: Number(form.standbyHours),
+        setupHours: Number(form.setupHours),
         manualQuantities: form.billableQuantities
       }),
     [
@@ -125,6 +126,7 @@ export function useDrillingReportsFormDerived({
       derivedToMeter,
       form.rigMoves,
       form.standbyHours,
+      form.setupHours,
       form.workHours,
       formProjectBillingItems,
       metersDrilledToday

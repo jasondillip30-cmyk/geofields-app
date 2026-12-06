@@ -42,3 +42,7 @@ Jason's answer to Q2. Same rules as every other line: computed once at import, f
 - The CLI prints `REVIEW <row>: ...` (row id and item code only) for both cases, and the plan summary counts `missingSourceLines` and `notWholeMoveLines`. No migration: `packMoveSet` is already a measured field in the compute-once trigger.
 
 Live drill-report pricing by report date: see billing-live-pricing.md.
+
+## Update (5 Dec 2026): pack / move / set and standby are HOURS (feat/post-launch-setup-standby-billing-v2)
+
+Bill both as hours x the project's own rate. Two dedicated rate items per project, **SETUP_HOURS** (pack / move / set-up) and **STANDBY_HOURS** (unit `hour`), appear in project rate setup and are mapped by the rates importer. For a drilling summary the `pack_move_set` value is read as **hours** when a SETUP_HOURS (or older PACK_MOVE_SET) rate is in force, fractions included. A per-move RIG_MOVE rate is used only if a project has one **and has no SETUP_HOURS rate** (never both, so nothing is billed twice). A missing rate (none in force on the summary date) is a REVIEW line (`missingRate`: row + item code only, counted as `missingRateLines`), never a silent 0 and never another date's rate. The summary import still has no standby-hours column, so STANDBY_HOURS stays a `missingSource` REVIEW there. See `docs/billing-setup-standby.md` for the live drill-report side.

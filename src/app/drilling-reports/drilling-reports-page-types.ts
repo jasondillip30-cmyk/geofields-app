@@ -57,6 +57,11 @@ export interface DrillReportRecord {
   workHours: number;
   rigMoves: number;
   standbyHours: number;
+  /** Pack / move / set-up hours (absent on a row from an older API). */
+  setupHours?: number;
+  /** REVIEW flags: item codes whose hours or quantity are NOT in the billed amount (no rate in force on the report date, unit mismatch, held FX rate). Codes only, never money. */
+  billingReview?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; beforeProjectStart?: boolean } | null;
+  unpriced?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; beforeProjectStart?: boolean };
   delayHours: number;
   delayReasonCategory: DrillDelayReasonCategory | null;
   delayReasonNote: string | null;
@@ -142,6 +147,7 @@ export interface DrillReportFormState {
   workHours: string;
   rigMoves: string;
   standbyHours: string;
+  setupHours: string;
   delayHours: string;
   delayReasonCategory: DrillDelayReasonCategory | "";
   delayReasonNote: string;

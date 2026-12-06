@@ -6,7 +6,8 @@ import { shapeMoneyForRole } from "@/lib/cost-visibility-pages";
 import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { canUseElevatedDrillingEdit } from "@/lib/auth/approval-policy";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
-import { priceReportBillable, reportRateSelect, unpricedFlags } from "@/lib/billing/report-billable";
+import { parseSetupHours, withoutDerivedOperationalLines, priceReportWithOperationalHours, reviewFlagsToStore } from "@/lib/billing/operational-lines";
+import { reportRateSelect, unpricedFlags } from "@/lib/billing/report-billable";
 import {
   parseDrillReportBillableLinesInput,
   replaceDrillReportBillableLines,
@@ -169,6 +170,12 @@ async function handlePATCH(
   if (existing.approvalStatus === "APPROVED") {
     return NextResponse.json({ message: "A Manager or Admin must reopen an approved report before it can be edited." }, { status: 409 });
   }
+  const setupHoursInput = parseSetupHours(body?.setupHours, existing.setupHours);
+  if (setupHoursInput.error) {
+    return NextResponse.json({ message: setupHoursInput.error }, { status: 400 });
+  }
+  const setupHours = setupHoursInput.value;
+
   // Scout F-RA9 / F-RA10: an edit cannot empty a plod or move it onto another plod's date + shift + hole.
   const emptyMessage = emptyPlodMessage({
     metres: toNumber(body?.totalMetersDrilled) > 0 ? toNumber(body?.totalMetersDrilled) : Math.max(0, toNumber(body?.toMeter) - toNumber(body?.fromMeter)),
@@ -277,14 +284,14 @@ async function handlePATCH(
     return NextResponse.json({ message: delayReasonValidation.error }, { status: 400 });
   }
   const validatedBillableLinesResult = hasBillableLinesField
-    ? await validateDrillReportBillableLinesForProject(prisma, projectId, billableLinesResult.lines, {
+    ? await validateDrillReportBillableLinesForProject(prisma, projectId, withoutDerivedOperationalLines(billableLinesResult.lines, { setupHours, standbyHours: toNumber(body?.standbyHours) }), {
         holeNumber,
         fromMeter,
         toMeter,
         reportDate: date,
         projectStart: project.startDate
       })
-    : { lines: existing.billableLines, error: null };
+    : { lines: withoutDerivedOperationalLines(existing.billableLines, { setupHours: existing.setupHours, standbyHours: existing.standbyHours }), error: null };
   if (validatedBillableLinesResult.error) {
     return NextResponse.json({ message: validatedBillableLinesResult.error }, { status: 400 });
   }
@@ -294,9 +301,10 @@ async function handlePATCH(
   const reportDate = new Date(date);
   // Wave 2 live pricing: the rate lines in force on the (new) report date, recomputed because the report itself is being edited.
   // A PATCH that omits billableLines keeps the stored lines and prices those (it no longer falls back to the contract rate).
-  const pricing = priceReportBillable({
+  const pricing = priceReportWithOperationalHours({
     reportDate, projectStart: project.startDate, lines: validatedBillableLinesResult.lines, rates: activeRateItems,
-    metres: totalMetersDrilled, contractRatePerM: project.contractRatePerM
+    metres: totalMetersDrilled, contractRatePerM: project.contractRatePerM,
+    hours: { setupHours, standbyHours: toNumber(body?.standbyHours) }
   });
   const billableAmount = Number(pricing.amount);
   let updated: Awaited<ReturnType<typeof prisma.drillReport.findUniqueOrThrow>>;
@@ -329,6 +337,7 @@ async function handlePATCH(
         workHours: toNumber(body?.workHours),
         rigMoves: Math.round(toNumber(body?.rigMoves)),
         standbyHours: toNumber(body?.standbyHours),
+        setupHours,
         delayHours,
         delayReasonCategory: delayReasonValidation.delayReasonCategory,
         delayReasonNote: delayReasonValidation.delayReasonNote,
@@ -337,11 +346,12 @@ async function handlePATCH(
         leadOperatorName,
         assistantCount,
         operatorCrew,
-        billableAmount
+        billableAmount,
+        billingReview: reviewFlagsToStore(unpricedFlags(pricing)) ?? Prisma.DbNull
         }
       });
-      if (hasBillableLinesField) {
-        await replaceDrillReportBillableLines(tx, nextBase.id, validatedBillableLinesResult.lines);
+      if (hasBillableLinesField || pricing.lines.length > 0) {
+        await replaceDrillReportBillableLines(tx, nextBase.id, pricing.lines);
       }
       const next = await tx.drillReport.findUniqueOrThrow({
         where: { id: nextBase.id },

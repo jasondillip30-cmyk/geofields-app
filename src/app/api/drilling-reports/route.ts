@@ -1,11 +1,12 @@
-import type { EntryApprovalStatus, Prisma } from "@prisma/client";
+import { Prisma, type EntryApprovalStatus } from "@prisma/client";
 import { shapeMoneyForRole } from "@/lib/cost-visibility-pages";
 import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
-import { isBeforeProjectStart, priceReportBillable, reportBillableAmount, reportRateSelect, shouldRecomputeLegacyAmount, unpricedFlags } from "@/lib/billing/report-billable";
+import { parseSetupHours, withoutDerivedOperationalLines, priceReportWithOperationalHours, reviewFlagsToStore } from "@/lib/billing/operational-lines";
+import { isBeforeProjectStart, reportBillableAmount, reportRateSelect, shouldRecomputeLegacyAmount, unpricedFlags } from "@/lib/billing/report-billable";
 import {
   parseDrillReportBillableLinesInput,
   replaceDrillReportBillableLines,
@@ -219,6 +220,9 @@ async function handlePOST(request: NextRequest) {
   const holeNumber = typeof body?.holeNumber === "string" ? body.holeNumber.trim() : "";
   const areaLocation = typeof body?.areaLocation === "string" ? body.areaLocation.trim() : "";
   const delayHours = toNumber(body?.delayHours);
+  const setupHoursInput = parseSetupHours(body?.setupHours, 0);
+  if (setupHoursInput.error) return NextResponse.json({ message: setupHoursInput.error }, { status: 400 });
+  const setupHours = setupHoursInput.value;
   const leadOperatorName = normalizeOptionalText(body?.leadOperatorName);
   const assistantCount = parseAssistantCount(body?.assistantCount);
   const fallbackOperatorCrew = normalizeOptionalText(body?.operatorCrew);
@@ -354,7 +358,7 @@ async function handlePOST(request: NextRequest) {
       billingItems: offlineRateRows(activeRateItems, date, project.startDate),
       metersDrilledToday: toMeter - fromMeter,
       derivedFromMeter: fromMeter, derivedToMeter: toMeter,
-      workHours: body.workHours, standbyHours: body.standbyHours, rigMoves: body.rigMoves,
+      workHours: body.workHours, standbyHours: body.standbyHours, rigMoves: body.rigMoves, setupHours,
       manualQuantities: body.manualQuantities ?? {}
     });
     if (guided.error || guided.stagedUnallocatedMeters > 0) {
@@ -384,7 +388,7 @@ async function handlePOST(request: NextRequest) {
     return NextResponse.json({ message: delayReasonValidation.error }, { status: 400 });
   }
   const validatedBillableLinesResult = hasBillableLinesField
-    ? await validateDrillReportBillableLinesForProject(prisma, projectId, billingLines, {
+    ? await validateDrillReportBillableLinesForProject(prisma, projectId, withoutDerivedOperationalLines(billingLines, { setupHours, standbyHours: toNumber(body?.standbyHours) }), {
         holeNumber,
         fromMeter,
         toMeter,
@@ -400,10 +404,11 @@ async function handlePOST(request: NextRequest) {
   const totalMetersDrilled = totalMetersFromInput > 0 ? totalMetersFromInput : Math.max(0, toMeter - fromMeter);
   const reportDate = new Date(date);
   // Wave 2 live pricing: the rate lines in force on the report date (effectiveFrom/To; NULL from = project start), exact half-up money. See docs/billing-live-pricing.md.
-  const pricing = priceReportBillable({
+  const pricing = priceReportWithOperationalHours({
     reportDate, projectStart: project.startDate, lines: validatedBillableLinesResult.lines,
     rates: await prisma.projectBillingRateItem.findMany({ where: { projectId, isActive: true }, select: reportRateSelect }),
-    metres: totalMetersDrilled, contractRatePerM: project.contractRatePerM
+    metres: totalMetersDrilled, contractRatePerM: project.contractRatePerM,
+    hours: { setupHours, standbyHours: toNumber(body?.standbyHours) }
   });
   const billableAmount = Number(pricing.amount);
   let created: Awaited<ReturnType<typeof prisma.drillReport.findUniqueOrThrow>>;
@@ -431,6 +436,7 @@ async function handlePOST(request: NextRequest) {
         workHours: toNumber(body?.workHours),
         rigMoves: Math.round(toNumber(body?.rigMoves)),
         standbyHours: toNumber(body?.standbyHours),
+        setupHours,
         delayHours,
         delayReasonCategory: delayReasonValidation.delayReasonCategory,
         delayReasonNote: delayReasonValidation.delayReasonNote,
@@ -439,11 +445,12 @@ async function handlePOST(request: NextRequest) {
         leadOperatorName,
         assistantCount,
         operatorCrew,
-        billableAmount
+        billableAmount,
+        billingReview: reviewFlagsToStore(unpricedFlags(pricing)) ?? Prisma.DbNull
       }
       });
-      if (hasBillableLinesField) {
-        await replaceDrillReportBillableLines(tx, insertedBase.id, validatedBillableLinesResult.lines);
+      if (hasBillableLinesField || pricing.lines.length > 0) {
+        await replaceDrillReportBillableLines(tx, insertedBase.id, pricing.lines);
       }
       if (offlineScope) {
         // The key and report commit together, including audit and billable lines.
@@ -602,10 +609,14 @@ async function enrichReportsWithEffectiveBillableAmount<
     const projectStart = startByProject.get(report.projectId) ?? report.date;
     const before = isBeforeProjectStart(report.date, projectStart);
     const amount = reportBillableAmount(report, { projectStart, rates: ratesByProject.get(report.projectId) ?? [], contractRatePerM: report.project.contractRatePerM });
+    const stored = (report as { billingReview?: { noRate?: string[]; unitMismatch?: string[]; held?: string[] } | null }).billingReview ?? null;
+    const unpriced = stored || before
+      ? { noRate: stored?.noRate ?? [], unitMismatch: stored?.unitMismatch ?? [], held: stored?.held ?? [], ...(before ? { beforeProjectStart: true as const } : {}) }
+      : null;
     return {
       ...report,
       billableAmount: amount,
-      ...(before ? { unpriced: { noRate: [] as string[], unitMismatch: [] as string[], held: [] as string[], beforeProjectStart: true as const } } : {})
+      ...(unpriced ? { unpriced } : {})
     };
   }) as T[];
 }

@@ -35,6 +35,7 @@ export function buildEditFormFromReport(report: DrillReportRecord): DrillReportF
     workHours: String(report.workHours),
     rigMoves: String(report.rigMoves),
     standbyHours: String(report.standbyHours),
+    setupHours: String(report.setupHours ?? 0),
     delayHours: String(report.delayHours),
     delayReasonCategory: parseDelayReasonCategoryForForm(report.delayReasonCategory),
     delayReasonNote: report.delayReasonNote || "",

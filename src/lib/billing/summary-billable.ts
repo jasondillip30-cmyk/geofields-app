@@ -16,9 +16,14 @@
 export type BillableBasis = "LINES" | "PER_METER" | "DAY_RATE" | "LUMP_SUM" | "NONE";
 export type RateLine = { itemCode: string; unit: string; unitRate: number; effectiveFrom: string | null; effectiveTo: string | null; held?: boolean; /** false = never in force (a removed or archived line). Absent = active. */ isActive?: boolean };
 export type ContractTerms = { contractType: "PER_METER" | "DAY_RATE" | "LUMP_SUM"; contractRatePerM: number; contractDayRate: number; projectStart: string };
-export type SummaryMeasures = { isoDate: string; metres: string | null; workHours: string | null; packMoves?: string | null };
-/** missingSource: a rate is in force for a code whose quantity the summary cannot supply (STANDBY: the import has no standby-hours field). notWhole: RIG_MOVE rate in force but the pack-move value is not a whole number of moves. Both add 0 and are REVIEW lines. */
-export type SummaryBillable = { amount: string; basis: BillableBasis; unmatched: string[]; unitMismatch: string[]; held?: string[]; missingSource?: string[]; notWhole?: string[] };
+/** packMoves = the sheet's "pack move set" column = pack / move / set-up HOURS (Jason, 5 Dec). standbyHours: no import column feeds it yet; a caller that has the hours passes them. */
+export type SummaryMeasures = { isoDate: string; metres: string | null; workHours: string | null; packMoves?: string | null; standbyHours?: string | null };
+/**
+ * REVIEW lists (each adds 0 to the amount, none is a silent 0): missingSource = a rate is in force for a code whose quantity the summary cannot supply (STANDBY_HOURS: the import has no
+ * standby-hours field); notWhole = the project bills by the per-move RIG_MOVE rate (an older setup) and the pack-move value is not a whole number of moves; missingRate = the summary has
+ * set-up / standby hours but NO rate for them is in force on its date (SETUP_HOURS / STANDBY_HOURS).
+ */
+export type SummaryBillable = { amount: string; basis: BillableBasis; unmatched: string[]; unitMismatch: string[]; held?: string[]; missingSource?: string[]; notWhole?: string[]; missingRate?: string[] };
 
 const UNIT_SYNONYMS: Record<string, string> = {
   m: "m", metre: "m", meter: "m", metres: "m", meters: "m", mtr: "m",
@@ -85,24 +90,43 @@ export const toCents = (value: number) => (Number.isFinite(value) ? decToCents(t
 
 const isWhole = (d: Dec) => d.n % POW10(d.s) === 0n;
 
-/** Billable lines a summary supplies: METER_DRILLED x metres, WORK_TIME x work hours, RIG_MOVE x pack-move value (whole moves only). STANDBY has no source field. */
+/**
+ * Billable lines a summary supplies: METER_DRILLED x metres, WORK_TIME x work hours, SETUP_HOURS x the pack-move-set value (HOURS), STANDBY_HOURS x standby hours.
+ * A project that already has a per-move RIG_MOVE rate and no SETUP_HOURS rate keeps billing RIG_MOVE x the pack-move value (whole moves only): no data loss, but hours are the default.
+ */
 export function summaryBillable(s: SummaryMeasures, contract: ContractTerms, rates: readonly RateLine[], dayRateAlreadyTaken = false): SummaryBillable {
   return summaryBillableLines(s, contract, rates, dayRateAlreadyTaken);
 }
 
+/** Item-code families of the two hour lines (first = canonical, the others are older names a project may already use). */
+const SETUP_CODES = ["SETUP_HOURS", "PACK_MOVE_SET"] as const;
+const STANDBY_CODES = ["STANDBY_HOURS", "STANDBY"] as const;
+
 function summaryBillableLines(s: SummaryMeasures, contract: ContractTerms, rates: readonly RateLine[], dayRateAlreadyTaken: boolean): SummaryBillable {
   const inForce = new Map(ratesInForce(rates, s.isoDate, contract.projectStart).map((r) => [r.itemCode, r]));
   const move = toDec(s.packMoves);
+  const standby = toDec(s.standbyHours);
+  const setupCode = SETUP_CODES.find((c) => inForce.has(c));
+  const standbyCode = STANDBY_CODES.find((c) => inForce.has(c));
+  // Hours are the default. Only a project with a per-move rate and no set-up-hours rate bills the number as moves (whole only; a fraction is a REVIEW line that adds 0).
+  const legacyMoves = !setupCode && inForce.has("RIG_MOVE");
   const moveWhole = isWhole(move);
   const derived = [
     { itemCode: "METER_DRILLED", unit: "m", quantity: toDec(s.metres) },
     { itemCode: "WORK_TIME", unit: "hr", quantity: toDec(s.workHours) },
-    // RIG_MOVE: the only move data a summary has is the "pack move set" number; it counts as moves only when it is whole (a fraction is hours or a typo: review).
-    { itemCode: "RIG_MOVE", unit: "move", quantity: moveWhole ? move : { n: 0n, s: 0 } }
+    ...(setupCode ? [{ itemCode: setupCode as string, unit: "hr", quantity: move }] : []),
+    ...(legacyMoves ? [{ itemCode: "RIG_MOVE", unit: "move", quantity: moveWhole ? move : { n: 0n, s: 0 } }] : []),
+    ...(standbyCode ? [{ itemCode: standbyCode as string, unit: "hr", quantity: standby }] : [])
   ].filter((l) => positive(l.quantity));
-  const review: Pick<SummaryBillable, "missingSource" | "notWhole"> = {
-    ...(inForce.has("STANDBY") ? { missingSource: ["STANDBY"] } : {}),
-    ...(inForce.has("RIG_MOVE") && positive(move) && !moveWhole ? { notWhole: ["RIG_MOVE"] } : {})
+  const missingRate = [
+    ...(positive(move) && !setupCode && !legacyMoves ? [SETUP_CODES[0] as string] : []),
+    ...(positive(standby) && !standbyCode ? [STANDBY_CODES[0] as string] : [])
+  ];
+  const review: Pick<SummaryBillable, "missingSource" | "notWhole" | "missingRate"> = {
+    // a standby rate is in force but this summary has no standby hours to bill it with (the import has no such column)
+    ...(standbyCode && s.standbyHours == null ? { missingSource: [standbyCode as string] } : {}),
+    ...(legacyMoves && positive(move) && !moveWhole ? { notWhole: ["RIG_MOVE"] } : {}),
+    ...(missingRate.length > 0 ? { missingRate } : {})
   };
   const r = pricedLines(s, contract, derived, inForce, dayRateAlreadyTaken);
   return { ...r, ...review };

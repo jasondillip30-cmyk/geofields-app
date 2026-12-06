@@ -11,6 +11,7 @@ import type {
 import { cn, formatCurrency, formatNumber } from "@/lib/utils";
 import {
   DetailRow,
+  formatBillingReview,
   formatCrewSummary,
   formatDateTime,
   formatDelayReasonLabel,
@@ -179,6 +180,7 @@ export function DrillingReportsBrowserSection({
                 <DetailRow label="Metres drilled today" value={formatNumber(selectedReport.totalMetersDrilled)} />
                 <DetailRow label="Work hours" value={selectedReport.workHours.toFixed(1)} />
                 <DetailRow label="Rig moves" value={String(selectedReport.rigMoves)} />
+                <DetailRow label="Pack / move / set-up hours" value={Number(selectedReport.setupHours ?? 0).toFixed(1)} />
                 <DetailRow label="Standby hours" value={selectedReport.standbyHours.toFixed(1)} />
                 <DetailRow label="Delay hours" value={selectedReport.delayHours.toFixed(1)} />
                 <DetailRow
@@ -197,6 +199,7 @@ export function DrillingReportsBrowserSection({
                 />
                 <DetailRow label="Crew" value={formatCrewSummary(selectedReport)} />
                 <DetailRow label="Approval status" value={formatApprovalStatus(selectedReport.approvalStatus)} />
+                {formatBillingReview(selectedReport) ? <DetailRow label="Billing" value={formatBillingReview(selectedReport)} /> : null}
                 {selectedReport.rejectionReason && <DetailRow label="Rejection reason" value={selectedReport.rejectionReason} />}
                 {canViewFinance && (
                   <DetailRow

@@ -31,7 +31,8 @@ function printPlan(plan: DrillPlan) {
   for (const u of (plan.billing?.unitMismatch ?? []).slice(0, 200)) console.info(`REVIEW ${u.row}: rate ${u.itemCode} has a different unit; billed 0 for that line`);
   for (const u of (plan.billing?.heldFx ?? []).slice(0, 200)) console.info(`REVIEW ${u.row}: rate ${u.itemCode} is not in USD and has no booked FX rate; summary left unpriced`);
   for (const u of (plan.billing?.missingSource ?? []).slice(0, 200)) console.info(`REVIEW ${u.row}: rate ${u.itemCode} is in force but the import has no source field for it; billed 0 for that line`);
-  for (const u of (plan.billing?.notWhole ?? []).slice(0, 200)) console.info(`REVIEW ${u.row}: pack-move value is not a whole number of moves; rate ${u.itemCode} billed 0 for that line`);
+  for (const u of (plan.billing?.notWhole ?? []).slice(0, 200)) console.info(`REVIEW ${u.row}: pack-move value is not a whole number of moves; the project bills ${u.itemCode} per move; billed 0 for that line`);
+  for (const u of (plan.billing?.missingRate ?? []).slice(0, 200)) console.info(`REVIEW ${u.row}: the summary has hours for ${u.itemCode} but no ${u.itemCode} rate is in force on its date; billed 0 for that line (add the rate, then re-import)`);
   for (const e of plan.errors.slice(0, 200)) console.info(`ERROR ${e.row}: ${e.message}`);
   if (plan.errors.length > 200) console.info(`... and ${plan.errors.length - 200} more error(s)`);
 }

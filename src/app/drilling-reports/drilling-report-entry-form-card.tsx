@@ -131,7 +131,7 @@ export function DrillingReportEntryFormCard({
   const holeValue = form.holeMode === "START_NEW" ? NEW_HOLE : form.selectedHoleNumber;
   const holeDisplay = form.holeMode === "START_NEW" ? nextHoleNumberSuggestion || "New hole" : form.selectedHoleNumber || "Choose";
   const rigDisplay = formProjectRigOptions.find((rig) => rig.id === form.rigId)?.rigCode || formProjectRigOptions[0]?.rigCode || "-";
-  const setHours = (key: "workHours" | "delayHours" | "standbyHours") => (value: string) => setForm((current) => ({ ...current, [key]: value }));
+  const setHours = (key: "workHours" | "delayHours" | "standbyHours" | "setupHours") => (value: string) => setForm((current) => ({ ...current, [key]: value }));
 
   // Redesign A rework: the plod form exactly as the approved mockup draws it (team redesign/round1/after/plod-phone.png and
   // plod-desktop.png; build.py plod_form()). The page or dialog around it draws the back link, "Log today's plod" and the date line.
@@ -255,7 +255,7 @@ export function DrillingReportEntryFormCard({
           <ClearHoursCard label="Work hours" value={form.workHours} onChange={setHours("workHours")} />
           <ClearHoursCard label="Delay hours" value={form.delayHours} onChange={setHours("delayHours")} />
           <ClearHoursCard label="Standby hours" value={form.standbyHours} onChange={setHours("standbyHours")} />
-          {/* TODO(setup-hours): add a "Setup hours" ClearHoursCard here (the mockup's fourth tile) once setupbill-v2 and plans have both landed (Frankie, 5 Dec 2026: deferred from Redesign A slice 1; setupHours is not in this tree). */}
+          <ClearHoursCard label="Setup hours" value={form.setupHours} onChange={setHours("setupHours")} />
         </div>
 
         {Number(form.delayHours || 0) > 0 ? (

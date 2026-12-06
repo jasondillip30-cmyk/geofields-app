@@ -101,6 +101,7 @@
     "scripts/test-mc-stored-amounts-db.ts": "multi-company test: base client seeds a synthetic company, project, rate line and reports, then drives the money routes and the cost toggle",
     "scripts/test-mc-rate-history-db.ts": "multi-company test: base client seeds two synthetic companies, projects and dated rate lines, drives the drilling-report route and the project rate-card save, and reads back what was stored",
     "scripts/test-mc-live-pricing-db.ts": "multi-company test: base client seeds two synthetic companies, projects and rate lines, then drives the drilling-report routes and reads back the stored price",
+    "scripts/test-mc-setup-standby-billing-db.ts": "multi-company test: base client seeds two synthetic companies and checks SETUP_HOURS / STANDBY_HOURS pricing and billingReview flags (costs OFF stays operational)",
     "scripts/test-mc-drilling-import-db.ts": "multi-company test: base client seeds two synthetic companies, an Admin, projects and rigs, and reads back what the drilling import wrote",
     "scripts/test-mc-seed-master-db.ts": "multi-company test: base client seeds two synthetic companies and an Admin, and reads back what the seed-master import wrote",
     "scripts/test-mc-cost-input-validation-db.ts": "multi-company test: base client seeds a synthetic location, item and approved requisition, then posts cost inputs through the routes with costs OFF and ON",

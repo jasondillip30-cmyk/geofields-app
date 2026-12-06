@@ -59,7 +59,7 @@ assert.equal(price({ lines: [], rates: [rate({ originalCurrency: "TZS", fxRate: 
 const post = fs.readFileSync("src/app/api/drilling-reports/route.ts", "utf8");
 const patch = fs.readFileSync("src/app/api/drilling-reports/[reportId]/route.ts", "utf8");
 for (const [name, src] of [["POST/GET list", post], ["PATCH", patch]] as const) {
-  assert.match(src, /priceReportBillable\(/, `${name} prices with the rate in force`);
+  assert.match(src, /priceReportBillable\(|priceReportWithOperationalHours\(/, `${name} prices with the rate in force (priceReportWithOperationalHours wraps priceReportBillable)`);
   assert.doesNotMatch(src, /calculateDrillReportBillableAmount/, `${name} no longer uses the undated calculator`);
   assert.match(src, /reportRateSelect/, `${name} reads the effective dates`);
 }

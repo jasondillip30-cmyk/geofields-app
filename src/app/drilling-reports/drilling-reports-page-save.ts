@@ -167,6 +167,7 @@ export async function persistDrillingReport(
     workHours: Number(params.form.workHours),
     rigMoves: Number(params.form.rigMoves),
     standbyHours: Number(params.form.standbyHours),
+    setupHours: Number(params.form.setupHours),
     delayHours,
     delayReasonCategory: delayHours > 0 ? params.form.delayReasonCategory || null : null,
     delayReasonNote: delayHours > 0 ? (trimmedDelayNote.length > 0 ? trimmedDelayNote : null) : null,
