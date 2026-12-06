@@ -2,7 +2,7 @@
 // - Production (NODE_ENV=production or VERCEL_ENV=production) needs RESEND_API_KEY, EMAIL_FROM and a base URL (APP_BASE_URL, else
 //   VERCEL_PROJECT_PRODUCTION_URL). Missing any: every send fails closed with MailConfigError. Never the stub in production.
 // - Dev and tests use the stub: it sends nothing and records / logs metadata only (template, recipient).
-// - A test context (NODE_ENV=test or any GEOFIELDS_*_TEST=1) never selects Resend, and the real transport refuses to start there unless
+// - A test context (NODE_ENV=test, or any *_TEST flag set to 1 such as GEOFIELDS_MC_TEST) never selects Resend; the real transport refuses it unless
 //   a fetch is injected.
 // - Never logged: the key, codes, links, tokens, subjects, bodies, provider responses.
 import type { AccountMail, AccountMailer } from "./mailer";
@@ -43,7 +43,7 @@ export function isProductionEnv(env: NodeJS.ProcessEnv): boolean {
 
 export function isTestEnv(env: NodeJS.ProcessEnv): boolean {
   if (env.NODE_ENV === "test") return true;
-  return Object.keys(env).some((key) => /^GEOFIELDS_[A-Z0-9_]*TEST$/.test(key) && env[key] === "1");
+  return Object.keys(env).some((key) => /_TEST$/.test(key) && env[key] === "1");
 }
 
 /** APP_BASE_URL, else (production only) https://VERCEL_PROJECT_PRODUCTION_URL. Must be an http(s) origin; https in production. */
