@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { Card, MetricCard } from "@/components/ui/card";
@@ -642,6 +643,11 @@ export function CompanyDashboard() {
                 change={getScopedKpiHelper(undefined, isFilteredEmpty)}
               />
             </div>
+            <div className="mt-3">
+              <Link href={buildHref("/approvals", { workspace: "workshop" })} className="gf-btn-primary min-h-11 inline-flex">
+                Approvals waiting
+              </Link>
+            </div>
           </section>
 
           <section className="gf-section">
@@ -794,20 +800,22 @@ export function CompanyDashboard() {
         </section>
       ) : null}
 
-      <CompanyDashboardTrendSection
-        loading={loading}
-        summary={summary}
-        hasScopeFilters={hasScopeFilters}
-        handleClearFilters={handleClearFilters}
-        handleLast30Days={handleLast30Days}
-        handleLast90Days={handleLast90Days}
-        pushWithFilters={pushWithFilters}
-        rigForecastRows={rigForecastRows}
-        forecastInsight={forecastInsight}
-        forecastingEnabled={forecastingEnabled}
-      />
+      <div className="hidden lg:block">
+        <CompanyDashboardTrendSection
+          loading={loading}
+          summary={summary}
+          hasScopeFilters={hasScopeFilters}
+          handleClearFilters={handleClearFilters}
+          handleLast30Days={handleLast30Days}
+          handleLast90Days={handleLast90Days}
+          pushWithFilters={pushWithFilters}
+          rigForecastRows={rigForecastRows}
+          forecastInsight={forecastInsight}
+          forecastingEnabled={forecastingEnabled}
+        />
+      </div>
 
-      <section className="gf-section">
+      <section className="gf-section hidden lg:block">
         <SectionHeader
           title="Detailed Operations View"
           description="Project-to-rig assignment details for operational follow-up."
