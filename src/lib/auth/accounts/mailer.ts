@@ -34,3 +34,17 @@ export function accountMailIsConfigured(): boolean {
   if (override) return override !== unconfiguredResendMailer;
   return describeAccountMailer(process.env).kind === "resend";
 }
+
+/**
+ * For unauthenticated paths where a mail failure must not change the answer (it would reveal whether an address has an account):
+ * never throws. Logs the template and the error class only, never the address, code, link or provider detail. Returns whether it was sent.
+ */
+export async function sendAccountMailQuietly(mail: AccountMail): Promise<boolean> {
+  try {
+    await getAccountMailer().send(mail);
+    return true;
+  } catch (error) {
+    console.error(`[mail] ${mail.kind} not sent (${error instanceof Error ? error.name : typeof error})`);
+    return false;
+  }
+}

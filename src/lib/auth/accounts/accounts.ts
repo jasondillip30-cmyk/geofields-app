@@ -2,7 +2,7 @@
 // writes Account* rows (arch:guard 'accounts').
 import { unscopedPrisma } from "@/lib/db/unscoped";
 import { recordAccountEvent } from "@/lib/auth/accounts/events";
-import { getAccountMailer } from "@/lib/auth/accounts/mailer";
+import { sendAccountMailQuietly } from "@/lib/auth/accounts/mailer";
 import { hashAccountPassword } from "@/lib/auth/accounts/passwords";
 import { issueEmailVerification } from "@/lib/auth/accounts/email-verification";
 import { accountSessionVersionBump } from "@/lib/auth/session-version";
@@ -68,7 +68,7 @@ export async function registerAccount(input: { email: string; firstName: string;
   const passwordHash = await hashAccountPassword(input.password);
   const existing = await unscopedPrisma.account.findUnique({ where: { email: input.email }, select: { id: true, emailVerifiedAt: true } });
   if (existing?.emailVerifiedAt) {
-    await getAccountMailer().send({ kind: "signup_existing", to: input.email });
+    await sendAccountMailQuietly({ kind: "signup_existing", to: input.email }); // M1: never throws, so the answer matches a new address
     return "notified_existing";
   }
   if (existing) {
