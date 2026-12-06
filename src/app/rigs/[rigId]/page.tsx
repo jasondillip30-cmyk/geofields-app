@@ -5,6 +5,7 @@ import { AccessGate } from "@/components/layout/access-gate";
 import { Card, MetricCard } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { requirePagePermission } from "@/lib/auth/page-session";
+import { canAccess } from "@/lib/auth/permissions";
 import { normalizeBreakdownStatus } from "@/lib/breakdown-lifecycle";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
@@ -45,7 +46,8 @@ async function RigProfilePage({
   const fromDate = parseDateOrNull(normalizeQueryValue(query.from));
   const toDate = parseDateOrNull(normalizeQueryValue(query.to), true);
   const role: UserRole = session.role;
-  const hideFinancials = role === "MECHANIC" || role === "FIELD";
+  // Money (revenue, expenses, profit, requisition totals) only for finance:view roles (Sentinel L13).
+  const hideFinancials = !canAccess(role, "finance:view");
 
   const rig = await prisma.rig.findUnique({
     where: { id: rigId }
