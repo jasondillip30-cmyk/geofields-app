@@ -144,7 +144,7 @@ async function main() {
   assert.ok(logs.some((l) => /verify_email/.test(l) || /invite/.test(l)), "metadata is logged");
 
   // 8. Wiring: invite and verify-code mail go through getAccountMailer; .env.example has placeholders only.
-  assert.match(readFileSync("src/lib/invites.ts", "utf8"), /getAccountMailer\(\)\.send\(\{ kind: "invite"/);
+  assert.match(readFileSync("src/lib/invites.ts", "utf8"), /(getAccountMailer\(\)\.send|sendAccountMailQuietly)\(\{ kind: "invite"/);
   assert.match(readFileSync("src/lib/auth/accounts/email-verification.ts", "utf8"), /(getAccountMailer\(\)\.send|sendAccountMailQuietly)\(\{ kind: "verify_email"/);
   assert.match(readFileSync("src/lib/auth/accounts/mailer.ts", "utf8"), /resolveAccountMailer\(process\.env\)/);
   const example = readFileSync(".env.example", "utf8");

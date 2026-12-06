@@ -6,7 +6,7 @@ import type { UserRole } from "@prisma/client";
 
 import { recordAuditLog } from "@/lib/audit";
 import { randomToken, sha256Hex } from "@/lib/auth/accounts/crypto-util";
-import { getAccountMailer } from "@/lib/auth/accounts/mailer";
+import { sendAccountMailQuietly } from "@/lib/auth/accounts/mailer";
 import { sanitizeMailDisplayName } from "@/lib/auth/accounts/invite-mail";
 import { canGrantRole, joinLinkRoleAllowed } from "@/lib/auth/member-rules";
 import { activeMemberWithEmail } from "@/lib/auth/accounts/memberships";
@@ -38,7 +38,8 @@ export const ALREADY_MEMBER_CODE = "ALREADY_MEMBER";
  * sent, no invite row) with that member's Employees row, since a role is changed there, not by a new invite. This
  * names only someone the inviter can already see in their own Employees list; other companies are never read.
  */
-export type CreatedInvite = { linkPath: string; expiresAt: Date };
+/** emailSent is false only when the invite email could not be sent (the invite and its link are still good). */
+export type CreatedInvite = { linkPath: string; expiresAt: Date; emailSent: boolean };
 
 /**
  * Wave 1 (plan 9): returns the link (shown once to the Admin or Manager who made it, who copies it to the person; only its hash is stored) or
@@ -78,8 +79,10 @@ export async function createInvite(actor: InviteActor, email: string, role: User
   const linkPath = tokenLinkPath("invite", token);
   const companyName = sanitizeMailDisplayName(company.name);
   const inviterName = sanitizeMailDisplayName(actor.name);
-  await getAccountMailer().send({ kind: "invite", to: email, companyName, inviterName, linkPath, expiresAt });
-  return { linkPath, expiresAt };
+  // S-a: the invite is already saved, so a mail failure (provider down, production mail unconfigured) must not turn into a 500 with no link.
+  // The Admin gets the copy link and emailSent:false; the failure is logged by template and error class only.
+  const emailSent = await sendAccountMailQuietly({ kind: "invite", to: email, companyName, inviterName, linkPath, expiresAt });
+  return { linkPath, expiresAt, emailSent };
 }
 
 export async function listOpenInvites(now = new Date()) {

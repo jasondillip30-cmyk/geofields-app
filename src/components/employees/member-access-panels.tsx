@@ -83,6 +83,7 @@ export function OpenInvitesPanel() {
     if (!result.ok) return setError(result.message);
     if (!result.payload?.linkPath) return setNotice("This invite was made by someone with more access, so its link cannot be replaced from here.");
     setShown({ email: invite.email, url: `${window.location.origin}${result.payload.linkPath}` });
+    if (result.payload.emailSent === false) setNotice("Email not sent. Copy the link instead.");
     await load();
   }
 

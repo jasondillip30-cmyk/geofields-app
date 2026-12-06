@@ -69,7 +69,7 @@ async function handlePOST(request: NextRequest) {
     const created = await createInvite(inviteActor(auth.session), email, role);
     // Wave 1 (plan 9): the link comes back once, for the Admin / Manager to copy to the person (never logged; not cached).
     return NextResponse.json(
-      { message: INVITE_SENT_MESSAGE, ...(created ? { linkPath: created.linkPath, expiresAt: created.expiresAt.toISOString() } : {}) },
+      { message: INVITE_SENT_MESSAGE, ...(created ? { linkPath: created.linkPath, expiresAt: created.expiresAt.toISOString(), ...(created.emailSent ? {} : { emailSent: false }) } : {}) },
       { status: 202, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) { return inviteRuleFailure(error); }

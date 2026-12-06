@@ -149,7 +149,9 @@ function EmployeeSetupPageContent() {
       await loadEmployees();
       if (!isUpdate && created?.linkPath) {
         setInviteUrl({ email: form.email, url: `${window.location.origin}${created.linkPath}` });
-        setNotice(`Invite link created. Copy this link and send it to them; they join ${PRODUCT_NAME} with it.`);
+        setNotice(created.emailSent === false
+          ? `Email not sent. Copy the link instead. Send it to them; they join ${PRODUCT_NAME} with it.`
+          : `Invite link created. Copy this link and send it to them; they join ${PRODUCT_NAME} with it.`);
       } else {
         setNotice(isUpdate ? "Employee updated successfully." : "This address already has an open invite from someone with more access. Ask them, or revoke it first.");
       }

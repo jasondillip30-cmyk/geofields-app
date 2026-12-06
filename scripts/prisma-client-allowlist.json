@@ -46,6 +46,7 @@
     "scripts/test-mc-context-isolation.ts": "multi-company test: base client seeds two companies",
     "scripts/test-mc-session.ts": "multi-company test: base client builds two companies, changes their status and edits LoginSession / Account rows to check the per-request session check",
     "scripts/test-mc-mail-failure-oracle.ts": "Sentinel M1 regression test: base client seeds a verified and an unverified Account and reads AccountToken / Account rows (synthetic, local disposable Postgres)",
+    "scripts/test-mc-invite-mail-failure.ts": "Sentinel S-a regression test: base client seeds an Admin account and membership and reads UserInvite / AuditLog rows (synthetic, local disposable Postgres)",
     "scripts/test-mc-verify-email.ts": "multi-company test: base client seeds a migrated membership and reads Account / AccountToken rows written by the verification routes",
     "scripts/test-mc-sentinel-authcore.ts": "multi-company test: base client seeds a migrated Admin and LoginSession rows for the pruning check",
     "scripts/test-mc-login-account.ts": "multi-company test: base client seeds synthetic accounts, memberships and a second company, and reads AccountEvent rows",
