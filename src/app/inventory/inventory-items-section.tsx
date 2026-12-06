@@ -165,13 +165,13 @@ export function InventoryItemsSection({
             </div>
             <div
               className={cn(
-                "grid items-end gap-2 md:grid-cols-2",
+                "grid grid-cols-2 items-end gap-3",
                 isSingleProjectScope
                   ? "xl:grid-cols-[2fr_minmax(0,1fr)]"
                   : "xl:grid-cols-[2fr_repeat(4,minmax(0,1fr))_auto]"
               )}
             >
-              <label className="text-xs text-ink-700 xl:col-span-1">
+              <label className="col-span-2 text-xs text-ink-700 xl:col-span-1">
                 <span className="mb-1 block uppercase tracking-wide text-slate-500">Search</span>
                 <input
                   type="text"

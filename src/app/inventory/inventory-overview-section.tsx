@@ -50,7 +50,7 @@ export function InventoryOverviewSection({
 
   return (
     <>
-      <section className="grid gap-3 lg:grid-cols-2">
+      <section className="gf-grid lg:grid-cols-2">
         {isSingleProjectScope ? (
           <>
             <div className="rounded-xl border border-brand-200 bg-brand-50/75 px-4 py-3">
@@ -94,7 +94,7 @@ export function InventoryOverviewSection({
 
       {isSingleProjectScope && (
         <>
-          <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <section className="gf-grid-4">
             <MetricCard label="Approved Items" value={String(overview.projectLinked?.approvedItems || 0)} />
             <MetricCard
               label="Available Approved Quantity"
@@ -162,7 +162,7 @@ export function InventoryOverviewSection({
 
       {!isSingleProjectScope && (
         <>
-          <section className="grid gap-3 md:grid-cols-3 xl:grid-cols-6">
+          <section className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
             <MetricCard label="Total Items" value={String(overview.overview.totalItems)} />
             <MetricCard label="Units In Stock" value={formatNumber(overview.overview.totalUnitsInStock)} />
             <MetricCard
@@ -191,7 +191,7 @@ export function InventoryOverviewSection({
         </>
       )}
 
-      <section className="grid min-w-0 items-start gap-4 xl:grid-cols-2">
+      <section className="gf-grid min-w-0 xl:grid-cols-2">
         <Card
           className="min-w-0"
           title="Recent Stock Movements"
