@@ -6,7 +6,7 @@ import { shapeMoneyForRole } from "@/lib/cost-visibility-pages";
 import { canSeeCosts } from "@/lib/cost-visibility-server";
 import { canUseElevatedDrillingEdit } from "@/lib/auth/approval-policy";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
-import { parseSetupHours, withoutDerivedOperationalLines, priceReportWithOperationalHours, reviewFlagsToStore } from "@/lib/billing/operational-lines";
+import { parseSetupHours, parseStandbyHours, withoutDerivedOperationalLines, priceReportWithOperationalHours, reviewFlagsToStore } from "@/lib/billing/operational-lines";
 import { reportRateSelect, unpricedFlags } from "@/lib/billing/report-billable";
 import {
   parseDrillReportBillableLinesInput,
@@ -175,11 +175,16 @@ async function handlePATCH(
     return NextResponse.json({ message: setupHoursInput.error }, { status: 400 });
   }
   const setupHours = setupHoursInput.value;
+  const standbyInput = parseStandbyHours(body?.standbyHours, 0); // F-SS4/F-SS6: blank = 0, negative or not a number = 400
+  if (standbyInput.error) {
+    return NextResponse.json({ message: standbyInput.error }, { status: 400 });
+  }
+  const standbyHours = standbyInput.value;
 
   // Scout F-RA9 / F-RA10: an edit cannot empty a plod or move it onto another plod's date + shift + hole.
   const emptyMessage = emptyPlodMessage({
     metres: toNumber(body?.totalMetersDrilled) > 0 ? toNumber(body?.totalMetersDrilled) : Math.max(0, toNumber(body?.toMeter) - toNumber(body?.fromMeter)),
-    workHours: toNumber(body?.workHours), standbyHours: toNumber(body?.standbyHours), delayHours
+    workHours: toNumber(body?.workHours), standbyHours, delayHours
   });
   if (emptyMessage) return NextResponse.json({ message: emptyMessage }, { status: 400 });
   const existingReportId = await findDuplicatePlodId({ projectId, holeNumber, date, shift: shift.value ?? existing.shift, excludeReportId: reportId });
@@ -284,7 +289,7 @@ async function handlePATCH(
     return NextResponse.json({ message: delayReasonValidation.error }, { status: 400 });
   }
   const validatedBillableLinesResult = hasBillableLinesField
-    ? await validateDrillReportBillableLinesForProject(prisma, projectId, withoutDerivedOperationalLines(billableLinesResult.lines, { setupHours, standbyHours: toNumber(body?.standbyHours) }), {
+    ? await validateDrillReportBillableLinesForProject(prisma, projectId, withoutDerivedOperationalLines(billableLinesResult.lines, { setupHours, standbyHours }), {
         holeNumber,
         fromMeter,
         toMeter,
@@ -304,7 +309,7 @@ async function handlePATCH(
   const pricing = priceReportWithOperationalHours({
     reportDate, projectStart: project.startDate, lines: validatedBillableLinesResult.lines, rates: activeRateItems,
     metres: totalMetersDrilled, contractRatePerM: project.contractRatePerM,
-    hours: { setupHours, standbyHours: toNumber(body?.standbyHours) },
+    hours: { setupHours, standbyHours },
     rigMoves: Math.round(toNumber(body?.rigMoves))
   });
   const billableAmount = Number(pricing.amount);
@@ -337,7 +342,7 @@ async function handlePATCH(
         totalMetersDrilled,
         workHours: toNumber(body?.workHours),
         rigMoves: Math.round(toNumber(body?.rigMoves)),
-        standbyHours: toNumber(body?.standbyHours),
+        standbyHours,
         setupHours,
         delayHours,
         delayReasonCategory: delayReasonValidation.delayReasonCategory,

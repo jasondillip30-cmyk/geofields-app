@@ -290,6 +290,28 @@ async function main() {
     const noMove = await create({ totalMetersDrilled: 10, fromMeter: 0, toMeter: 10, billableLines: [M(10)] });
     assert.equal((await row(noMove)).billingReview, null, "no move recorded and no set-up hours: no review");
 
+    // ---- F-SS4 / F-SS6: blank set-up and standby hours both mean 0; a negative is refused for both (POST and PATCH) ----
+    for (const blank of ["", null]) {
+      const bl = await create({ setupHours: blank, standbyHours: blank, billableLines: [] });
+      const blRow = await row(bl);
+      assert.deepEqual([blRow.setupHours, blRow.standbyHours, blRow.billingReview, linesOf(blRow)], [0, 0, null, []], `blank (${JSON.stringify(blank)}) = 0 for both: no line, no review`);
+    }
+    for (const field of ["setupHours", "standbyHours"]) {
+      for (const bad of [-2, "-2", "abc"]) {
+        const res = await call(admin.id, "/api/drilling-reports", reports.POST as never, {}, "POST", body({ [field]: bad }));
+        assert.equal(res.status, 400, `POST ${field}=${JSON.stringify(bad)} is refused`);
+        assert.match(String(res.body!.message), field === "setupHours" ? /^Set-up hours must be/ : /^Standby hours must be/);
+      }
+    }
+    const hrsId = await create({ setupHours: 1, standbyHours: 1 });
+    const hrsRow = await row(hrsId);
+    const negPatch = await patch(hrsId, body({ holeNumber: hrsRow.holeNumber, standbyHours: -2 }));
+    assert.equal(negPatch.status, 400, "PATCH standbyHours -2 is refused");
+    assert.deepEqual([(await row(hrsId)).standbyHours, (await row(hrsId)).setupHours], [1, 1], "and nothing is stored");
+    const blankPatch = await patch(hrsId, body({ holeNumber: hrsRow.holeNumber, setupHours: "", standbyHours: "" }));
+    assert.equal(blankPatch.status, 200, JSON.stringify(blankPatch.body).slice(0, 200));
+    assert.deepEqual([(await row(hrsId)).setupHours, (await row(hrsId)).standbyHours], [0, 0], "PATCH with blank hours sets 0");
+
     // ---- composite FK / tenant gates unchanged (no table, no tenant column, no FK was added) ----
     const gates = (await evaluateGates(base)).gates;
     const g1 = gates.find((g) => g.gate.startsWith("G1"))!;

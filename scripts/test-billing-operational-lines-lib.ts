@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-import { deriveOperationalLines, parseSetupHours, priceReportWithOperationalHours, reviewFlagsToStore, withoutDerivedOperationalLines } from "../src/lib/billing/operational-lines";
+import { deriveOperationalLines, parseSetupHours, parseStandbyHours, priceReportWithOperationalHours, reviewFlagsToStore, withoutDerivedOperationalLines } from "../src/lib/billing/operational-lines";
 import { priceReportBillable, unpricedFlags, type ReportRateRow } from "../src/lib/billing/report-billable";
 
 const rate = (o: Partial<ReportRateRow> = {}): ReportRateRow => ({ itemCode: "SETUP_HOURS", unit: "hour", unitRate: 50, effectiveFrom: null, effectiveTo: null, originalCurrency: null, fxRate: null, ...o });
@@ -142,7 +142,26 @@ assert.equal(priceReportBillable({ reportDate: "2026-03-15", projectStart: "2020
 assert.deepEqual(parseSetupHours(undefined, 4), { value: 4, error: null });
 assert.deepEqual(parseSetupHours(2.5, 0), { value: 2.5, error: null });
 assert.deepEqual(parseSetupHours("1.25", 0), { value: 1.25, error: null });
-for (const bad of [-1, "x", "", null, Number.NaN, Number.POSITIVE_INFINITY, 100000, {}]) assert.ok(parseSetupHours(bad as never, 0).error, `refused: ${String(bad)}`);
+for (const bad of [-1, "-0.5", "x", Number.NaN, Number.POSITIVE_INFINITY, 100000, {}, true]) assert.ok(parseSetupHours(bad as never, 0).error, `refused: ${String(bad)}`);
+// F-SS4 / F-SS6 (Scout): blank means 0 for BOTH hour fields, a negative is refused for BOTH (it used to be: setupHours "" = 400, standbyHours "" = 0, standbyHours -2 stored)
+for (const blank of ["", "  ", null]) {
+  assert.deepEqual(parseSetupHours(blank, 4), { value: 0, error: null }, `set-up hours blank (${JSON.stringify(blank)}) = 0, not the stored value and not an error`);
+  assert.deepEqual(parseStandbyHours(blank, 4), { value: 0, error: null }, `standby hours blank (${JSON.stringify(blank)}) = 0`);
+}
+assert.deepEqual([parseStandbyHours(undefined), parseStandbyHours(undefined, 3), parseStandbyHours("2.5"), parseStandbyHours(0)], [{ value: 0, error: null }, { value: 3, error: null }, { value: 2.5, error: null }, { value: 0, error: null }]);
+for (const bad of [-2, "-2", "x", Number.NaN, Number.NEGATIVE_INFINITY, 100000, []]) assert.match(parseStandbyHours(bad as never, 0).error ?? "", /^Standby hours must be a number from 0 to 99999\.$/, `standby refused: ${String(bad)}`);
+assert.match(parseSetupHours(-1, 0).error ?? "", /^Set-up hours must be/);
+// the entry form uses the same rule (blank = 0, negative refused before anything is sent)
+const formSave = fs.readFileSync("src/app/drilling-reports/drilling-reports-page-save.ts", "utf8");
+assert.match(formSave, /parseHoursField\(params\.form\.setupHours, 0, "Set-up hours"\)/);
+assert.match(formSave, /parseHoursField\(params\.form\.standbyHours, 0, "Standby hours"\)/);
+assert.doesNotMatch(formSave, /Number\(params\.form\.(setupHours|standbyHours)\)/, "the form no longer sends Number(text) for the two hour fields");
+const postSrc = fs.readFileSync("src/app/api/drilling-reports/route.ts", "utf8");
+const patchSrc = fs.readFileSync("src/app/api/drilling-reports/[reportId]/route.ts", "utf8");
+for (const [name, src] of [["POST", postSrc], ["PATCH", patchSrc]] as const) {
+  assert.match(src, /parseStandbyHours\(body\?\.standbyHours/, `${name} validates standby hours`);
+  assert.doesNotMatch(src, /standbyHours: toNumber\(body\?\.standbyHours\)/, `${name} does not store toNumber(standbyHours)`);
+}
 
 // ---- wiring: both live routes price through the new helper; guided inputs, the project setup template and the offline form know the code ----
 const post = fs.readFileSync("src/app/api/drilling-reports/route.ts", "utf8"), patch = fs.readFileSync("src/app/api/drilling-reports/[reportId]/route.ts", "utf8");

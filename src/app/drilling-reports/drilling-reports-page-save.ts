@@ -1,3 +1,4 @@
+import { parseHoursField } from "@/lib/billing/hours-input";
 import type {
   GuidedBillableLineBuildResult,
   GuidedBillableLineInput
@@ -117,6 +118,12 @@ export async function persistDrillingReport(
     return { ok: false, error: "Metres drilled today must be zero or greater." };
   }
 
+  // F-SS4/F-SS6: blank set-up / standby hours mean 0; a negative or non-numeric value is refused here, before anything is sent
+  const setupHoursInput = parseHoursField(params.form.setupHours, 0, "Set-up hours");
+  if (setupHoursInput.error) return { ok: false, error: setupHoursInput.error };
+  const standbyHoursInput = parseHoursField(params.form.standbyHours, 0, "Standby hours");
+  if (standbyHoursInput.error) return { ok: false, error: standbyHoursInput.error };
+
   const parsedDelayHours = Number(params.form.delayHours);
   const delayHours = Number.isFinite(parsedDelayHours) ? parsedDelayHours : 0;
   // Scout F-RA9: say it before sending (the server refuses it too).
@@ -166,8 +173,8 @@ export async function persistDrillingReport(
     totalMetersDrilled: params.metersDrilledToday,
     workHours: Number(params.form.workHours),
     rigMoves: Number(params.form.rigMoves),
-    standbyHours: Number(params.form.standbyHours),
-    setupHours: Number(params.form.setupHours),
+    standbyHours: standbyHoursInput.value,
+    setupHours: setupHoursInput.value,
     delayHours,
     delayReasonCategory: delayHours > 0 ? params.form.delayReasonCategory || null : null,
     delayReasonNote: delayHours > 0 ? (trimmedDelayNote.length > 0 ? trimmedDelayNote : null) : null,

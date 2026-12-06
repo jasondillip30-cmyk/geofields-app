@@ -5,7 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
-import { parseSetupHours, withoutDerivedOperationalLines, priceReportWithOperationalHours, reviewFlagsToStore } from "@/lib/billing/operational-lines";
+import { parseSetupHours, parseStandbyHours, withoutDerivedOperationalLines, priceReportWithOperationalHours, reviewFlagsToStore } from "@/lib/billing/operational-lines";
 import { isBeforeProjectStart, reportBillableAmount, reportRateSelect, shouldRecomputeLegacyAmount, unpricedFlags } from "@/lib/billing/report-billable";
 import {
   parseDrillReportBillableLinesInput,
@@ -223,6 +223,9 @@ async function handlePOST(request: NextRequest) {
   const setupHoursInput = parseSetupHours(body?.setupHours, 0);
   if (setupHoursInput.error) return NextResponse.json({ message: setupHoursInput.error }, { status: 400 });
   const setupHours = setupHoursInput.value;
+  const standbyInput = parseStandbyHours(body?.standbyHours, 0); // F-SS4/F-SS6: blank = 0, negative or not a number = 400
+  if (standbyInput.error) return NextResponse.json({ message: standbyInput.error }, { status: 400 });
+  const standbyHours = standbyInput.value;
   const leadOperatorName = normalizeOptionalText(body?.leadOperatorName);
   const assistantCount = parseAssistantCount(body?.assistantCount);
   const fallbackOperatorCrew = normalizeOptionalText(body?.operatorCrew);
@@ -262,7 +265,7 @@ async function handlePOST(request: NextRequest) {
       ? Math.max(0, toNumber(body?.toMeter) - toNumber(body?.fromMeter))
       : toNumber(body?.totalMetersDrilled) > 0 ? toNumber(body?.totalMetersDrilled) : Math.max(0, toNumber(body?.toMeter) - toNumber(body?.fromMeter));
     const emptyMessage = emptyPlodMessage({
-      metres, workHours: toNumber(body?.workHours), standbyHours: toNumber(body?.standbyHours), delayHours
+      metres, workHours: toNumber(body?.workHours), standbyHours, delayHours
     });
     if (emptyMessage) return NextResponse.json({ message: emptyMessage }, { status: 400 });
     const existingReportId = await findDuplicatePlodId({ projectId, holeNumber, date, shift: shift.value });
@@ -388,7 +391,7 @@ async function handlePOST(request: NextRequest) {
     return NextResponse.json({ message: delayReasonValidation.error }, { status: 400 });
   }
   const validatedBillableLinesResult = hasBillableLinesField
-    ? await validateDrillReportBillableLinesForProject(prisma, projectId, withoutDerivedOperationalLines(billingLines, { setupHours, standbyHours: toNumber(body?.standbyHours) }), {
+    ? await validateDrillReportBillableLinesForProject(prisma, projectId, withoutDerivedOperationalLines(billingLines, { setupHours, standbyHours }), {
         holeNumber,
         fromMeter,
         toMeter,
@@ -408,7 +411,7 @@ async function handlePOST(request: NextRequest) {
     reportDate, projectStart: project.startDate, lines: validatedBillableLinesResult.lines,
     rates: await prisma.projectBillingRateItem.findMany({ where: { projectId, isActive: true }, select: reportRateSelect }),
     metres: totalMetersDrilled, contractRatePerM: project.contractRatePerM,
-    hours: { setupHours, standbyHours: toNumber(body?.standbyHours) },
+    hours: { setupHours, standbyHours },
     rigMoves: Math.round(toNumber(body?.rigMoves))
   });
   const billableAmount = Number(pricing.amount);
@@ -436,7 +439,7 @@ async function handlePOST(request: NextRequest) {
         totalMetersDrilled,
         workHours: toNumber(body?.workHours),
         rigMoves: Math.round(toNumber(body?.rigMoves)),
-        standbyHours: toNumber(body?.standbyHours),
+        standbyHours,
         setupHours,
         delayHours,
         delayReasonCategory: delayReasonValidation.delayReasonCategory,

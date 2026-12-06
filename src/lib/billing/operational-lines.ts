@@ -8,6 +8,7 @@
 // - Hours > 0 and NO rate in force on the report date (no line for the code, a line that starts later or ended earlier, an inactive line) is a REVIEW: the code is listed in `noRate`,
 //   it adds nothing to the amount, and it is never priced from another date's rate or from the contract rate. It is never a silent 0.
 // - Everything else is as for every other line: held (non-USD, no FX) rate = the whole report stays unpriced, unit mismatch = review and adds 0, exact half-up cents.
+import { parseHoursField } from "./hours-input";
 import { addDec, decToCents, normalizeItemCode, ratesInForce, toDec, type RateLine } from "./summary-billable";
 import { isoDay, priceReportBillable, type ReportBillable, type ReportLine, type ReportRateRow } from "./report-billable";
 
@@ -142,10 +143,11 @@ export function reviewFlagsToStore(flags: { noRate: string[]; unitMismatch: stri
   return flags.noRate.length + flags.unitMismatch.length + flags.held.length + (flags.moveUnbilled?.length ?? 0) > 0 || flags.beforeProjectStart ? flags : null;
 }
 
-/** Set-up hours from a request body. Absent = `fallback` (an old client or a PATCH that does not send the field keeps the stored value). Present but not a number from 0 to 99999.99 = an error (never silently 0). */
+/** Set-up hours from a request body (F-SS4: absent = `fallback`, blank = 0, negative or not a number = an error; see hours-input.ts). */
 export function parseSetupHours(raw: unknown, fallback: number): { value: number; error: string | null } {
-  if (raw === undefined) return { value: fallback, error: null };
-  const n = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : Number.NaN;
-  if (!Number.isFinite(n) || n < 0 || n >= 100000) return { value: fallback, error: "Set-up hours must be a number from 0 to 99999." };
-  return { value: n, error: null };
+  return parseHoursField(raw, fallback, "Set-up hours");
+}
+/** Standby hours from a request body (F-SS4/F-SS6): the same rule as set-up hours. Absent = `fallback` (0 on a POST, as before). */
+export function parseStandbyHours(raw: unknown, fallback = 0): { value: number; error: string | null } {
+  return parseHoursField(raw, fallback, "Standby hours");
 }
