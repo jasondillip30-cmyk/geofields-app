@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, MetricCard } from "@/components/ui/card";
 import { pageMoneyVisible } from "@/lib/cost-visibility-pages";
 import { canAccess } from "@/lib/auth/permissions";
-import { formatLocalDay, formatPlodDate, latestPlodDateByProject, projectRigLine } from "@/lib/projects-list";
+import { formatPlodDate, formatPlodToday, latestPlodDateByProject, projectRigLine } from "@/lib/projects-list";
 import { ClearPageHeader } from "@/components/clear/page-header";
 import { DataTable } from "@/components/ui/table";
 import { formatCurrency, formatNumber } from "@/lib/utils";
@@ -290,7 +290,7 @@ export default function ProjectsPage() {
       <div className={crewList ? "mx-auto w-full lg:w-[720px]" : "gf-page-stack"}>
         <ClearPageHeader
           title="Projects"
-          sub={crewList ? <>Pick a project to log today&apos;s plod · {formatLocalDay(new Date())}</> : `${projects.length} ${projects.length === 1 ? "project" : "projects"} · ${formatLocalDay(new Date())}`}
+          sub={crewList ? <>Pick a project to log today&apos;s plod · {formatPlodToday()}</> : `${projects.length} ${projects.length === 1 ? "project" : "projects"} · ${formatPlodToday()}`}
           controls={!crewList}
           dates={!crewList}
           className={crewList ? "mt-2 lg:mt-0" : undefined}

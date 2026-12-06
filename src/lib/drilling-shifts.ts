@@ -21,9 +21,12 @@ export function parseDrillingShift(value: unknown): { value: DrillingShift | und
   return { error: "Select Day or Night for the drilling shift." };
 }
 
+/** Scout F-RA1: the plod work day is the site's calendar day in Tanzania, never the UTC date or the viewer's own zone. */
+export const PLOD_TIME_ZONE = "Africa/Dar_es_Salaam";
+
 export function drillingWorkDate(now = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Africa/Dar_es_Salaam", year: "numeric", month: "2-digit", day: "2-digit"
+    timeZone: PLOD_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit"
   }).formatToParts(now);
   const get = (type: string) => parts.find((part) => part.type === type)?.value;
   return `${get("year")}-${get("month")}-${get("day")}`;

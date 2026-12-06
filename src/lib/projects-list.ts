@@ -1,3 +1,4 @@
+import { drillingWorkDate } from "@/lib/drilling-shifts";
 // Redesign A slice 1 section 7: helpers for the project list cards (name, client, rig, last plod date, Log today's plod). Pure, no money.
 
 /** "2 Dec 2026" (day, short month, year) from an ISO date or date-time; null for a missing or invalid value. Uses the calendar date as written (UTC). */
@@ -24,7 +25,12 @@ export function latestPlodDateByProject(reports: ReadonlyArray<{ projectId?: unk
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** "5 Dec 2026" for a moment in the viewer's own time zone (the header's "today"). */
+/** Scout F-RA1: "today" in the plod and project-list headers is the plod work day (Africa/Dar_es_Salaam), the same day the form fills in. */
+export function formatPlodToday(now = new Date()): string {
+  return formatPlodDate(drillingWorkDate(now)) ?? formatLocalDay(now);
+}
+
+/** "5 Dec 2026" for a moment in the viewer's own time zone. */
 export function formatLocalDay(value: Date): string {
   return `${value.getDate()} ${MONTHS[value.getMonth()]} ${value.getFullYear()}`;
 }

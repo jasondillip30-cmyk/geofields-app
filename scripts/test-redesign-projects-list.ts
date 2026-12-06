@@ -55,7 +55,7 @@ assert.equal(formatLocalDay(new Date(2026, 11, 5, 21, 30)), "5 Dec 2026", "today
 assert.equal(projectRigLine({ client: { name: "Northstar Mining" }, assignedRig: { rigCode: "GF-RIG-001" }, backupRig: { rigCode: "GF-RIG-006" } }), "Northstar Mining · GF-RIG-001 · GF-RIG-006");
 assert.equal(projectRigLine({ client: null, assignedRig: { rigCode: "GF-RIG-002" }, backupRig: null }), "GF-RIG-002");
 assert.match(page, /data-testid="crew-project-list"/);
-assert.match(page, /Pick a project to log today&apos;s plod · \{formatLocalDay\(new Date\(\)\)\}/);
+assert.match(page, /Pick a project to log today&apos;s plod · \{formatPlodToday\(\)\}/, "Scout F-RA1: the header day is the plod work day");
 assert.match(page, /lg:w-\[720px\]/);
 assert.match(page, /href=\{`\/plod\?projectId=\$\{/, "Log today's plod opens the plod page");
 assert.doesNotMatch(page, /<PlodEntry/, "no modal plod form on the list any more");

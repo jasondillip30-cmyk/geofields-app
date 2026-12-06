@@ -8,7 +8,7 @@ import { PlodFormFromController } from "@/app/plod/plod-form-from-controller";
 import { usePlodEntryController } from "@/app/plod/use-plod-entry-controller";
 import { ClearIcon } from "@/components/clear/clear-icon";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
-import { formatLocalDay, formatPlodDate } from "@/lib/projects-list";
+import { formatPlodDate, formatPlodToday } from "@/lib/projects-list";
 
 /**
  * "Log today's plod" (mockup round1 after/plod-phone.png, plod-desktop.png): back link with the project, the big title and the "filled in for you"
@@ -27,7 +27,7 @@ export function PlodPageClient() {
     onClose: () => undefined
   });
   const projectName = plod.formProject?.name;
-  const day = formatPlodDate(plod.form.date) || formatLocalDay(new Date());
+  const day = formatPlodDate(plod.form.date) || formatPlodToday();
 
   return (
     <div className="mx-auto w-full lg:w-[520px]" data-testid="plod-page">
