@@ -251,8 +251,9 @@ async function handlePOST(request: NextRequest) {
   }
   // Scout F-RA9 / F-RA10 / F-RA11: no empty plod, one plod per date + shift + hole - on the online submit AND on an offline sync with a new
   // Idempotency-Key (a same-key replay already returned above, so it never reaches this check). An offline sync ignores totalMetersDrilled
-  // and measures the plod by its depths, as the insert below does.
-  {
+  // and measures the plod by its depths, as the insert below does. Online it runs here; offline it runs right after the billing-version check
+  // (a changed billing setup is the more useful answer first: refresh, then the phone shows the duplicate).
+  async function plodGuardResponse() {
     const metres = offlineScope
       ? Math.max(0, toNumber(body?.toMeter) - toNumber(body?.fromMeter))
       : toNumber(body?.totalMetersDrilled) > 0 ? toNumber(body?.totalMetersDrilled) : Math.max(0, toNumber(body?.toMeter) - toNumber(body?.fromMeter));
@@ -262,6 +263,11 @@ async function handlePOST(request: NextRequest) {
     if (emptyMessage) return NextResponse.json({ message: emptyMessage }, { status: 400 });
     const existingReportId = await findDuplicatePlodId({ projectId, holeNumber, date, shift: shift.value });
     if (existingReportId) return NextResponse.json({ message: DUPLICATE_PLOD_MESSAGE, existingReportId }, { status: 409 });
+    return null;
+  }
+  if (!offlineScope) {
+    const refused = await plodGuardResponse();
+    if (refused) return refused;
   }
 
   const [project, rig, activeRateItems] = await Promise.all([
@@ -342,6 +348,8 @@ async function handlePOST(request: NextRequest) {
     if (body.offlineBillingVersion !== offlineBillingVersion(project, offlineRateRows(activeRateItems, new Date().toISOString().slice(0, 10), project.startDate))) {
       return NextResponse.json({ message: "The billing setup changed. Refresh field setup and review the report before trying again." }, { status: 422 });
     }
+    const refused = await plodGuardResponse(); // F-RA11: the offline sync gets the same empty / already-logged answers
+    if (refused) return refused;
     const guided = buildGuidedBillableLineInputs({
       billingItems: offlineRateRows(activeRateItems, date, project.startDate),
       metersDrilledToday: toMeter - fromMeter,
