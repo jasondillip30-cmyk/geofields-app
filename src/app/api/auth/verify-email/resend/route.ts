@@ -4,7 +4,8 @@ import { runAfterResponse } from "@/lib/after-response";
 import { getAccountSummary, normaliseAccountEmail } from "@/lib/auth/accounts/accounts";
 import { resendEmailVerification } from "@/lib/auth/accounts/email-verification";
 import { accountMailIsConfigured } from "@/lib/auth/accounts/mailer";
-import { MAIL_UNCONFIGURED_VERIFY_MESSAGE, readVerifier, RESEND_MESSAGE } from "@/lib/auth/verify-email-flow";
+import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
+import { MAIL_UNCONFIGURED_VERIFY_MESSAGE, readVerifier, requestCookie, RESEND_MESSAGE } from "@/lib/auth/verify-email-flow";
 import { enterRequestCompanyContext, withCompanyRequest } from "@/lib/db/company-context";
 import { loginClientIp, reserveSendAttempt, sendThrottleKeys } from "@/lib/db/login-throttle";
 
@@ -30,8 +31,9 @@ async function handlePOST(request: Request) {
         if (verifier.accountId) await resendEmailVerification(verifier.accountId, verifier.ticket);
       });
     }
-  } else {
-    // No typed email (signed-in resend): look up the session after the response and reserve on that address then.
+  } else if (requestCookie(request, SESSION_COOKIE_NAME) || requestCookie(request, "gf_session") || requestCookie(request, "__Host-gf_session")) {
+    // Signed-in resend (a session cookie is present; the session is validated after the response). An
+    // unauthenticated request with a blank or missing email must not queue deferred work.
     runAfterResponse("verify-email resend", async () => {
       const verifier = await readVerifier(new Request("http://localhost/api/auth/verify-email/resend", { headers: { cookie } }), body?.email);
       if (!verifier.accountId) return;
