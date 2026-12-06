@@ -12,6 +12,7 @@ import * as reportStatus from "../src/app/api/drilling-reports/[reportId]/status
 import * as consumables from "../src/app/api/drilling-reports/consumables/route";
 import * as projects from "../src/app/api/projects/route";
 import * as rigs from "../src/app/api/rigs/route";
+import * as spendingReport from "../src/app/api/spending/drilling-reports/[reportId]/route";
 import * as commercials from "../src/app/api/projects/[projectId]/commercials/route";
 import * as changeOrders from "../src/app/api/projects/[projectId]/commercials/change-orders/route";
 import * as invoices from "../src/app/api/projects/[projectId]/invoices/route";
@@ -190,6 +191,23 @@ async function main() {
     const created = await call(reports.POST(await request(actor, "/api/drilling-reports", payload(`SW-${actor.role}`, 10))), 201, `${actor.role} creates report`);
     ownReports.set(actor.id, created.data.id);
   }
+  // F-ML-1 (Scout): PATCH echoes inventoryMovements[].totalCost and .expense.amount, so give each report a stock-out and expense.
+  for (const actor of [field, staff, office]) {
+    const reportId = ownReports.get(actor.id)!;
+    const expense = await prisma.expense.create({
+      data: {
+        date: new Date("2025-02-03"), amount: 50, category: "Consumables", entrySource: "INVENTORY", approvalStatus: "APPROVED",
+        enteredByUserId: actor.id, submittedAt: new Date("2025-02-03"), projectId: project.id, rigId: rig.id, clientId: client.id
+      }
+    });
+    await prisma.inventoryMovement.create({
+      data: {
+        itemId: item.id, movementType: "OUT", contextType: "DRILLING_REPORT", quantity: 1, unitCost: 25, totalCost: 50,
+        date: new Date("2025-02-03"), drillReportId: reportId, expenseId: expense.id, projectId: project.id, rigId: rig.id,
+        clientId: client.id, locationFromId: location.id, performedByUserId: actor.id
+      }
+    });
+  }
   for (const actor of [field, staff, office]) {
     const reportId = ownReports.get(actor.id)!;
     await check(`L2 ${actor.role} PATCH own report`, async () => {
@@ -199,8 +217,12 @@ async function main() {
         `${actor.role} PATCH`
       );
       assert.equal(body.data.totalMetersDrilled, 12);
+      assert.equal(body.data.inventoryMovements.length, 1, "movement still listed");
+      assert.equal(body.data.inventoryMovements[0].quantity, 1);
       if (actor === office) {
         assert.ok(body.data.billableAmount > 0, "office PATCH keeps billableAmount");
+        assert.equal(body.data.inventoryMovements[0].totalCost, 50, "office PATCH keeps movement totalCost");
+        assert.equal(body.data.inventoryMovements[0].expense.amount, 50, "office PATCH keeps expense amount");
       } else {
         assertNoMoneyKeys(body, `${actor.role} PATCH`);
       }
@@ -217,6 +239,31 @@ async function main() {
         assert.ok(body.data.billableAmount > 0, "office submit keeps billableAmount");
       } else {
         assertNoMoneyKeys(body, `${actor.role} submit`);
+      }
+    });
+  }
+
+  // F-RA4 (Scout): GET /api/spending/drilling-reports/[reportId] must OMIT billableAmount and movement totalCost (not send 0).
+  for (const actor of [field, staff, office]) {
+    const reportId = ownReports.get(actor.id)!;
+    await prisma.drillReport.update({ where: { id: reportId }, data: { approvalStatus: "APPROVED", approvedAt: new Date("2025-02-04"), approvedById: office.id } });
+    await check(`F-RA4 ${actor.role} spending report detail`, async () => {
+      const body = await call(
+        spendingReport.GET(await request(actor, `/api/spending/drilling-reports/${reportId}`), params({ reportId })),
+        200,
+        `${actor.role} spending detail`
+      );
+      assert.equal(body.data.id, reportId);
+      assert.equal(body.data.totalMetersDrilled, 12);
+      assert.equal(body.data.inventoryMovements.length, 1, "movement still listed");
+      assert.equal(body.data.inventoryMovements[0].quantity, 1);
+      if (actor === office) {
+        assert.ok(body.data.billableAmount > 0, "office keeps billableAmount");
+        assert.equal(body.data.inventoryMovements[0].totalCost, 50, "office keeps movement totalCost");
+      } else {
+        assert.ok(!("billableAmount" in body.data), "billableAmount key must be omitted, not 0");
+        assert.ok(!("totalCost" in body.data.inventoryMovements[0]), "movement totalCost key must be omitted, not 0");
+        assertNoMoneyKeys(body, `${actor.role} spending detail`);
       }
     });
   }
