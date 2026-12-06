@@ -24,6 +24,9 @@ export default async function WorkspaceLaunchPage({
   const to = asSingleValue(resolvedSearchParams?.to);
 
   const session = await resolveLaunchSessionRole();
+  if (session?.role === "FIELD") {
+    redirect("/projects");
+  }
   if (session?.role === "MECHANIC") {
     redirect(buildWorkshopScopedHref("/maintenance", { from, to }));
   }

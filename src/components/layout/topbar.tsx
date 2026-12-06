@@ -3,17 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
-import { CalendarDays, PanelLeft, PanelLeftClose, X } from "lucide-react";
+import { CalendarDays, X } from "lucide-react";
 
 import { AppIcon } from "@/components/brand/brand";
-import { roleLabels } from "@/lib/auth/roles";
 import { pageTitleForRole } from "@/lib/project-operations-label";
 import { canUseLaunchGlobe } from "@/lib/auth/workspace-launch-access";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
 import { formatScopeDate } from "@/components/layout/filter-scope-banner";
 import { useRole } from "@/components/layout/role-provider";
-import { AccountSwitcherLinks } from "@/components/layout/account-switcher-links";
 import { ViewSwitch } from "@/components/layout/view-switch";
+import { HeaderControls } from "@/components/clear/header-controls";
 import { cn } from "@/lib/utils";
 import { WORKSPACE_MODE_LABELS } from "@/lib/workspace-mode";
 import { isWorkspaceLaunchEnabled } from "@/lib/feature-flags";
@@ -267,9 +266,9 @@ function isWorkspaceScrollAtTop() {
   return window.scrollY <= 6;
 }
 
-export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }: TopbarProps) {
+export function Topbar({ onOpenWorkspaceLaunch }: TopbarProps) {
   const pathname = usePathname();
-  const { user, role, logout } = useRole();
+  const { role } = useRole();
   const { filters, setFilters } = useAnalyticsFilters();
   const [projects, setProjects] = useState<ProjectScopeOption[]>([]);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -543,53 +542,20 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
       onWheel={handleTopbarWheel}
       onTouchStart={handleTopbarTouchStart}
       onTouchEnd={handleTopbarTouchEnd}
-      className="sticky top-0 z-20 bg-clear-page/90 px-4 py-2.5 backdrop-blur md:px-6"
+      className="sticky top-0 z-20 bg-clear-page/90 px-4 py-2.5 backdrop-blur md:px-6 lg:px-10 lg:pt-[26px]"
     >
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             {/* Bore 1: with the navigation shut (below lg) the top bar still carries the Gevro mark (compact monogram). */}
             <AppIcon size={24} className="h-6 w-6 shrink-0 lg:hidden" />
-            <h1 className="min-w-0 break-words text-xl font-semibold tracking-tight text-ink-900 sm:text-2xl">{pageMeta.title}</h1>
+            <h1 className="min-w-0 break-words text-xl font-semibold tracking-tight text-ink-900 sm:text-2xl lg:text-[34px] lg:leading-[1.1] lg:tracking-[-0.02em]">{pageMeta.title}</h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <ViewSwitch />
-            <button
-              type="button"
-              onClick={onToggleSidebar}
-              className="hidden items-center gap-2 rounded-full bg-white px-3.5 py-2 text-sm font-medium text-clear-text hover:bg-brand-100 lg:inline-flex"
-              aria-label={sidebarHidden ? "Show navigation sidebar" : "Hide navigation sidebar"}
-            >
-              {sidebarHidden ? <PanelLeft size={14} /> : <PanelLeftClose size={14} />}
-              {sidebarHidden ? "Show menu" : "Hide menu"}
-            </button>
-            {canOpenLaunchGlobe ? (
-              <button
-                type="button"
-                onClick={triggerOpenLaunch}
-                className="hidden items-center gap-2 rounded-full bg-clear-page px-3.5 py-2 text-sm font-medium text-clear-text hover:bg-brand-100 lg:inline-flex"
-              >
-                Globe view
-              </button>
-            ) : null}
-
-            {user && (
-              <div className="hidden items-center gap-2 px-1 text-sm text-clear-text lg:flex">
-                <div className="min-w-0 text-right">
-                  <p className="truncate font-semibold text-ink-900">{user.name}</p>
-                  <p className="text-slate-500">{roleLabels[user.role]}</p>
-                </div>
-                <AccountSwitcherLinks userId={user.id} />
-                <button
-                  type="button"
-                  onClick={() => void logout()}
-                  className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-ink-700 hover:bg-slate-50"
-                >
-                  Logout
-                </button>
-              </div>
-            )}
+            {/* Redesign A rework: the mockup header controls (dates pill, initials avatar with Profile, Hide menu, Globe view, Log out). */}
+            <HeaderControls viewSwitch={false} dates={showDateFilters} />
           </div>
         </div>
 
@@ -628,68 +594,6 @@ export function Topbar({ sidebarHidden, onToggleSidebar, onOpenWorkspaceLaunch }
             </button>
           )}
 
-          {showDateFilters && <div className="ml-auto hidden items-center lg:flex">
-            <div className="relative" ref={desktopDateFiltersRef}>
-              <button
-                type="button"
-                onClick={() => setDesktopDateFiltersOpen((current) => !current)}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-ink-700 hover:bg-slate-50"
-                aria-haspopup="dialog"
-                aria-expanded={desktopDateFiltersOpen}
-                  aria-label={`Open date range filters: ${dateRangeSummary}`}
-              >
-                <CalendarDays size={14} />
-                <span>{dateRangeSummary}</span>
-              </button>
-              {desktopDateFiltersOpen ? (
-                <section
-                  role="dialog"
-                  aria-label="Date range filters"
-                  className="absolute right-0 z-30 mt-2 w-[290px] rounded-xl border border-slate-200 bg-white p-3 shadow-[0_12px_30px_rgba(15,23,42,0.15)]"
-                >
-                  <div className="grid gap-2">
-                    <label className="grid gap-1 text-xs font-medium text-ink-700">
-                      <span>From</span>
-                      <input
-                        type="date"
-                        value={filters.from}
-                        onChange={(event) => setFilters((current) => ({ ...current, from: event.target.value }))}
-                        className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
-                        aria-label="From date"
-                      />
-                    </label>
-                    <label className="grid gap-1 text-xs font-medium text-ink-700">
-                      <span>To</span>
-                      <input
-                        type="date"
-                        value={filters.to}
-                        onChange={(event) => setFilters((current) => ({ ...current, to: event.target.value }))}
-                        className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
-                        aria-label="To date"
-                      />
-                    </label>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setFilters((current) => ({ ...current, from: "", to: "" }))}
-                      className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-ink-700 hover:bg-slate-50"
-                    >
-                      Clear
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDesktopDateFiltersOpen(false)}
-                      className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-ink-700 hover:bg-slate-50"
-                    >
-                      Done
-                    </button>
-                  </div>
-                </section>
-              ) : null}
-            </div>
-
-          </div>}
         </div>
       </div>
 

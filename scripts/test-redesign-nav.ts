@@ -7,13 +7,19 @@ import { getAllowedHomeHref, getDefaultRouteForRole } from "../src/lib/auth/land
 import { getPermissionForPath } from "../src/lib/auth/route-permissions";
 import { COST_ROLES } from "../src/lib/cost-visibility";
 import { navItems, isNavItemAllowedForRole } from "../src/lib/navigation";
-import { hrefForMode, isTabActive, phoneTabsForRole, scopePickerModes, SIDEBAR_GROUPS } from "../src/lib/redesign-nav";
+import { clearSidebarNav, hrefForMode, isTabActive, phoneTabsForRole, scopePickerModes, SIDEBAR_GROUPS } from "../src/lib/redesign-nav";
 import { visibleSidebarNavGroups } from "../src/lib/sidebar-nav";
+import { canUseLaunchGlobe } from "../src/lib/auth/workspace-launch-access";
+import { isClearPage } from "../src/lib/clear-pages";
 
 const labels = (role: string, costsVisible: boolean) => phoneTabsForRole(role, { costsVisible }).map((tab) => tab.label);
 
 // Phone tab bar by role (the "More" tab is always added by the component).
 assert.deepEqual(labels("FIELD", false), ["Projects", "Plod", "Safety"]);
+// REWORK: the Plod tab opens the new one-screen plod form (/plod), not the reports list.
+assert.equal(phoneTabsForRole("FIELD", { costsVisible: false })[1].href, "/plod");
+assert.equal(getPermissionForPath("/plod"), "drilling:submit", "the plod page needs drilling:submit");
+assert.equal(isTabActive(phoneTabsForRole("FIELD", { costsVisible: false })[1], "/plod"), true);
 assert.deepEqual(labels("FIELD", true), ["Projects", "Plod", "Safety"], "Field never gets Money or Approvals, even with the toggle ON");
 assert.deepEqual(labels("OFFICE", true), ["Approvals", "Projects", "Money", "Safety"], "Office: Approvals first");
 assert.deepEqual(labels("MANAGER", true), ["Projects", "Approvals", "Money", "Safety"]);
@@ -75,6 +81,34 @@ for (const role of COST_ROLES) {
 }
 assert.deepEqual(visibleSidebarNavGroups("FIELD", "project").flatMap((g) => g.items.map((i) => i.label)).includes("Project Operations"), true, "Field keeps Project Operations (drilling:view); its money stays hidden by the cost rules");
 
+// REWORK: the laptop sidebar is the mockup's (round1 after/*-desktop.png). Office/Manager/Admin: Work (Overview, Projects, Approvals),
+// Money (Profit, Expenses), Workshop (Maintenance, Inventory, Rigs), Company (Safety, People, Settings); Field: Projects, Plod, Safety with no
+// group titles. Pages the mockup does not show stay reachable under a collapsed "More". Links never grant: role permission first, money
+// only with pageMoneyVisible, and a route the scope hides carries ?workspace=.
+const sideLabels = (role: string, costsVisible: boolean) => clearSidebarNav(role, { costsVisible, mode: "all-projects" }).groups.map((g) => [g.title, g.items.map((i) => i.label)]);
+assert.deepEqual(sideLabels("ADMIN", true), [["Work", ["Overview", "Projects", "Approvals"]], ["Money", ["Profit", "Expenses"]], ["Workshop", ["Maintenance", "Inventory", "Rigs"]], ["Company", ["Safety", "People", "Settings"]]]);
+assert.deepEqual(sideLabels("MANAGER", false).map(([t]) => t), ["Work", "Workshop", "Company"], "costs OFF: no Money group");
+assert.deepEqual(sideLabels("FIELD", true), [[null, ["Projects", "Plod", "Safety"]]], "Field: three items, no titles, never money");
+assert.equal(clearSidebarNav("FIELD", { costsVisible: true, mode: "project" }).groups[0].items[1].href, "/plod");
+assert.ok(!clearSidebarNav("FIELD", { costsVisible: true, mode: "project" }).more.some((i) => /workspace-launch|globe/i.test(i.href + i.label)), "no globe for Field");
+const adminSide = clearSidebarNav("ADMIN", { costsVisible: true, mode: "all-projects" });
+assert.equal(adminSide.groups[0].items.find((i) => i.label === "Approvals")!.href, "/approvals?workspace=workshop", "a scoped-out route carries the mode");
+assert.equal(adminSide.groups[0].items.find((i) => i.label === "Approvals")!.badge, "approvals");
+for (const role of COST_ROLES) {
+  for (const costsVisible of [true, false]) {
+    const nav = clearSidebarNav(role, { costsVisible, mode: "project" });
+    for (const item of [...nav.groups.flatMap((g) => g.items), ...nav.more]) {
+      const permission = getPermissionForPath(item.href.split("?")[0]);
+      assert.ok(permission && canAccess(role, permission), `${role} may open ${item.href}`);
+      if (item.label === "Profit" || item.label === "Expenses") assert.ok(costsVisible && canAccess(role, "finance:view"), `${role}: money link only with money visible`);
+    }
+    const all = new Set([...nav.groups.flatMap((g) => g.items), ...nav.more].map((i) => i.href.split("?")[0]));
+    for (const item of navItems.filter((n) => isNavItemAllowedForRole(role, n) && !n.href.startsWith("/inventory/"))) {
+      assert.ok(all.has(item.href), `${role}: ${item.label} (${item.href}) is still reachable from the sidebar`);
+    }
+  }
+}
+
 // Landing: Field starts on the project list, not the globe (with the launch flag on or off); the others are unchanged.
 for (const flag of [undefined, "true", "false"]) {
   if (flag === undefined) delete process.env.NEXT_PUBLIC_ENABLE_WORKSPACE_LAUNCH;
@@ -100,5 +134,23 @@ assert.match(sidebar, /setWorkspaceMode\(mode\)/);
 const topbar = readFileSync("src/components/layout/topbar.tsx", "utf8");
 assert.doesNotMatch(topbar, /aria-label="Open navigation menu"/, "no phone hamburger: the tab bar replaces it");
 assert.doesNotMatch(topbar, />\s*Logout\s*<\/button>\s*\) : null\}/, "no phone Logout in the header");
+
+// REWORK: the globe is gone from Field (no menu entry, no layer, and /workspace-launch sends Field to the project list). The route stays
+// for the other roles, who still land on it.
+assert.equal(canUseLaunchGlobe("FIELD"), false, "no globe for Field");
+assert.equal(canUseLaunchGlobe("MECHANIC"), false);
+assert.equal(canUseLaunchGlobe("ADMIN"), true);
+assert.match(readFileSync("src/app/workspace-launch/page.tsx", "utf8"), /role === "FIELD"[\s\S]{0,80}redirect\("\/projects"\)/);
+
+// REWORK shell: the rebuilt pages draw the mockup header themselves, so the generic top bar is not shown there.
+assert.equal(isClearPage("/plod"), true);
+assert.equal(isClearPage("/approvals"), true);
+assert.equal(isClearPage("/spending/profit"), true);
+assert.equal(isClearPage("/projects"), true);
+assert.equal(isClearPage("/projects/abc"), false);
+assert.equal(isClearPage("/spending"), false);
+assert.match(readFileSync("src/components/layout/app-shell.tsx", "utf8"), /clearPage \? null : \(\s*<Topbar/);
+assert.match(sidebar, /clearSidebarNav\(/, "the sidebar renders the mockup groups");
+assert.match(readFileSync("src/components/layout/view-switch.tsx", "utf8"), /cl-seg/, "Simple | Detailed is the mockup segmented control");
 
 console.log("redesign nav: ok");

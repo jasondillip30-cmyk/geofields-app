@@ -17,6 +17,9 @@ import { WorkspaceModeRouteGuard } from "@/components/layout/workspace-mode-rout
 import { canUseLaunchGlobe } from "@/lib/auth/workspace-launch-access";
 import { isAssistantExperienceEnabled, isWorkspaceLaunchEnabled } from "@/lib/feature-flags";
 import { PlanStatusBanner } from "@/components/plans/plan-status-banner";
+import { ShellActionsContext } from "@/components/clear/shell-actions";
+import { isClearPage } from "@/lib/clear-pages";
+import { cn } from "@/lib/utils";
 
 const SIDEBAR_HIDDEN_STORAGE_KEY = "gf:sidebar-hidden";
 const GlobalAiCopilot = dynamic(
@@ -42,6 +45,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const assistantExperienceEnabled = isAssistantExperienceEnabled();
   const workspaceLaunchEnabled = isWorkspaceLaunchEnabled();
   const canOpenLaunchGlobe = canUseLaunchGlobe(role);
+  const clearPage = isClearPage(pathname);
 
   useEffect(() => {
     if (typeof document === "undefined") {
@@ -139,6 +143,13 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen overflow-x-clip bg-clear-page">
+      <ShellActionsContext.Provider
+        value={{
+          openGlobe: workspaceLaunchEnabled && canOpenLaunchGlobe ? () => setWorkspaceLaunchOpen(true) : undefined,
+          toggleSidebar: handleSidebarToggle,
+          sidebarHidden
+        }}
+      >
       <ViewDensityProvider>
       <AnalyticsFiltersProvider>
         <AiCopilotProvider>
@@ -166,16 +177,22 @@ export function AppShell({ children }: { children: ReactNode }) {
               />
             </Suspense>
             <div className="flex min-h-screen min-w-0 flex-1 flex-col lg:min-h-0 lg:overflow-hidden">
-              <Topbar
-                sidebarHidden={sidebarHidden}
-                onToggleSidebar={handleSidebarToggle}
-                onOpenWorkspaceLaunch={
-                  canOpenLaunchGlobe ? () => setWorkspaceLaunchOpen(true) : undefined
-                }
-              />
+              {clearPage ? null : (
+                <Topbar
+                  sidebarHidden={sidebarHidden}
+                  onToggleSidebar={handleSidebarToggle}
+                  onOpenWorkspaceLaunch={
+                    canOpenLaunchGlobe ? () => setWorkspaceLaunchOpen(true) : undefined
+                  }
+                />
+              )}
               <main
                 id="gf-app-main-scroll"
-                className="flex-1 min-w-0 overflow-x-hidden px-4 pb-28 pt-5 md:px-6 md:pt-6 lg:overflow-y-auto lg:px-7 lg:pb-7 lg:pt-7"
+                className={cn(
+                  "flex-1 min-w-0 overflow-x-hidden lg:overflow-y-auto",
+                  // Mockup shells: phone .phone padding 14px 16px (+14px status space), laptop .main padding 26px 40px 60px.
+                  clearPage ? "px-4 pb-28 pt-7 lg:px-10 lg:pb-[60px] lg:pt-[26px]" : "px-4 pb-28 pt-5 md:px-6 md:pt-6 lg:px-7 lg:pb-7 lg:pt-7"
+                )}
               >
                 <div className="mx-auto w-full min-w-0 max-w-[1720px] [&>*]:min-w-0">
                   <WorkspaceModeRouteGuard>
@@ -192,6 +209,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </AiCopilotProvider>
       </AnalyticsFiltersProvider>
       </ViewDensityProvider>
+      </ShellActionsContext.Provider>
     </div>
   );
 }

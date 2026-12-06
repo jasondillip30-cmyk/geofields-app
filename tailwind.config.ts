@@ -5,21 +5,21 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // Redesign A "Clear": the old blue brand scale is now the Gevro black accent scale, so every existing brand-* class
-        // (buttons, chips, rings) turns black/grey without a per-screen edit. 700 = the action colour #000000.
+        // Redesign A rework (Jason, 5 Dec 2026: the approved mockups are the spec): the brand scale is the mockup accent, Apple blue
+        // #0071E3 (round1/src/clear.css --accent), so every brand-* class (buttons, chips, rings) is the mockup blue. 50 = --accent-soft.
         brand: {
-          50: "#f5f5f7",
-          100: "#ececef",
-          200: "#d2d2d7",
-          300: "#a1a1a6",
-          400: "#6e6e73",
-          500: "#3a3a3c",
-          600: "#1d1d1f",
-          700: "#000000",
-          800: "#000000",
-          900: "#000000"
+          50: "#e8f1fc",
+          100: "#d4e6fb",
+          200: "#a9cdf6",
+          300: "#7db7f2",
+          400: "#4f9bea",
+          500: "#2a85e6",
+          600: "#0071e3",
+          700: "#0071e3",
+          800: "#0062c4",
+          900: "#00519f"
         },
-        // System blue is for links and focus rings only.
+        // Links and focus rings use the same blue.
         link: "#0071e3",
         clear: {
           page: "#f5f5f7",

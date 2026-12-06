@@ -18,7 +18,7 @@ export function ViewSwitch({ className }: { className?: string }) {
       role="radiogroup"
       aria-label="Page view"
       data-testid="view-switch"
-      className={cn("hidden items-center rounded-full bg-clear-page p-0.5 lg:inline-flex", className)}
+      className={cn("cl-seg hidden lg:inline-flex", className)}
     >
       {VIEW_DENSITIES.map((option) => (
         <button
@@ -27,10 +27,7 @@ export function ViewSwitch({ className }: { className?: string }) {
           role="radio"
           aria-checked={density === option}
           onClick={() => setDensity(option)}
-          className={cn(
-            "rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors",
-            density === option ? "bg-black text-white shadow-sm" : "text-clear-muted hover:text-clear-text"
-          )}
+          className={cn("transition-colors", density === option ? "on" : "hover:text-clear-text")}
         >
           {LABELS[option]}
         </button>

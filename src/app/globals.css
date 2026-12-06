@@ -11,7 +11,11 @@
   --gf-border: #d2d2d7;
   --gf-text: #1d1d1f;
   --gf-text-muted: #6e6e73;
-  --gf-action: #000000;
+  --gf-action: #0071e3;
+  --gf-action-soft: #e8f1fc;
+  --gf-soft: #ededf0;
+  --gf-seg: #e4e4e9;
+  --gf-side: #fafafc;
   --gf-good: #34c759;
   --gf-warn: #ff9f0a;
   --gf-bad: #ff3b30;
@@ -170,13 +174,13 @@ a {
     @apply rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700;
   }
 
-  /* One filled black pill, one grey pill, one text button. */
+  /* One filled blue pill (the mockup accent), one grey pill, one text button. */
   .gf-btn-primary {
-    @apply rounded-full bg-black px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-ink-800 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply rounded-full bg-brand-700 px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .gf-btn-secondary {
-    @apply rounded-full bg-clear-page px-4 py-2 text-sm font-medium text-clear-text transition-colors duration-150 hover:bg-brand-100 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply rounded-full bg-[#ededf0] px-4 py-2 text-sm font-medium text-clear-text transition-colors duration-150 hover:bg-[#e4e4e9] disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .gf-btn-subtle {
@@ -301,4 +305,50 @@ a {
 .overflow-x-auto:has(.sr-only),
 .overflow-auto:has(.sr-only) {
   position: relative;
+}
+
+/* ---- Redesign A rework: the approved mockup components (geofields-team/redesign/round1/src/clear.css), prefixed cl-. ---- */
+@layer components {
+.cl-num { font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.cl-card { background: #fff; border-radius: 20px; box-shadow: var(--gf-card-shadow); }
+.cl-h-large { font-size: 34px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; color: var(--gf-text); }
+.cl-h-title { font-size: 20px; line-height: 1.35; font-weight: 600; letter-spacing: -0.01em; color: var(--gf-text); }
+.cl-sub { color: var(--gf-text-muted); font-size: 15px; line-height: 1.35; }
+.cl-cap { color: var(--gf-text-muted); font-size: 13px; font-weight: 500; letter-spacing: 0.02em; text-transform: uppercase; }
+.cl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 999px; font-weight: 600; font-size: 16px;
+  padding: 0 22px; height: 46px; min-height: 0; background: var(--gf-action); color: #fff; white-space: nowrap; cursor: pointer; transition: background-color 150ms; }
+.cl-btn:hover { background: #0062c4; }
+.cl-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.cl-btn.lg { height: 54px; font-size: 18px; width: 100%; }
+.cl-btn.grey { background: var(--gf-soft); color: var(--gf-text); }
+.cl-btn.grey:hover { background: var(--gf-seg); }
+.cl-btn.light { background: var(--gf-action-soft); color: var(--gf-action); height: 38px; font-size: 15px; padding: 0 16px; }
+.cl-btn.light:hover { background: #d4e6fb; }
+.cl-btn.text { background: none; color: var(--gf-action); padding: 0 8px; height: 38px; font-weight: 500; }
+.cl-btn.text.red { color: var(--gf-bad); }
+.cl-pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 500; background: var(--gf-soft); color: var(--gf-text-muted); white-space: nowrap; }
+.cl-pill.green { background: #e6f7eb; color: #1f8a3b; }
+.cl-pill.amber { background: #fff3dc; color: #b26a00; }
+.cl-pill.red { background: #ffe9e7; color: #c4261c; }
+.cl-pill.blue { background: var(--gf-action-soft); color: var(--gf-action); }
+.cl-seg { display: inline-flex; background: var(--gf-seg); border-radius: 999px; padding: 3px; gap: 2px; }
+.cl-seg > button, .cl-seg > a, .cl-seg > span { padding: 6px 14px; border-radius: 999px; font-size: 14px; font-weight: 500; color: var(--gf-text-muted); white-space: nowrap; min-height: 0; background: none; border: 0; cursor: pointer; }
+.cl-seg > .on, .cl-seg > [aria-checked="true"], .cl-seg > [aria-pressed="true"] { background: #fff; color: var(--gf-text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.cl-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gf-good); display: inline-block; }
+.cl-avatar { width: 34px; height: 34px; border-radius: 50%; background: #d9d9de; display: grid; place-items: center; font-weight: 600; font-size: 13px; color: #4a4a4f; min-height: 0; }
+.cl-tile { background: var(--gf-page); border-radius: 14px; padding: 10px 12px; }
+.cl-field { background: #fff; border-radius: 14px; padding: 12px 16px; }
+.cl-round { border-radius: 50%; display: grid; place-items: center; background: var(--gf-soft); color: var(--gf-text); border: 0; min-height: 0; padding: 0; cursor: pointer; }
+.cl-round.accent { background: var(--gf-action); color: #fff; }
+.cl-round:disabled { opacity: 0.45; cursor: not-allowed; }
+.cl-bar { height: 10px; background: var(--gf-soft); border-radius: 99px; }
+.cl-bar > span { display: block; height: 10px; border-radius: 99px; background: var(--gf-action); }
+}
+
+/* Mockup segmented pills and the avatar keep their drawn size on phones (the 44px rule above is for ordinary controls). */
+@media (max-width: 1023px) {
+  .cl-seg > button,
+  .cl-avatar {
+    min-height: 0;
+  }
 }

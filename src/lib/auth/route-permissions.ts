@@ -9,6 +9,8 @@ const routePermissionMap: Array<{ prefix: string; permission: Permission }> = [
   { prefix: "/employees", permission: "employees:view" },
   { prefix: "/drilling-reports", permission: "drilling:view" },
   { prefix: "/drilling-summaries", permission: "drilling:view" },
+  // Redesign A rework: the one-screen plod form.
+  { prefix: "/plod", permission: "drilling:submit" },
   { prefix: "/approvals", permission: "reports:view" },
   { prefix: "/breakdowns", permission: "breakdowns:view" },
   { prefix: "/spending/profit", permission: "finance:view" },

@@ -3,7 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardCheck, Drill, FolderKanban, Globe2, HardHat, LogOut, MoreHorizontal, Wallet, Wrench, X, Boxes, FileText, UserCircle } from "lucide-react";
+import { Globe2, LogOut, X, UserCircle } from "lucide-react";
+
+import { ClearIcon, type ClearIconName } from "@/components/clear/clear-icon";
+import { useApprovalsWaitingCount } from "@/components/clear/use-approvals-count";
 
 import { AccountSwitcherLinks } from "@/components/layout/account-switcher-links";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
@@ -15,16 +18,17 @@ import { visibleSidebarNavGroups } from "@/lib/sidebar-nav";
 import { hrefForMode, isTabActive, phoneTabsForRole } from "@/lib/redesign-nav";
 import { cn } from "@/lib/utils";
 
-const TAB_ICONS: Record<string, typeof FolderKanban> = {
-  projects: FolderKanban,
-  plod: Drill,
-  approvals: ClipboardCheck,
-  money: Wallet,
-  safety: HardHat,
-  maintenance: Wrench,
-  workshop: Wrench,
-  inventory: Boxes,
-  requests: FileText
+// The mockup tab icons (round1 build.py tabbar()).
+const TAB_ICONS: Record<string, ClearIconName> = {
+  projects: "projects",
+  plod: "plod",
+  approvals: "approvals",
+  money: "profit",
+  safety: "safety",
+  maintenance: "maintenance",
+  workshop: "maintenance",
+  inventory: "inventory",
+  requests: "list"
 };
 
 /**
@@ -53,6 +57,7 @@ export function PhoneTabBar({ onOpenGlobe }: { onOpenGlobe?: () => void }) {
       }, [])
       .filter((group) => group.items.length > 0);
   }, [role, tabs]);
+  const waiting = useApprovalsWaitingCount(role, pathname);
   const globeOffered = Boolean(onOpenGlobe) && isWorkspaceLaunchEnabled() && canUseLaunchGlobe(role);
 
   useEffect(() => setMoreOpen(false), [pathname]);
@@ -69,6 +74,8 @@ export function PhoneTabBar({ onOpenGlobe }: { onOpenGlobe?: () => void }) {
   }, [moreOpen]);
 
   if (!user) return null;
+  // The plod form's sticky "Submit for approval" bar takes the tab bar's place (mockup plod-phone).
+  if (pathname === "/plod") return null;
   const moreActive = moreOpen || (!tabs.some((tab) => isTabActive(tab, pathname)) && pathname !== "/");
 
   return (
@@ -76,20 +83,24 @@ export function PhoneTabBar({ onOpenGlobe }: { onOpenGlobe?: () => void }) {
       <nav
         aria-label="Main"
         data-testid="phone-tab-bar"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-clear-hairline bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-[#d2d2d7] bg-white/[.92] px-1.5 pb-[calc(26px+env(safe-area-inset-bottom))] pt-2 backdrop-blur-xl lg:hidden"
       >
         <ul className="mx-auto flex max-w-xl items-stretch justify-around">
           {tabs.map((tab) => {
-            const Icon = TAB_ICONS[tab.key] ?? FolderKanban;
             const active = isTabActive(tab, pathname);
             return (
               <li key={tab.key} className="flex-1">
                 <Link
                   href={hrefForMode(tab.href, filters.workspaceMode)}
                   aria-current={active ? "page" : undefined}
-                  className={cn("flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium", active ? "text-black" : "text-clear-muted")}
+                  className={cn("relative flex min-w-16 flex-col items-center gap-[3px] text-[11px] font-medium", active ? "text-[#0071e3]" : "text-[#6e6e73]")}
                 >
-                  <Icon className="h-5 w-5" strokeWidth={active ? 2.4 : 1.8} />
+                  {tab.key === "approvals" && waiting ? (
+                    <span className="absolute -top-1 right-3 rounded-full bg-[#ff3b30] px-1.5 text-[11px] font-semibold text-white" aria-label={`${waiting} waiting`}>
+                      {waiting > 99 ? "99+" : waiting}
+                    </span>
+                  ) : null}
+                  <ClearIcon name={TAB_ICONS[tab.key] ?? "projects"} size={22} />
                   {tab.label}
                 </Link>
               </li>
@@ -101,9 +112,9 @@ export function PhoneTabBar({ onOpenGlobe }: { onOpenGlobe?: () => void }) {
               onClick={() => setMoreOpen((open) => !open)}
               aria-expanded={moreOpen}
               aria-haspopup="dialog"
-              className={cn("flex min-h-[56px] w-full flex-col items-center justify-center gap-0.5 rounded-none text-[11px] font-medium", moreActive ? "text-black" : "text-clear-muted")}
+              className={cn("flex min-h-0 w-full flex-col items-center gap-[3px] rounded-none text-[11px] font-medium", moreActive ? "text-[#0071e3]" : "text-[#6e6e73]")}
             >
-              <MoreHorizontal className="h-5 w-5" strokeWidth={moreActive ? 2.4 : 1.8} />
+              <ClearIcon name="more" size={22} />
               More
             </button>
           </li>

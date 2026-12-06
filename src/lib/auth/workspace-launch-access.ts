@@ -11,7 +11,8 @@ export function canUseLaunchGlobe(role: UserRole | null | undefined) {
   if (!role) {
     return true;
   }
-  return role !== "MECHANIC";
+  // Redesign A rework: Field works from the project list and the plod form; the globe is not part of their app.
+  return role !== "MECHANIC" && role !== "FIELD";
 }
 
 export function canUnlockAllProjectsFromLaunch(role: UserRole | null | undefined) {

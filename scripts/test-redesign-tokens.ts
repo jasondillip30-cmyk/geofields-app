@@ -1,7 +1,7 @@
 // Redesign A slice 1, theme tokens (specs/redesign-A-slice1-brief.md section 1). No database.
 //  - Outfit is the only UI font and it comes from next/font/google (no new dependency); Manrope / Space Grotesk are gone;
-//  - the action colour (tailwind brand-700 and --gf-action) is Gevro black #000000, not the old blue;
-//  - system blue is used for links and focus rings only;
+//  - REWORK (Jason, 5 Dec 2026: the approved mockups ARE the spec): the action colour (tailwind brand-700 and --gf-action) is the mockup
+//    accent, Apple blue #0071E3 (round1/src/clear.css --accent), with --accent-soft #E8F1FC for light buttons and the active nav item;
 //  - no dark mode: color-scheme stays light and nothing opts in with prefers-color-scheme: dark or a dark: class on app screens.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -18,9 +18,10 @@ assert.match(layout, /variable: "--font-outfit"/);
 
 const theme = config.theme?.extend as { colors?: Record<string, unknown>; fontFamily?: Record<string, string[]> };
 const brand = theme.colors?.brand as Record<string, string>;
-assert.equal(brand["700"], "#000000", "action colour is Gevro black");
-assert.equal(brand["800"], "#000000");
-assert.equal(theme.colors?.link, "#0071e3", "system blue exists only as the link colour");
+assert.equal(brand["700"], "#0071e3", "action colour is the mockup accent blue");
+assert.equal(brand["600"], "#0071e3");
+assert.equal(brand["50"], "#e8f1fc", "accent-soft from the mockup");
+assert.equal(theme.colors?.link, "#0071e3", "links are the same blue");
 for (const family of ["sans", "display"]) {
   assert.ok(theme.fontFamily?.[family]?.[0] === "var(--font-outfit)", `${family} font is Outfit`);
   assert.ok(!theme.fontFamily?.[family]?.join(" ").match(/manrope|grotesk/i));
@@ -32,13 +33,14 @@ assert.deepEqual(
 );
 
 const css = read("src/app/globals.css");
-assert.match(css, /--gf-action:\s*#000000/);
+assert.match(css, /--gf-action:\s*#0071e3/);
+assert.match(css, /--gf-action-soft:\s*#e8f1fc/);
 assert.match(css, /color-scheme:\s*light/);
 assert.doesNotMatch(css, /prefers-color-scheme:\s*dark/, "no dark mode");
 assert.doesNotMatch(css, /#1e63f5|#184ee0|#347eff/i, "the old brand blue is gone");
-assert.equal(css.match(/0071e3/gi)?.length, 1, "system blue appears once, as the link token");
 assert.match(css, /--gf-link:\s*#0071e3/);
-assert.match(css, /\.gf-btn-primary\s*\{[^}]*bg-black/s, "primary button is the black pill");
+assert.match(css, /\.gf-btn-primary\s*\{[^}]*bg-brand-700/s, "primary button is the blue pill");
+assert.doesNotMatch(css, /\.gf-btn-primary\s*\{[^}]*bg-black/s);
 assert.match(css, /button:focus-visible,\s*a:focus-visible\s*\{[^}]*ring-link/s, "focus ring is system blue");
 
 // Dark mode is out of scope: app screens (not the demo globe) carry no dark: variants.
@@ -47,7 +49,7 @@ const dark = files.filter((f) => /\bdark:/.test(read(f)));
 assert.deepEqual(dark, [], `no dark: classes (${dark.join(", ")})`);
 
 const button = read("src/components/ui/button.tsx");
-assert.match(button, /default: "bg-black text-white/, "filled black pill");
+assert.match(button, /default: "bg-brand-700 text-white/, "filled blue pill (mockup .btn)");
 assert.match(button, /rounded-full/);
 
 console.log("redesign tokens: ok");

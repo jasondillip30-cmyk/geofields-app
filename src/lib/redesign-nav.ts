@@ -26,7 +26,8 @@ interface TabSpec extends NavTab {
 
 const TAB: Record<string, TabSpec> = {
   projects: { key: "projects", label: "Projects", href: "/projects", match: ["/projects"], anyOf: ["projects:view"] },
-  plod: { key: "plod", label: "Plod", href: "/spending?view=drilling-reports", match: ["/spending/drilling-reports", "/drilling-reports"], anyOf: ["drilling:view", "drilling:submit"] },
+  // REWORK: the one-screen plod form (mockup plod-phone.png) at /plod.
+  plod: { key: "plod", label: "Plod", href: "/plod", match: ["/plod"], anyOf: ["drilling:submit"] },
   approvals: { key: "approvals", label: "Approvals", href: "/approvals", match: ["/approvals"], anyOf: ["reports:view"] },
   money: { key: "money", label: "Money", href: "/spending/profit", match: ["/spending/profit", "/spending/expenses"], anyOf: ["finance:view"], money: true },
   safety: { key: "safety", label: "Safety", href: "/safety-incidents", match: ["/safety-incidents"], anyOf: ["safety:report"] },
@@ -97,4 +98,111 @@ export function scopePickerModes(role: string | null | undefined): WorkspaceMode
   if (!role || role === "MECHANIC") return [];
   if (role === "FIELD") return ["all-projects", "project"];
   return ["all-projects", "project", "workshop"];
+}
+
+// ---- REWORK: the mockup laptop sidebar (geofields-team/redesign/round1/after/*-desktop.png) ----
+
+export type SidebarIcon =
+  | "overview" | "projects" | "approvals" | "profit" | "expenses" | "maintenance" | "inventory" | "rigs" | "safety" | "people" | "settings"
+  | "plod" | "list";
+
+export interface SidebarLink {
+  key: string;
+  label: string;
+  href: string;
+  match: string[];
+  icon: SidebarIcon;
+  /** "approvals": shows the waiting count. */
+  badge?: "approvals";
+}
+
+interface SidebarSpec extends Omit<SidebarLink, "href"> {
+  href: string;
+  permission: Permission;
+  money?: boolean;
+}
+
+const S = (key: string, label: string, href: string, permission: Permission, icon: SidebarIcon, extra: Partial<SidebarSpec> = {}): SidebarSpec => ({
+  key, label, href, permission, icon, match: [href.split("?")[0]], ...extra
+});
+
+const MOCKUP_GROUPS: Array<{ title: string; items: SidebarSpec[] }> = [
+  { title: "Work", items: [
+    S("overview", "Overview", "/", "dashboard:view", "overview", { match: [] }),
+    S("projects", "Projects", "/projects", "projects:view", "projects"),
+    S("approvals", "Approvals", "/approvals", "reports:view", "approvals", { badge: "approvals" })
+  ] },
+  { title: "Money", items: [
+    S("profit", "Profit", "/spending/profit", "finance:view", "profit", { money: true }),
+    S("expenses", "Expenses", "/spending/expenses", "finance:view", "expenses", { money: true })
+  ] },
+  { title: "Workshop", items: [
+    S("maintenance", "Maintenance", "/maintenance", "maintenance:view", "maintenance"),
+    S("inventory", "Inventory", "/inventory", "inventory:view", "inventory"),
+    S("rigs", "Rigs", "/rigs", "rigs:view", "rigs")
+  ] },
+  { title: "Company", items: [
+    S("safety", "Safety", "/safety-incidents", "safety:report", "safety", { match: ["/safety-incidents"] }),
+    S("people", "People", "/employees", "employees:view", "people"),
+    S("settings", "Settings", "/settings", "settings:manage", "settings")
+  ] }
+];
+
+const FIELD_ITEMS: SidebarSpec[] = [
+  S("projects", "Projects", "/projects", "projects:view", "projects"),
+  S("plod", "Plod", "/plod", "drilling:submit", "plod"),
+  S("safety", "Safety", "/safety-incidents", "safety:report", "safety", { match: ["/safety-incidents"] })
+];
+
+/** Pages the mockup does not draw, kept one click away under a collapsed "More" (nothing the role could open before is lost). */
+const MORE_ITEMS: SidebarSpec[] = [
+  S("clients", "Clients", "/clients", "clients:view", "list"),
+  S("breakdowns", "Breakdowns", "/breakdowns", "breakdowns:view", "list"),
+  S("operations", "Project Operations", "/spending", "drilling:view", "list"),
+  S("summaries", "Drilling Summaries", "/drilling-summaries", "drilling:view", "list"),
+  S("purchase", "Purchase Requests", "/expenses", "requisitions:view", "list"),
+  S("services", "Services", "/services", "requisitions:view", "list"),
+  S("workshop-updates", "Workshop Updates", "/workshop-updates", "workshop-updates:view", "list"),
+  S("hours", "Hours and rates", "/safety-incidents/hours", "safety:report", "list"),
+  S("activity", "Activity Log", "/activity-log", "reports:view", "list"),
+  S("rigs", "Rigs", "/rigs", "rigs:view", "rigs"),
+  S("inventory", "Inventory", "/inventory", "inventory:view", "inventory"),
+  S("maintenance", "Maintenance", "/maintenance", "maintenance:view", "maintenance")
+];
+
+const FIELD_ONLY = new Set(["FIELD"]);
+
+/**
+ * The laptop sidebar for a role: the mockup groups (or Field's three items), then `more` (collapsed). A link shows only when the role has the
+ * route's permission, money links only with pageMoneyVisible, Services only for the roles navigation.ts allows, and every href goes through
+ * hrefForMode so a route the current scope hides switches scope in one click.
+ */
+export function clearSidebarNav(role: string | null | undefined, options: { costsVisible: boolean | null | undefined; mode: WorkspaceMode }) {
+  if (!role) return { groups: [] as Array<{ title: string | null; items: SidebarLink[] }>, more: [] as SidebarLink[] };
+  const allowed = (spec: SidebarSpec) =>
+    safeCanAccess(role, spec.permission) &&
+    (!spec.money || pageMoneyVisible(role, options.costsVisible === true)) &&
+    (spec.key !== "services" || ["ADMIN", "MANAGER", "OFFICE"].includes(role));
+  const link = (spec: SidebarSpec): SidebarLink => ({
+    key: spec.key, label: spec.label, href: hrefForMode(spec.href, options.mode), match: spec.match, icon: spec.icon, ...(spec.badge ? { badge: spec.badge } : {})
+  });
+  const groups: Array<{ title: string | null; items: SidebarLink[] }> = FIELD_ONLY.has(role)
+    ? [{ title: null, items: FIELD_ITEMS.filter(allowed).map(link) }]
+    : MOCKUP_GROUPS.map((group) => ({ title: group.title, items: group.items.filter(allowed).map(link) })).filter((group) => group.items.length > 0);
+  const shown = new Set(groups.flatMap((group) => group.items.map((item) => item.key)));
+  const more: SidebarLink[] = [];
+  for (const spec of MORE_ITEMS) {
+    if (shown.has(spec.key) || !allowed(spec)) continue;
+    shown.add(spec.key);
+    more.push(link(spec));
+  }
+  return { groups, more };
+}
+
+/** Is this sidebar link the current page? Overview lights only on "/". */
+export function isSidebarLinkActive(item: SidebarLink, pathname: string) {
+  if (item.key === "overview") return pathname === "/";
+  if (item.key === "safety") return pathname === "/safety-incidents" || (pathname.startsWith("/safety-incidents/") && !pathname.startsWith("/safety-incidents/hours"));
+  if (item.key === "operations") return pathname === "/spending" || pathname.startsWith("/spending/drilling-reports");
+  return item.match.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }

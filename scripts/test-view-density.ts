@@ -96,7 +96,7 @@ assert.equal(densityMoneyVisible(null, true), false);
 
 // 7. Wiring (source): the switch lives in the header, is laptop-only, and the provider is mounted once in the shell.
 const switchSrc = readFileSync("src/components/layout/view-switch.tsx", "utf8");
-assert.match(switchSrc, /hidden items-center[^"]*lg:inline-flex/, "switch is hidden below lg in CSS too");
+assert.match(switchSrc, /cl-seg hidden lg:inline-flex/, "switch is the mockup seg and is hidden below lg in CSS too");
 assert.match(readFileSync("src/components/layout/topbar.tsx", "utf8"), /<ViewSwitch/);
 assert.match(readFileSync("src/components/layout/app-shell.tsx", "utf8"), /<ViewDensityProvider>/);
 assert.doesNotMatch(readFileSync("src/components/layout/view-density-provider.tsx", "utf8"), /fetch\(|sessionStorage|cookie/i, "preference is localStorage only");

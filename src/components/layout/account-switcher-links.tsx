@@ -8,7 +8,8 @@ import { useEffect, useState } from "react";
 
 const linkClass = "rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-ink-700 hover:bg-slate-50";
 
-export function AccountSwitcherLinks({ userId }: { userId: string }) {
+export function AccountSwitcherLinks({ userId, variant = "pill" }: { userId: string; variant?: "pill" | "menu" }) {
+  const cls = variant === "menu" ? "block rounded-md px-2 py-1.5 text-sm text-ink-900 hover:bg-slate-100" : linkClass;
   const [state, setState] = useState<{ others: number; canCreate: boolean } | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -23,8 +24,8 @@ export function AccountSwitcherLinks({ userId }: { userId: string }) {
   if (!state) return null;
   return (
     <>
-      {state.others > 0 && <Link href="/choose-company" className={linkClass}>Switch company</Link>}
-      {state.canCreate && <Link href="/choose-company/create" className={linkClass}>Create a company</Link>}
+      {state.others > 0 && <Link href="/choose-company" className={cls}>Switch company</Link>}
+      {state.canCreate && <Link href="/choose-company/create" className={cls}>Create a company</Link>}
     </>
   );
 }

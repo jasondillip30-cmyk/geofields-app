@@ -39,9 +39,9 @@ async function main() {
     const fx = memberFixtures(base);
     const roles: UserRole[] = ["ADMIN", "MANAGER", "FIELD", "STAFF"];
     const users = Object.fromEntries(await Promise.all(roles.map(async (role) => [role, await fx.member(COMPANY_A, `rds-${role.toLowerCase()}`, role)] as const))) as unknown as Record<UserRole, { id: string }>;
-    const get = async (userId: string) => fx.json(summariesApi.GET(fx.req("/api/drilling-summaries", await fx.token(userId)) as never, { params: Promise.resolve({}) } as never));
+    const get = async (userId: string) => fx.json(summariesApi.GET(fx.req("/api/drilling-summaries", await fx.token(userId)) as never));
     const put = async (role: UserRole, value: boolean, expectedValue: boolean) =>
-      fx.json(costRoute.PUT(fx.req("/api/admin/cost-visibility", await fx.token(users.ADMIN.id), "PUT", { role, value, expectedValue, reason: "sentinel R1 test" }) as never, { params: Promise.resolve({}) } as never));
+      fx.json(costRoute.PUT(fx.req("/api/admin/cost-visibility", await fx.token(users.ADMIN.id), "PUT", { role, value, expectedValue, reason: "sentinel R1 test" }) as never));
 
     const client = await base.client.create({ data: { companyId: COMPANY_A, name: "Sentinel R1 Co" } });
     const project = await base.project.create({ data: { companyId: COMPANY_A, clientId: client.id, name: "Sentinel R1 Pit", location: "L", startDate: new Date("2020-01-01"), status: "ACTIVE" } as never });
