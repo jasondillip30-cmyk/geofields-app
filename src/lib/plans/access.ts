@@ -268,11 +268,21 @@ export function evaluateWrite(row: CompanyPlanSnapshot, now: Date, flagOn: boole
 }
 
 /** Admins of an expired-pilot (choose_plan) company are sent to /choose-plan. The page itself is not redirected. */
-export function choosePlanAdminRedirect(input: { role: string; accessKind: string; pathname: string }): string | null {
+export function choosePlanAdminRedirect(input: {
+  role: string;
+  accessKind: string;
+  pathname: string;
+  isPlatformAdmin?: boolean;
+}): string | null {
   if (input.accessKind !== "choose_plan") return null;
   if (input.role !== "ADMIN") return null;
   const path = input.pathname.split(/[?#]/)[0];
   if (!path.startsWith("/") || path.startsWith("//")) return null;
   if (path === "/choose-plan" || path.startsWith("/api/") || path === "/login") return null;
+  // F-PL14: account settings stay reachable; /platform/* only for allowlisted operators.
+  if (path === "/account" || path.startsWith("/account/")) return null;
+  if (path === "/platform" || path.startsWith("/platform/")) {
+    return input.isPlatformAdmin ? null : "/choose-plan";
+  }
   return "/choose-plan";
 }

@@ -14,6 +14,7 @@ import { resolveActiveSessionToken } from "@/lib/auth/active-session";
 import { BRAND } from "@/lib/brand";
 import type { UserRole } from "@/lib/types";
 import { isCompanyPlansEnabled } from "@/lib/feature-flags";
+import { isPlatformAdmin } from "@/lib/plans/platform-admin";
 import { choosePlanAdminRedirect, companyAccess } from "@/lib/plans/access";
 import { loadCompanyPlan } from "@/lib/plans/company-plans";
 
@@ -87,7 +88,12 @@ async function resolveInitialRoleUser(): Promise<{
       const path = (await headers()).get(PROTECTED_PAGE_HEADER) ?? "";
       const row = await loadCompanyPlan(session.companyId);
       const access = companyAccess(row, new Date(), true);
-      const target = choosePlanAdminRedirect({ role: session.role, accessKind: access.kind, pathname: path });
+      const target = choosePlanAdminRedirect({
+        role: session.role,
+        accessKind: access.kind,
+        pathname: path,
+        isPlatformAdmin: isPlatformAdmin(session.accountId)
+      });
       if (target) redirect(target);
     }
 
