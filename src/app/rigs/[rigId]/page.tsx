@@ -17,6 +17,7 @@ import {
   type RequisitionStatus,
   type RequisitionType
 } from "@/lib/requisition-workflow";
+import type { UserRole } from "@/lib/types";
 import { formatCurrency, formatNumber, formatPercent } from "@/lib/utils";
 import { withCompanyRequest } from "@/lib/db/company-context";
 

@@ -12,8 +12,6 @@ import {
 } from "react";
 
 import { DrillingReportEntryFormCard } from "@/app/drilling-reports/drilling-report-entry-form-card";
-import { useRole } from "@/components/layout/role-provider";
-import { canAccess } from "@/lib/auth/permissions";
 import {
   loadDrillingConsumablesPool,
   loadDrillingReferenceData,
