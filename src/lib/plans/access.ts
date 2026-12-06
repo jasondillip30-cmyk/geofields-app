@@ -153,16 +153,18 @@ export function applyMarkPaid(row: CompanyPlanSnapshot, now: Date, planCode?: st
     return row; // never unsuspend or resurrect via mark-paid
   }
   const leavingPilot = row.planCode === "pilot";
+  let nextPlanCode = row.planCode;
   if (leavingPilot) {
     if (!planCode || planCode === "pilot" || !isMarkPaidPlanCode(planCode)) {
       throw new PlanDomainError("Mark paid on a pilot company needs an explicit paid plan (starter, professional, or business).");
     }
+    nextPlanCode = planCode;
   }
   return {
     ...row,
     status: "ACTIVE",
     paidAt: now,
-    planCode: leavingPilot ? planCode : row.planCode,
+    planCode: nextPlanCode,
     lockedAt: null,
     lockedReason: null
   };
