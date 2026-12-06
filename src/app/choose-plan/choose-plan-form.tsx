@@ -22,6 +22,7 @@ type Payload = {
   daysLeft: number | null;
   countdownVisible: boolean;
   catalog: CatalogPlan[];
+  plan: { lockedReason?: string | null };
 };
 
 const btn = "rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60";
@@ -110,7 +111,7 @@ function ChoosePlanBody() {
               <h2 className="font-display text-xl text-ink-900">{plan.name}</h2>
               <p className="mt-1 text-sm text-ink-600">{rigs}{plan.contactUs ? " · from " : " · "}${price.toLocaleString("en-US")} / {period}</p>
               <div className="mt-4 flex flex-wrap gap-2">
-                {data.access.kind === "pilot" || data.access.kind === "paid" ? null : plan.selfServeTrial ? (
+                {data.plan.lockedReason === "NON_PAYMENT" || data.access.kind === "pilot" || data.access.kind === "paid" ? null : plan.selfServeTrial ? (
                   <button type="button" className={btn} disabled={Boolean(busy)} onClick={() => void post("/api/plans/start-trial", { planCode: plan.code, interval }, plan.code)}>
                     Start 30-day trial
                   </button>

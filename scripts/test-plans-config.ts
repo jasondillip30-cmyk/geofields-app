@@ -63,6 +63,7 @@ assert.match(settingsPage, /isCompanyPlansEnabled\(\) \? <PlanSettingsCard/);
 assert.doesNotMatch(settingsPage, /^\s*"use client"/m);
 const chooseForm = fs.readFileSync("src/app/choose-plan/choose-plan-form.tsx", "utf8");
 assert.match(chooseForm, /access\.kind === "pilot" \|\| data\.access\.kind === "paid"/, "no trial button for pilot or paid companies");
+assert.match(chooseForm, /lockedReason === "NON_PAYMENT"/, "hide trial start and extend when the reason is NON_PAYMENT");
 assert.doesNotMatch(chooseForm, /Request 30-day extension/);
 assert.match(chooseForm, /Pilot/);
 assert.match(fs.readFileSync("docs/company-plans.md", "utf8"), /404 Not found/);

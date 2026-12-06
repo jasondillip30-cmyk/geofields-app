@@ -163,6 +163,8 @@ assert.throws(() => startTrial(suspended, "starter", "monthly", 0, now), /not av
 assert.throws(() => extendTrial({ ...trial, status: "SUSPENDED", lockedReason: "MANUAL", lockedAt: now }, now), /not available/);
 assert.throws(() => startTrial(expired, "starter", "monthly", 0, now), /already used|already had a trial/i);
 assert.throws(() => startTrial(unpaid, "starter", "monthly", 0, now), /non-payment|locked/i);
+assert.throws(() => startTrial({ ...pilotEnded, lockedReason: "NON_PAYMENT", lockedAt: now }, "starter", "monthly", 0, now), /non-payment|locked/i);
+
 assert.throws(() => extendTrial({ ...expired, lockedReason: "NON_PAYMENT", lockedAt: now }, now), /non-payment|locked/i);
 assert.equal(extendTrial(expired, now).lockedReason, expired.lockedReason, "extend-trial must not clear the lock fields");
 const lapsedSuspended = { ...lapsedNoTrial, status: "SUSPENDED" as const, lockedAt: now, lockedReason: "MANUAL" };
