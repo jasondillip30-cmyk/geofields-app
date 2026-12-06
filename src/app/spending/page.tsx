@@ -959,9 +959,7 @@ export default function SpendingPage() {
                   </a>
                 )}
                 {canCaptureExpense ? (
-                  <button type="button" className="gf-btn-primary min-h-11" onClick={() => setAddExpenseOpen(true)}>
-                    Add expense
-                  </button>
+                  <button type="button" className="gf-btn-primary min-h-11" onClick={() => setAddExpenseOpen(true)}>Add expense</button>
                 ) : null}
                 {canEditFinance && (
                   <Link
