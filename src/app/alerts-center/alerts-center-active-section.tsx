@@ -364,7 +364,7 @@ export function AlertsCenterActiveSection({
       <section className="gf-section">
         <SectionHeader title="Active Alerts" description="Live derived alerts sorted by severity and urgency." />
         <Card className="p-4 md:p-4 lg:p-4">
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
             <div className="space-y-1">
               <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Severity</label>
               <select
