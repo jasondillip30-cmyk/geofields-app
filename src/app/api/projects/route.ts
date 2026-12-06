@@ -2,6 +2,7 @@ import { Prisma, ProjectContractType } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireAnyApiPermission, requireApiPermission } from "@/lib/auth/api-guard";
+import { omitResponseMoneyFields } from "@/lib/auth/response-money";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import {
   NEW_PROJECT_BILLING_REQUIRED,
@@ -106,11 +107,11 @@ async function handleGET(request: NextRequest) {
 
   if (projectId) {
     const scopedProject = mappedProjects.filter((project) => project.id === projectId);
-    return NextResponse.json({ data: scopedProject });
+    return NextResponse.json(omitResponseMoneyFields({ data: scopedProject }, auth.session.role));
   }
 
   if (!hasScopeFilter) {
-    return NextResponse.json({ data: mappedProjects });
+    return NextResponse.json(omitResponseMoneyFields({ data: mappedProjects }, auth.session.role));
   }
 
   const reports = await prisma.drillReport.findMany({
@@ -154,7 +155,7 @@ async function handleGET(request: NextRequest) {
     return true;
   });
 
-  return NextResponse.json({ data: filteredProjects });
+  return NextResponse.json(omitResponseMoneyFields({ data: filteredProjects }, auth.session.role));
 }
 
 async function handlePOST(request: NextRequest) {
@@ -244,7 +245,10 @@ async function handlePOST(request: NextRequest) {
     return inserted;
   });
 
-  return NextResponse.json({ data: { ...created, status: resolveProjectOperationalStatus(created) } }, { status: 201 });
+  return NextResponse.json(
+    omitResponseMoneyFields({ data: { ...created, status: resolveProjectOperationalStatus(created) } }, auth.session.role),
+    { status: 201 }
+  );
 }
 
 function projectAuditSnapshot(project: {
