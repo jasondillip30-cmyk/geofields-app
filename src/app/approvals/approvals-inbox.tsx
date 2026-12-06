@@ -140,6 +140,17 @@ export function ApprovalsInbox({ items, loading, actingRowId, focusedRowId, note
                     {mainAction(item, busy, index === 0 ? "plain" : "light")}
                   </div>
                 </div>
+                {item.tiles?.some((tile) => tile.label === "Setup hours" || tile.label === "Billing") ? (
+                  <div className="ml-[148px] mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-0.5 text-sm text-slate-600">
+                    {item.tiles
+                      .filter((tile) => tile.label === "Setup hours" || tile.label === "Billing")
+                      .map((tile) => (
+                        <span key={tile.label} className={tile.label === "Billing" ? "text-amber-800" : undefined}>
+                          {tile.label === "Setup hours" ? `Setup hours ${tile.value}` : tile.value}
+                        </span>
+                      ))}
+                  </div>
+                ) : null}
                 {isRejecting ? <div className="ml-[148px] max-w-xl">{rejectBox(item, busy)}</div> : null}
               </li>
             );
