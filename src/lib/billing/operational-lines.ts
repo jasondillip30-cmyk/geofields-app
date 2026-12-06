@@ -75,6 +75,8 @@ export function deriveOperationalLines(input: {
 }
 
 export type OperationalPricing = ReportBillable & {
+  /** F-SS7: ["RIG_MOVE"] when a move was recorded but nothing bills it (a SETUP_HOURS rate is in force and the report has no set-up hours): a REVIEW, never a silent 0. */
+  moveUnbilled: string[];
   /** The lines to store on the report: the client's other lines plus the derived hour lines (client-sent lines of the two families are replaced). */
   lines: ReportLine[];
 };
@@ -92,7 +94,30 @@ export function priceReportWithOperationalHours(input: {
   metres: number;
   contractRatePerM: number;
   hours: OperationalHours;
+  /** The report's own rig-move count (optional): a move recorded with no per-move line also counts for F-SS7. */
+  rigMoves?: number;
 }): OperationalPricing {
+  const priced = priceOperational(input);
+  return { ...priced, moveUnbilled: moveUnbilledFlag(input) };
+}
+
+/** F-SS7: a rig move is recorded (a per-move line with quantity > 0, or the report's rigMoves) while a SETUP_HOURS rate is in force and the report has NO set-up hours: nothing bills the move. */
+function moveUnbilledFlag(input: { reportDate: Date | string; projectStart: Date | string; lines: readonly ReportLine[] | null | undefined; rates: readonly ReportRateRow[] | null | undefined; hours: OperationalHours; rigMoves?: number }): string[] {
+  if (positiveHours(input.hours.setupHours) > 0) return [];
+  if (!setupHoursRateInForce(input.rates as readonly ActiveRate[] | null | undefined, input.reportDate, input.projectStart)) return [];
+  const moveLine = (input.lines ?? []).some((line) => isPerMoveLine(line.itemCode) && Number(line.quantity) > 0);
+  return moveLine || Number(input.rigMoves ?? 0) > 0 ? ["RIG_MOVE"] : [];
+}
+
+function priceOperational(input: {
+  reportDate: Date | string;
+  projectStart: Date | string;
+  lines: readonly ReportLine[] | null | undefined;
+  rates: readonly ReportRateRow[] | null | undefined;
+  metres: number;
+  contractRatePerM: number;
+  hours: OperationalHours;
+}): ReportBillable & { lines: ReportLine[] } {
   // F-SS1 (Scout): a crew can fill both "rig moves" and "set-up hours" for the same move. With a SETUP_HOURS rate in force the per-move line is not billed (the summary path's rule), so nothing bills twice.
   const hoursRule = setupHoursRateInForce(input.rates as readonly ActiveRate[] | null | undefined, input.reportDate, input.projectStart);
   const others = withoutDerivedOperationalLines(input.lines ?? [], input.hours).filter((line) => !(hoursRule && isPerMoveLine(line.itemCode)));
@@ -113,8 +138,8 @@ export function priceReportWithOperationalHours(input: {
 }
 
 /** The flags worth keeping on the report (null = nothing to review). */
-export function reviewFlagsToStore(flags: { noRate: string[]; unitMismatch: string[]; held: string[]; beforeProjectStart?: true }) {
-  return flags.noRate.length + flags.unitMismatch.length + flags.held.length > 0 || flags.beforeProjectStart ? flags : null;
+export function reviewFlagsToStore(flags: { noRate: string[]; unitMismatch: string[]; held: string[]; moveUnbilled?: string[]; beforeProjectStart?: true }) {
+  return flags.noRate.length + flags.unitMismatch.length + flags.held.length + (flags.moveUnbilled?.length ?? 0) > 0 || flags.beforeProjectStart ? flags : null;
 }
 
 /** Set-up hours from a request body. Absent = `fallback` (an old client or a PATCH that does not send the field keeps the stored value). Present but not a number from 0 to 99999.99 = an error (never silently 0). */

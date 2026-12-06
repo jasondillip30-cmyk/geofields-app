@@ -408,7 +408,8 @@ async function handlePOST(request: NextRequest) {
     reportDate, projectStart: project.startDate, lines: validatedBillableLinesResult.lines,
     rates: await prisma.projectBillingRateItem.findMany({ where: { projectId, isActive: true }, select: reportRateSelect }),
     metres: totalMetersDrilled, contractRatePerM: project.contractRatePerM,
-    hours: { setupHours, standbyHours: toNumber(body?.standbyHours) }
+    hours: { setupHours, standbyHours: toNumber(body?.standbyHours) },
+    rigMoves: Math.round(toNumber(body?.rigMoves))
   });
   const billableAmount = Number(pricing.amount);
   let created: Awaited<ReturnType<typeof prisma.drillReport.findUniqueOrThrow>>;
@@ -609,9 +610,9 @@ async function enrichReportsWithEffectiveBillableAmount<
     const projectStart = startByProject.get(report.projectId) ?? report.date;
     const before = isBeforeProjectStart(report.date, projectStart);
     const amount = reportBillableAmount(report, { projectStart, rates: ratesByProject.get(report.projectId) ?? [], contractRatePerM: report.project.contractRatePerM });
-    const stored = (report as { billingReview?: { noRate?: string[]; unitMismatch?: string[]; held?: string[] } | null }).billingReview ?? null;
+    const stored = (report as { billingReview?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; moveUnbilled?: string[] } | null }).billingReview ?? null;
     const unpriced = stored || before
-      ? { noRate: stored?.noRate ?? [], unitMismatch: stored?.unitMismatch ?? [], held: stored?.held ?? [], ...(before ? { beforeProjectStart: true as const } : {}) }
+      ? { noRate: stored?.noRate ?? [], unitMismatch: stored?.unitMismatch ?? [], held: stored?.held ?? [], ...(stored?.moveUnbilled?.length ? { moveUnbilled: stored.moveUnbilled } : {}), ...(before ? { beforeProjectStart: true as const } : {}) }
       : null;
     return {
       ...report,

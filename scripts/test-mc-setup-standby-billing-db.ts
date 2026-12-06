@@ -262,6 +262,34 @@ async function main() {
     const onlyMove = await create({ projectId: projectMv.id, totalMetersDrilled: 10, fromMeter: 0, toMeter: 10, rigMoves: 1, billableLines: [M(10), { itemCode: "RIG_MOVE", unit: "move", quantity: 1 }] });
     assert.equal((await row(onlyMove)).billableAmount, 1500, "a project with a per-move rate and no SETUP_HOURS rate keeps billing moves: 10 m + 1 move");
 
+    // ---- F-SS7: a rig move with NO set-up hours while a SETUP_HOURS rate is in force bills nothing: it goes to REVIEW (billingReview.moveUnbilled), never a silent 0 ----
+    const mv0Lines = { totalMetersDrilled: 10, fromMeter: 0, toMeter: 10, rigMoves: 1, billableLines: [M(10), { itemCode: "RIG_MOVE", unit: "move", quantity: 1 }] };
+    const mvOpen = [] as string[];
+    for (const [label, hrs] of [["0", { setupHours: 0 }], ["omitted", {}]] as const) {
+      const id = await create({ ...mv0Lines, ...hrs });
+      const rr = await row(id);
+      assert.equal(rr.billableAmount, 1000, `setup hours ${label}: the move is not billed (10 m x 100)`);
+      assert.deepEqual((rr.billingReview as { moveUnbilled?: string[] } | null)?.moveUnbilled, ["RIG_MOVE"], `setup hours ${label}: the move is stored as REVIEW`);
+      mvOpen.push(id);
+    }
+    const mvNoLine = await create({ totalMetersDrilled: 10, fromMeter: 0, toMeter: 10, rigMoves: 2, billableLines: [M(10)] });
+    assert.deepEqual(((await row(mvNoLine)).billingReview as { moveUnbilled?: string[] } | null)?.moveUnbilled, ["RIG_MOVE"], "a recorded move count with no per-move line is REVIEW too");
+    const mvList = await call(admin.id, "/api/drilling-reports", reports.GET as never);
+    const mvRows = (mvList.body!.data as Json[]).filter((x) => mvOpen.includes(x.id));
+    assert.equal(mvRows.length, 2);
+    assert.ok(mvRows.every((x) => (x.unpriced?.moveUnbilled ?? [])[0] === "RIG_MOVE"), "the list carries the flag as `unpriced`");
+    const mvPost = await call(admin.id, "/api/drilling-reports", reports.POST as never, {}, "POST", body({ ...mv0Lines, setupHours: 0 }));
+    assert.deepEqual(mvPost.body!.data.unpriced.moveUnbilled, ["RIG_MOVE"], "and so does the save echo");
+    const mvAudit = JSON.parse((await base.auditLog.findFirstOrThrow({ where: { entityType: "drilling_report", entityId: mvPost.body!.data.id, action: "create" } })).afterValueJson!);
+    assert.deepEqual(mvAudit.unpriced.moveUnbilled, ["RIG_MOVE"], "and the audit row");
+    const mvFix = await patch(mvOpen[0], body({ ...mv0Lines, holeNumber: (await row(mvOpen[0])).holeNumber, setupHours: 1.5 }));
+    assert.equal(mvFix.status, 200, JSON.stringify(mvFix.body).slice(0, 200));
+    assert.equal((await row(mvOpen[0])).billingReview, null, "entering the set-up hours clears the review");
+    assert.equal((await row(dbl)).billingReview, null, "a move WITH set-up hours has nothing to review (hours billed, F-SS1)");
+    assert.equal((await row(onlyMove)).billingReview, null, "a project with only a per-move rate: the move bills, nothing to review");
+    const noMove = await create({ totalMetersDrilled: 10, fromMeter: 0, toMeter: 10, billableLines: [M(10)] });
+    assert.equal((await row(noMove)).billingReview, null, "no move recorded and no set-up hours: no review");
+
     // ---- composite FK / tenant gates unchanged (no table, no tenant column, no FK was added) ----
     const gates = (await evaluateGates(base)).gates;
     const g1 = gates.find((g) => g.gate.startsWith("G1"))!;

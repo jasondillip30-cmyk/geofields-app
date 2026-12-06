@@ -304,7 +304,8 @@ async function handlePATCH(
   const pricing = priceReportWithOperationalHours({
     reportDate, projectStart: project.startDate, lines: validatedBillableLinesResult.lines, rates: activeRateItems,
     metres: totalMetersDrilled, contractRatePerM: project.contractRatePerM,
-    hours: { setupHours, standbyHours: toNumber(body?.standbyHours) }
+    hours: { setupHours, standbyHours: toNumber(body?.standbyHours) },
+    rigMoves: Math.round(toNumber(body?.rigMoves))
   });
   const billableAmount = Number(pricing.amount);
   let updated: Awaited<ReturnType<typeof prisma.drillReport.findUniqueOrThrow>>;

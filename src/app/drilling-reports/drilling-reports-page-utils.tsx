@@ -362,7 +362,7 @@ export async function readApiError(response: Response, fallbackMessage: string) 
 }
 
 /** One line for the report detail: which item codes are NOT in the billed amount and why (codes only, never money). Empty string = nothing to review. */
-export function formatBillingReview(report: { billingReview?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; beforeProjectStart?: boolean } | null; unpriced?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; beforeProjectStart?: boolean } }): string {
+export function formatBillingReview(report: { billingReview?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; moveUnbilled?: string[]; beforeProjectStart?: boolean } | null; unpriced?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; moveUnbilled?: string[]; beforeProjectStart?: boolean } }): string {
   const flags = report.unpriced ?? report.billingReview;
   if (!flags) return "";
   const parts: string[] = [];
@@ -370,5 +370,6 @@ export function formatBillingReview(report: { billingReview?: { noRate?: string[
   if (flags.noRate?.length) parts.push(`no rate in force on this date for ${flags.noRate.join(", ")}`);
   if (flags.unitMismatch?.length) parts.push(`unit does not match the rate for ${flags.unitMismatch.join(", ")}`);
   if (flags.held?.length) parts.push(`rate waiting for an exchange rate: ${flags.held.join(", ")}`);
+  if (flags.moveUnbilled?.length) parts.push("a rig move was recorded but is not billed: this project bills pack / move / set-up by hours (SETUP_HOURS) and no set-up hours were entered");
   return parts.length > 0 ? `Needs review: ${parts.join("; ")}` : "";
 }

@@ -60,8 +60,8 @@ export interface DrillReportRecord {
   /** Pack / move / set-up hours (absent on a row from an older API). */
   setupHours?: number;
   /** REVIEW flags: item codes whose hours or quantity are NOT in the billed amount (no rate in force on the report date, unit mismatch, held FX rate). Codes only, never money. */
-  billingReview?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; beforeProjectStart?: boolean } | null;
-  unpriced?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; beforeProjectStart?: boolean };
+  billingReview?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; moveUnbilled?: string[]; beforeProjectStart?: boolean } | null;
+  unpriced?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; moveUnbilled?: string[]; beforeProjectStart?: boolean };
   delayHours: number;
   delayReasonCategory: DrillDelayReasonCategory | null;
   delayReasonNote: string | null;

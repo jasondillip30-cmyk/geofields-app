@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 import { deriveOperationalLines, parseSetupHours, priceReportWithOperationalHours, reviewFlagsToStore, withoutDerivedOperationalLines } from "../src/lib/billing/operational-lines";
-import { priceReportBillable, type ReportRateRow } from "../src/lib/billing/report-billable";
+import { priceReportBillable, unpricedFlags, type ReportRateRow } from "../src/lib/billing/report-billable";
 
 const rate = (o: Partial<ReportRateRow> = {}): ReportRateRow => ({ itemCode: "SETUP_HOURS", unit: "hour", unitRate: 50, effectiveFrom: null, effectiveTo: null, originalCurrency: null, fxRate: null, ...o });
 const price = (o: Partial<Parameters<typeof priceReportWithOperationalHours>[0]> = {}) => priceReportWithOperationalHours({
@@ -22,7 +22,7 @@ assert.equal(price({ hours: { setupHours: 1.5 }, rates: [rate({ unitRate: 33.335
 assert.equal(price({ hours: { setupHours: 0.03 }, rates: [rate({ unitRate: 50 })] }).amount, "1.50", "exact decimals, no float product");
 assert.equal(price({ hours: { setupHours: 2, standbyHours: 0 } }).amount, "100.00", "only the hours that were recorded bill");
 assert.deepEqual(price({ hours: {} }).lines, [], "no hours, no line");
-assert.deepEqual(price({ hours: {} }), { amount: "0.00", basis: "NONE", noRate: [], unitMismatch: [], held: [], lines: [] }, "no hours and no other line: the legacy contract fallback on 0 m");
+assert.deepEqual(price({ hours: {} }), { amount: "0.00", basis: "NONE", noRate: [], unitMismatch: [], held: [], moveUnbilled: [], lines: [] }, "no hours and no other line: the legacy contract fallback on 0 m");
 
 // ---- older names a project may already use (PACK_MOVE_SET, STANDBY) price too; when both names are in force the canonical SETUP_HOURS / STANDBY_HOURS wins ----
 p = price({ rates: [rate({ itemCode: "STANDBY", unitRate: 31 }), rate({ itemCode: "PACK_MOVE_SET", unitRate: 45 })] });
@@ -48,6 +48,32 @@ assert.deepEqual([p.amount, p.lines.map((l) => l.itemCode)], ["190.75", ["SETUP_
   // a stored report re-priced with PATCH-without-lines logic: the stored RIG_MOVE line is filtered the same way
   assert.equal(priceReportWithOperationalHours({ reportDate: "2026-03-15", projectStart: "2020-01-01", lines, rates: [meter, perMove, rate({ unitRate: 60 })], metres: 10, contractRatePerM: 0, hours: { setupHours: 1 } }).amount, "1060.00", "1 h x 60 + 10 m x 100");
 }
+
+// ---- F-SS7 (Scout): a move with NO set-up hours while a SETUP_HOURS rate is in force bills nothing and goes to REVIEW, never a silent 0 ----
+{
+  const meter = rate({ itemCode: "METER_DRILLED", unit: "meter", unitRate: 100 });
+  const perMove = rate({ itemCode: "RIG_MOVE", unit: "move", unitRate: 500 });
+  const lines = [{ itemCode: "METER_DRILLED", unit: "meter", quantity: 10 }, { itemCode: "RIG_MOVE", unit: "move", quantity: 1 }];
+  const run = (o: Partial<Parameters<typeof priceReportWithOperationalHours>[0]>) => priceReportWithOperationalHours({ reportDate: "2026-03-15", projectStart: "2020-01-01", lines, rates: [meter, perMove, rate({ unitRate: 60 })], metres: 10, contractRatePerM: 0, hours: { setupHours: 0 }, ...o });
+  let q = run({});
+  assert.deepEqual([q.amount, q.moveUnbilled], ["1000.00", ["RIG_MOVE"]], "0 set-up hours: the move is not billed and is flagged");
+  assert.ok(reviewFlagsToStore({ noRate: [], unitMismatch: [], held: [], moveUnbilled: ["RIG_MOVE"] }), "a flag with only moveUnbilled is stored (not dropped as nothing to review)");
+  assert.equal(reviewFlagsToStore({ noRate: [], unitMismatch: [], held: [], moveUnbilled: [] }), null, "no flag, nothing stored");
+  assert.deepEqual(run({ hours: {} }).moveUnbilled, ["RIG_MOVE"], "hours omitted = 0");
+  assert.deepEqual(run({ hours: { setupHours: "" } }).moveUnbilled, ["RIG_MOVE"], "blank = 0");
+  assert.deepEqual(run({ lines: lines.slice(0, 1), rigMoves: 1 }).moveUnbilled, ["RIG_MOVE"], "a recorded move count with no per-move line is flagged too");
+  assert.deepEqual(run({ lines: [lines[0], { ...lines[1], quantity: 0 }] }).moveUnbilled, [], "a per-move line of 0 is no move");
+  assert.deepEqual(run({ hours: { setupHours: 2 } }).moveUnbilled, [], "with set-up hours the hours bill the move: no review");
+  assert.deepEqual(run({ rates: [meter, perMove] }).moveUnbilled, [], "no SETUP_HOURS rate: the per-move line bills, nothing to review");
+  assert.equal(run({ rates: [meter, perMove] }).amount, "1500.00");
+  assert.deepEqual(run({ rates: [meter, perMove, rate({ unitRate: 60, effectiveFrom: "2026-04-01" })] }).moveUnbilled, [], "a SETUP_HOURS rate that starts later is not in force: the move bills, no review");
+  assert.deepEqual(run({ lines: lines.slice(0, 1) }).moveUnbilled, [], "no move recorded: no review");
+  const flagged = unpricedFlags(q);
+  assert.deepEqual(flagged.moveUnbilled, ["RIG_MOVE"], "unpricedFlags carries it to the echo, the audit row and the list");
+  assert.equal("moveUnbilled" in unpricedFlags(run({ hours: { setupHours: 2 } })), false, "and omits it when empty (old shape unchanged)");
+  assert.match(fs.readFileSync("src/app/drilling-reports/drilling-reports-page-utils.tsx", "utf8"), /flags\.moveUnbilled\?\.length\) parts\.push\("a rig move was recorded but is not billed/, "the Needs review line explains it");
+}
+
 
 
 // ---- missing rate goes to REVIEW: listed, adds nothing, never priced from another date or the contract rate ----

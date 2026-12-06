@@ -42,11 +42,13 @@ export function isBeforeProjectStart(reportDate: Date | string, projectStart: Da
 }
 
 /** The review-flag payload already used on the audit row (noRate / unitMismatch / held); beforeProjectStart is included when set. */
-export function unpricedFlags(pricing: Pick<ReportBillable, "noRate" | "unitMismatch" | "held" | "beforeProjectStart">) {
+export function unpricedFlags(pricing: Pick<ReportBillable, "noRate" | "unitMismatch" | "held" | "beforeProjectStart"> & { moveUnbilled?: string[] }) {
   return {
     noRate: pricing.noRate,
     unitMismatch: pricing.unitMismatch,
     held: pricing.held,
+    // F-SS7: a recorded rig move that nothing bills (a SETUP_HOURS rate is in force and no set-up hours were entered)
+    ...(pricing.moveUnbilled?.length ? { moveUnbilled: pricing.moveUnbilled } : {}),
     ...(pricing.beforeProjectStart ? { beforeProjectStart: true as const } : {})
   };
 }
