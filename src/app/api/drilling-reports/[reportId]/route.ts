@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { omitResponseMoneyFields } from "@/lib/auth/response-money";
 import { canUseElevatedDrillingEdit } from "@/lib/auth/approval-policy";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { calculateDrillReportBillableAmount } from "@/lib/drill-report-billable-amount";
@@ -357,7 +358,7 @@ export async function PATCH(
     throw error;
   }
 
-  return NextResponse.json({ data: updated });
+  return NextResponse.json(omitResponseMoneyFields({ data: updated }, auth.session.role));
 }
 
 function toNumber(value: unknown) {
