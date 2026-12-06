@@ -2,6 +2,7 @@ import type { EntryApprovalStatus } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { canAccess } from "@/lib/auth/permissions";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { calculateDrillReportBillableAmount } from "@/lib/drill-report-billable-amount";
 import {
@@ -91,6 +92,33 @@ const reportInclude = {
   }
 } as const;
 
+const RESPONSE_MONEY_KEYS = new Set([
+  "billableAmount",
+  "calculatedBillableAmount",
+  "billableActivity",
+  "contractRatePerM",
+  "totalCost",
+  "amount"
+]);
+
+function omitResponseMoneyFields<T>(value: T, role: Parameters<typeof canAccess>[0]): T {
+  if (canAccess(role, "finance:view")) return value;
+  return omitMoneyKeys(value) as T;
+}
+
+function omitMoneyKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(omitMoneyKeys);
+  if (!value || typeof value !== "object") return value;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    if (RESPONSE_MONEY_KEYS.has(key)) continue;
+    out[key] = omitMoneyKeys(child);
+  }
+  return out;
+}
+
 export async function GET(request: NextRequest) {
   const auth = await requireApiPermission(request, "drilling:view");
   if (!auth.ok) {
@@ -127,7 +155,7 @@ export async function GET(request: NextRequest) {
   const reportsWithEffectiveBillable = await enrichReportsWithEffectiveBillableAmount(reports);
   const stats = calculateStats(reportsWithEffectiveBillable);
 
-  return NextResponse.json({ data: reportsWithEffectiveBillable, stats });
+  return NextResponse.json(omitResponseMoneyFields({ data: reportsWithEffectiveBillable, stats }, auth.session.role));
 }
 
 export async function POST(request: NextRequest) {
@@ -417,11 +445,14 @@ export async function POST(request: NextRequest) {
   const reportsWithEffectiveBillable = await enrichReportsWithEffectiveBillableAmount(reports);
 
   return NextResponse.json(
-    {
-      data: created,
-      calculatedBillableAmount: billableAmount,
-      stats: calculateStats(reportsWithEffectiveBillable)
-    },
+    omitResponseMoneyFields(
+      {
+        data: created,
+        calculatedBillableAmount: billableAmount,
+        stats: calculateStats(reportsWithEffectiveBillable)
+      },
+      auth.session.role
+    ),
     { status: 201 }
   );
 }
