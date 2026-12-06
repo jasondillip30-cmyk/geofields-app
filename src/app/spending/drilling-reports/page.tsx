@@ -26,6 +26,18 @@ import { deriveScopedPeriodRange, scaledBarHeight } from "../spending-page-utils
 import { formatBillingReview } from "../../drilling-reports/drilling-reports-page-utils";
 import { projectOperationsLabel } from "@/lib/project-operations-label";
 
+interface PendingSpendingDrillRow {
+  id: string;
+  date: string;
+  holeNumber: string;
+  rigCode: string;
+  totalMetersDrilled: number;
+  workHours: number;
+  setupHours: number;
+  billingReview?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; moveUnbilled?: string[]; beforeProjectStart?: boolean } | null;
+  unpriced?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; moveUnbilled?: string[]; beforeProjectStart?: boolean };
+}
+
 interface SpendingDrillingReportRow {
   id: string;
   date: string;
@@ -98,6 +110,9 @@ export default function SpendingDrillingReportsPage() {
   const [periodSummary, setPeriodSummary] =
     useState<SpendingDrillingSummaryPayload>(emptyDrillingSummary);
   const [periodLoading, setPeriodLoading] = useState(false);
+  const canViewPending = Boolean(role && canAccess(role, "drilling:view"));
+  const [pendingRows, setPendingRows] = useState<PendingSpendingDrillRow[]>([]);
+  const [loadingPending, setLoadingPending] = useState(false);
   const selectedPeriodRange = useMemo(() => {
     if (!selectedPeriodKey) {
       return null;
@@ -167,6 +182,56 @@ export default function SpendingDrillingReportsPage() {
   }, [effectiveFrom, effectiveTo, scopeProjectId]);
   const { rows, loading: loadingRows, pager } =
     usePagedList<SpendingDrillingReportRow>(loadRows, "Failed to load drilling reports.");
+
+  // Pending submissions come from the existing /api/drilling-reports list (already available to drilling:view).
+  // The spending list/detail APIs stay approved-only; pending rows are not clickable here because that detail 404s.
+  const loadPending = useCallback(async () => {
+    if (!scopeProjectId || !canViewPending) {
+      setPendingRows([]);
+      setLoadingPending(false);
+      return;
+    }
+    setLoadingPending(true);
+    try {
+      const params = new URLSearchParams({ projectId: scopeProjectId, approvalStatus: "SUBMITTED" });
+      if (effectiveFrom) params.set("from", effectiveFrom);
+      if (effectiveTo) params.set("to", effectiveTo);
+      const response = await fetch(`/api/drilling-reports?${params.toString()}`, { cache: "no-store" });
+      const payload = response.ok ? await response.json() : { data: [] };
+      const data = Array.isArray(payload.data) ? payload.data : [];
+      setPendingRows(
+        data.map((row: {
+          id?: string;
+          date?: string;
+          holeNumber?: string;
+          rig?: { rigCode?: string };
+          totalMetersDrilled?: number;
+          workHours?: number;
+          setupHours?: number;
+          billingReview?: PendingSpendingDrillRow["billingReview"];
+          unpriced?: PendingSpendingDrillRow["unpriced"];
+        }) => ({
+          id: String(row.id ?? ""),
+          date: String(row.date ?? ""),
+          holeNumber: String(row.holeNumber ?? ""),
+          rigCode: String(row.rig?.rigCode ?? ""),
+          totalMetersDrilled: Number(row.totalMetersDrilled) || 0,
+          workHours: Number(row.workHours) || 0,
+          setupHours: Number(row.setupHours) || 0,
+          billingReview: row.billingReview ?? null,
+          unpriced: row.unpriced
+        }))
+      );
+    } catch {
+      setPendingRows([]);
+    } finally {
+      setLoadingPending(false);
+    }
+  }, [canViewPending, effectiveFrom, effectiveTo, scopeProjectId]);
+
+  useEffect(() => {
+    void loadPending();
+  }, [loadPending]);
 
   const loadDetail = useCallback(async () => {
     if (!isSingleProjectScope || !selectedReportId) {
@@ -269,6 +334,21 @@ export default function SpendingDrillingReportsPage() {
         row.crew
       ]),
     [rows]
+  );
+
+  const pendingTableRows = useMemo(
+    () =>
+      pendingRows.map((row) => [
+        formatDate(row.date),
+        row.holeNumber,
+        row.rigCode,
+        formatNumber(row.totalMetersDrilled),
+        formatNumber(row.workHours),
+        formatNumber(row.setupHours),
+        formatBillingReview(row) || "—",
+        "Pending approval"
+      ]),
+    [pendingRows]
   );
 
   const rowClassNames = useMemo(
@@ -442,7 +522,8 @@ export default function SpendingDrillingReportsPage() {
               }
             >
               <p className="text-sm text-slate-600">
-                This list shows approved reports. To check a submission or correct a rejected report,
+                This list shows approved reports. Pending submissions appear separately as Pending approval
+                rows and do not open this detail. To decide a submission or correct a rejected report,
                 open report status.
               </p>
               <Link href={reviewHref} className="gf-btn-subtle mt-3">
@@ -451,6 +532,20 @@ export default function SpendingDrillingReportsPage() {
             </Card>
 
             <section className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]">
+              {canViewPending && (loadingPending || pendingRows.length > 0) ? (
+                <Card title="Pending approval" subtitle="Waiting in Approvals. These rows have no detail on this page.">
+                  {loadingPending ? (
+                    <p className="text-sm text-slate-600">Loading pending reports...</p>
+                  ) : (
+                    <DataTable
+                      columns={["Date", "Hole", "Rig", "Metres", "Work hours", "Setup hours", "Billing", "Status"]}
+                      rows={pendingTableRows}
+                      compact
+                    />
+                  )}
+                </Card>
+              ) : null}
+
               <Card title="Drilling reports" subtitle="Select a report to view details">
                 {loadingRows ? (
                   <p className="text-sm text-slate-600">Loading drilling reports...</p>
