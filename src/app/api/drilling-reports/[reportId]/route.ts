@@ -357,9 +357,9 @@ async function handlePATCH(
         billingReview: reviewFlagsToStore(unpricedFlags(pricing)) ?? Prisma.DbNull
         }
       });
-      if (hasBillableLinesField || pricing.lines.length > 0) {
-        await replaceDrillReportBillableLines(tx, nextBase.id, pricing.lines);
-      }
+      // Always replace from the priced lines. Skipping when pricing.lines is empty left a stale SETUP_HOURS
+      // row after a PATCH that zeroed the hours (F-SS8: blank set-up hours = 0 must drop the derived line).
+      await replaceDrillReportBillableLines(tx, nextBase.id, pricing.lines);
       const next = await tx.drillReport.findUniqueOrThrow({
         where: { id: nextBase.id },
         include: reportInclude
