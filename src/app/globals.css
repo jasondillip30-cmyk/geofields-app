@@ -384,3 +384,22 @@ a {
     min-height: 0;
   }
 }
+
+/* Q5: on a phone, captions and table text under 14px are raised to 14px. Inventory, Rigs and Mechanics first. */
+@media (max-width: 1023px) {
+  .cl-cap,
+  .cl-pill,
+  .gf-section-subtitle,
+  .gf-muted-note,
+  .gf-inline-note,
+  .gf-guided-strip-title,
+  .gf-guided-step,
+  .gf-context-chip,
+  .text-xs,
+  .text-\[11px\],
+  .text-\[12px\],
+  .text-\[13px\] {
+    font-size: 14px;
+    line-height: 1.35;
+  }
+}
