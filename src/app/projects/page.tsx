@@ -475,7 +475,7 @@ export default function ProjectsPage() {
                         <article key={row.project.id} className="flex flex-col gap-3 rounded-card bg-white p-5 shadow-card">
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
-                              <Link href={`/projects/${row.project.id}`} className="block truncate text-lg font-semibold text-clear-text">
+                              <Link href={`/projects/${row.project.id}`} className="relative -my-2 block truncate py-2 text-lg font-semibold text-clear-text">
                                 {row.project.name}
                               </Link>
                               <p className="truncate text-sm text-clear-muted">{row.project.client?.name || "-"}</p>

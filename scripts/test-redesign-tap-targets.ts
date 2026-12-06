@@ -24,6 +24,9 @@ check("Office projects: Create project is a 46px pill", () => {
   assert.match(page, /href="\/projects\/setup"\s*className="cl-btn grey"/);
   assert.doesNotMatch(page, /style=\{\{ height: 42 \}\}/, "Log today's plod keeps the mockup 46px, not 42px");
 });
+check("Office projects: the project-name link on the Office cards is a 44px row (truncate clips an invisible hit box)", () => {
+  assert.match(read("src/app/projects/page.tsx"), /className="relative -my-2 block truncate py-2 text-lg font-semibold text-clear-text"/);
+});
 check("project overview: no 18-20px links (back link and shift log)", () => {
   const page = read("src/app/projects/[projectId]/page.tsx");
   const record = read("src/app/projects/[projectId]/project-record-drilling.tsx");
