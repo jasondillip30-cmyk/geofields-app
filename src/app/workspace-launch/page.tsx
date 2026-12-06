@@ -27,6 +27,9 @@ export default async function WorkspaceLaunchPage({
   if (session?.role === "FIELD") {
     redirect("/projects");
   }
+  if (session?.role === "OFFICE") {
+    redirect("/"); // Scout F-RA6: Office lands on the dashboard
+  }
   if (session?.role === "MECHANIC") {
     redirect(buildWorkshopScopedHref("/maintenance", { from, to }));
   }
