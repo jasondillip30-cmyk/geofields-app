@@ -162,12 +162,12 @@ function EmployeeSetupPageContent() {
 
   return (
     <AccessGate denyBehavior="redirect" permission="employees:manage">
-      <div className="gf-page-stack">
-        <section className="flex items-center justify-between">
+      <div className="gf-page-stack gf-page-narrow">
+        <section className="flex items-center justify-between gap-4">
           <h1 className="text-xl font-semibold text-ink-900">{form.id ? "Edit Employee" : "Invite Employee"}</h1>
           <Link
             href="/employees"
-            className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-ink-700 hover:bg-slate-50"
+            className="gf-btn-secondary inline-flex min-h-11 items-center"
           >
             Back to Employees
           </Link>
@@ -197,7 +197,7 @@ function EmployeeSetupPageContent() {
 
           {inviteUrl ? <ShownOnceLink url={inviteUrl.url} heading={`Invite link for ${inviteUrl.email}. Copy this link and send it to them; it is shown only once.`} testId="invite-link-url" /> : null}
 
-          <form onSubmit={saveEmployee} className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+          <form onSubmit={saveEmployee} className="grid gap-4 md:grid-cols-2">
             {/* Inviting: email and role only; the person adds their name and password when they accept. Editing: the
                 email is the person's own sign-in address and is not changed here, and there is no password field. */}
             {form.id ? (
@@ -264,7 +264,7 @@ function EmployeeSetupPageContent() {
               />
               Active account
             </label>
-            <div className="rounded-lg border border-slate-200 p-3 md:col-span-2 lg:col-span-3">
+            <div className="rounded-lg border border-slate-200 p-3 md:col-span-2">
               <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-ink-900">
                 <input type="checkbox" checked={form.isSafetyReviewer} disabled={!isSafetyReviewerEligible(form.role, form.isActive)}
                   onChange={(event) => {
@@ -276,15 +276,15 @@ function EmployeeSetupPageContent() {
               <p className="text-sm text-ink-700">For active Managers and Admins only. This grants access to private incident reports and lets the employee verify fixes and close cases.</p>
             </div>
             </>) : (
-              <p className="text-sm text-ink-700 md:col-span-2 lg:col-span-3">
+              <p className="text-sm text-ink-700 md:col-span-2">
                 You get a link to copy and send to them yourself; nothing is emailed. Profile details and safety reviewer access are set after they join {PRODUCT_NAME}.
               </p>
             )}
-            <div className="flex gap-2 lg:col-span-3">
+            <div className="flex gap-3 md:col-span-2">
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
+                className="gf-btn-primary"
               >
                 {saving ? "Saving..." : form.id ? "Update Employee" : "Create invite link"}
               </button>
@@ -297,7 +297,7 @@ function EmployeeSetupPageContent() {
                     setNotice(null);
                     setError(null);
                   }}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-ink-700 hover:bg-slate-50"
+                  className="gf-btn-secondary"
                 >
                   Cancel Edit
                 </button>
