@@ -52,7 +52,7 @@ export function ProjectSimpleMoney({
 
   return (
     <div className="grid gap-[18px] lg:grid-cols-[1.6fr_1fr]">
-      <section aria-label="Profit so far" data-testid="simple-profit-card" className="cl-card p-6 lg:p-7">
+      <section aria-label="Profit so far" data-testid="simple-profit-card" className="cl-card p-4 md:p-6">
         <p className="cl-cap">Profit so far</p>
         {failed ? (
           <p className="cl-sub mt-3">Profit is unavailable right now.</p>
@@ -87,7 +87,7 @@ export function ProjectSimpleMoney({
       </section>
       <div className="grid content-start gap-[18px]">
         {status ? (
-          <section aria-label="Budget check" data-testid="budget-status-line" className="cl-card p-5">
+          <section aria-label="Budget check" data-testid="budget-status-line" className="cl-card p-4 md:p-6">
             <div className="flex items-center justify-between gap-3">
               <h2 className="cl-h-title text-[17px] lg:text-[20px]">Budget check</h2>
               <span className={`cl-pill ${status.tone === "slate" ? "" : status.tone}`}>{status.label}</span>

@@ -320,7 +320,7 @@ export default function ProjectsPage() {
                   const lastPlod = formatPlodDate(lastPlodByProject.get(row.project.id));
                   const active = row.project.status === "ACTIVE";
                   return (
-                    <article key={row.project.id} className="cl-card mt-3 px-5 py-[18px]">
+                    <article key={row.project.id} className="cl-card mt-4 p-4 md:p-6">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <Link href={`/projects/${row.project.id}`} className="cl-h-title cl-hit block">

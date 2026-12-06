@@ -42,7 +42,7 @@ export function Card({ title, subtitle, children, className, action, onClick, cl
   return (
     <section
       className={cn(
-        "min-w-0 rounded-card bg-white p-4 shadow-card md:p-5 lg:p-6",
+        "gf-card",
         interactive &&
           "group cursor-pointer transition-shadow duration-200 ease-out hover:shadow-[0_2px_4px_rgba(0,0,0,0.06),0_14px_32px_rgba(0,0,0,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-link",
         className
@@ -137,7 +137,7 @@ export function MetricCard({
     return (
       <Link
         href={href}
-        className="group relative block cursor-pointer rounded-card bg-white p-4 shadow-card transition-shadow duration-200 ease-out hover:shadow-[0_2px_4px_rgba(0,0,0,0.06),0_14px_32px_rgba(0,0,0,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-link sm:p-5"
+        className="gf-tile group relative block cursor-pointer transition-shadow duration-200 ease-out hover:shadow-[0_2px_4px_rgba(0,0,0,0.06),0_14px_32px_rgba(0,0,0,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-link"
       >
         {ctaVariant === "icon" && (
           <>
@@ -156,7 +156,7 @@ export function MetricCard({
   }
 
   return (
-    <div className={cn("rounded-card bg-white p-4 shadow-card sm:p-5", href && "opacity-75")}>
+    <div className={cn("gf-tile", href && "opacity-75")}>
       {content}
     </div>
   );

@@ -39,7 +39,7 @@ export function PlodPageClient() {
       <p className="cl-sub">{day} · filled in for you, change only what differs</p>
 
       {saved ? (
-        <div role="status" className="cl-card mt-4 p-5">
+        <div role="status" className="cl-card mt-4 p-4 md:p-6">
           <p className="cl-h-title">Plod submitted for approval</p>
           <p className="cl-sub mt-1">The office will check it. You can log another or go back to your projects.</p>
           <div className="mt-4 grid gap-2.5">
