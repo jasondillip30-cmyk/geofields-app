@@ -68,7 +68,7 @@ function checkKeptIdentifiers() {
   assert.equal(manifest.name, "Gevro Offline Drilling");
   assert.equal(manifest.short_name, "Gevro Drill");
   const sw = read("public/offline-drilling-sw.js");
-  assert.match(sw, /const CACHE = "gf-offline-drilling-v7";/);
+  assert.match(sw, /const CACHE = "gf-offline-drilling-v8";/);
   assert.match(sw, /key\.startsWith\("gf-offline-drilling-"\)/);
   const cookies = read("src/lib/auth/session-config.ts");
   assert.match(cookies, /__Host-gf_session/);
