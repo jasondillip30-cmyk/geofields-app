@@ -200,11 +200,11 @@ export function ApprovalsInbox({ items, loading, actingRowId, focusedRowId, note
               <div className="cl-h-title mt-3">{item.heading}</div>
               <div className="cl-sub">{item.sub}</div>
               {item.tiles?.length ? (
-                <div className="mb-4 mt-3.5 flex gap-2.5">
+                <div className="mb-4 mt-3.5 grid grid-cols-2 gap-2.5">
                   {item.tiles.map((tile) => (
-                    <div key={tile.label} className="min-w-0 flex-1 rounded-[14px] bg-[#f5f5f7] px-3 py-2.5">
+                    <div key={tile.label} className="min-w-0 rounded-[14px] bg-[#f5f5f7] px-3 py-2.5">
                       <div className="cl-cap">{tile.label}</div>
-                      <div className={`cl-num truncate font-semibold ${tile.label === "Hole" ? "text-[15px]" : "text-[17px]"}`}>{tile.value}</div>
+                      <div className={`cl-num break-words font-semibold ${tile.label === "Hole" ? "text-[15px]" : "text-[17px]"}`}>{tile.value}</div>
                     </div>
                   ))}
                 </div>
