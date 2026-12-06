@@ -416,7 +416,7 @@ export default function ProjectsPage() {
           </Card>
         ) : (
           <>
-            <section className="grid gap-4 md:grid-cols-3">
+            <section className="grid grid-cols-2 gap-4 md:grid-cols-3">
               <MetricCard
                 label={isScoped ? "Projects in Scope" : "Total Projects"}
                 value={String(projects.length)}
