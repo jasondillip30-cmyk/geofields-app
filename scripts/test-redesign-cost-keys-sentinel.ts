@@ -33,7 +33,7 @@ check("omit removes every one, at any depth, and keeps the rest", () => {
   assert.deepEqual(out, { name: "Core tray", quantityInStock: 4, nested: { rows: [{ sku: "S1" }] } });
 });
 check("redact hides every one with the marker", () => {
-  const out = redactCostFields(sample(), false) as Record<string, any>;
+  const out = redactCostFields(sample(), false) as Record<string, unknown> & { nested: { rows: Array<Record<string, unknown>> } };
   for (const key of NEW_KEYS) assert.equal(out[key], "hidden", key);
   assert.equal(out.nested.rows[0].totalPaid, "hidden");
   assert.equal(out.name, "Core tray");
