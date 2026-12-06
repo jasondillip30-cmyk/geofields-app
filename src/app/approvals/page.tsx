@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
 import { useRegisterCopilotContext } from "@/components/layout/ai-copilot-context";
+import { emitApprovalsChanged } from "@/components/clear/use-approvals-count";
 import { AccessGate } from "@/components/layout/access-gate";
 import { FilterScopeBanner } from "@/components/layout/filter-scope-banner";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
@@ -225,6 +226,8 @@ function ApprovalsPageContent() {
       }
     } finally {
       setLoading(false);
+      // Scout F-RA2: after an action (queues refreshed) the sidebar / tab-bar badge re-reads its count.
+      if (queues) emitApprovalsChanged();
     }
   }, [
     drillingRefresh,
