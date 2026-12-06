@@ -36,6 +36,7 @@ import type {
 import { createEmptyForm } from "@/app/drilling-reports/drilling-reports-page-utils";
 import { formatNumber } from "@/lib/utils";
 import { useRole } from "@/components/layout/role-provider";
+import { canAccess } from "@/lib/auth/permissions";
 import { projectOperationsLabel } from "@/lib/project-operations-label";
 
 type SpendingDrillingEntryModalProps = {
@@ -53,7 +54,9 @@ export function SpendingDrillingEntryModal({
   onClose,
   onSaved
 }: SpendingDrillingEntryModalProps) {
-  const areaLabel = projectOperationsLabel(useRole().role);
+  const viewerRole = useRole().role;
+  const areaLabel = projectOperationsLabel(viewerRole);
+  const showBillablePreview = Boolean(viewerRole && canAccess(viewerRole, "finance:view"));
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [referencesLoading, setReferencesLoading] = useState(false);
   const [form, setForm] = useState<DrillReportFormState>(() => createEmptyForm(projectId, ""));
@@ -476,6 +479,7 @@ export function SpendingDrillingEntryModal({
             derivedToMeter={derivedToMeter}
             stageContextText={stageContextText}
             estimatedDailyBillable={estimatedDailyBillable}
+            showBillablePreview={showBillablePreview}
             guidedBillableInputs={guidedBillableInputs}
             guidedBillableLinesResult={guidedBillableLinesResult}
             stagedCoverageWarning={stagedCoverageWarning}
