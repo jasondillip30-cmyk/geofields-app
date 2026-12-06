@@ -137,7 +137,8 @@ function buildResponseReport(
     leadOperatorName: report.leadOperatorName,
     assistantCount: safeNumber(report.assistantCount),
     operatorCrew: report.operatorCrew,
-    billableAmount: canViewFinance ? safeNumber(report.billableAmount) : 0,
+    // Roles without finance:view get no money key at all, not a 0 (Scout F-RA4).
+    ...(canViewFinance ? { billableAmount: safeNumber(report.billableAmount) } : {}),
     comments: report.comments,
     createdAt: report.createdAt,
     updatedAt: report.updatedAt,
@@ -151,7 +152,7 @@ function buildResponseReport(
       id: movement.id,
       date: movement.date,
       quantity: safeNumber(movement.quantity),
-      totalCost: canViewFinance ? safeNumber(movement.totalCost) : 0,
+      ...(canViewFinance ? { totalCost: safeNumber(movement.totalCost) } : {}),
       item: movement.item
     }))
   };
