@@ -100,7 +100,7 @@ async function main() {
     assert.deepEqual([res.createdRates.length, res.contractsSet.length, res.batchId], [2, 1, "rte-" + SHA("a").slice(0, 12)]);
     const lines = await base.projectBillingRateItem.findMany({ where: { projectId: pit.id }, orderBy: { sortOrder: "asc" } });
     assert.deepEqual(lines.map((l) => [l.companyId, l.itemCode, l.label, l.unit, l.unitRate, l.effectiveFrom?.toISOString().slice(0, 10) ?? null, l.effectiveTo, l.originalCurrency, l.originalAmount?.toString(), l.fxRate, l.isActive]), [
-      [COMPANY_A, "METER_DRILLED", "Drilled meters", "meter", 85, null, null, "USD", "85", null, true],
+      [COMPANY_A, "METER_DRILLED", "Drilled metres", "meter", 85, null, null, "USD", "85", null, true],
       [COMPANY_A, "WORK_TIME", "Work time", "hour", 40, "2021-06-01", null, "USD", "40", null, true]
     ]);
     const pitAfter = await base.project.findUniqueOrThrow({ where: { id: pit.id } });
@@ -149,9 +149,9 @@ async function main() {
     assert.deepEqual(await counts(), after1, "differing stored values: nothing overwritten, nothing audited");
     assert.equal((await base.project.findUniqueOrThrow({ where: { id: setPit.id } })).contractRatePerM, 50);
     // a changed stored value between dry run and execute makes the code stale
-    const sheetNew = sheetA([R({ project: "Cli Rate Pit", itemCode: "STANDBY", unit: "hr", rate: "12" })]);
+    const sheetNew = sheetA([R({ project: "Cli Rate Pit", itemCode: "STANDBY_HOURS", unit: "hr", rate: "12" })]);
     const dry4 = await asA(() => dryRunRateSheet(db, sheetNew));
-    await base.projectBillingRateItem.create({ data: { companyId: COMPANY_A, projectId: cliPit.id, itemCode: "STANDBY", label: "Standby", unit: "hour", unitRate: 12 } });
+    await base.projectBillingRateItem.create({ data: { companyId: COMPANY_A, projectId: cliPit.id, itemCode: "STANDBY_HOURS", label: "Standby", unit: "hour", unitRate: 12 } });
     await assert.rejects(apply(sheetNew, ratesSignOff(SHA("d"), dry4), SHA("d")), SignOffMismatchError, "stale: the line appeared after the dry run");
     await base.projectBillingRateItem.deleteMany({ where: { projectId: cliPit.id } });
 

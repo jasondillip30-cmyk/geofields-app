@@ -117,17 +117,19 @@ for (const flag of [undefined, "true", "false"]) {
   assert.equal(getAllowedHomeHref("FIELD"), "/projects");
   assert.ok(canAccess("FIELD", getPermissionForPath("/projects")!));
 }
-// Scout F-RA6 (qa/redesign-a-ff390f4.md): Office lands on the dashboard "/" whatever the workspace-launch flag says, and /workspace-launch
-// sends Office there too. Admin and Manager are unchanged (globe while the flag is on).
+// Office, Manager and Admin land on Approvals after sign-in (workshop-scoped so the page is not hidden), whatever the workspace-launch flag says.
+// /workspace-launch still sends Office to "/" if they open that route directly.
+const approvalsHome = "/approvals?workspace=workshop&projectId=all&clientId=all&rigId=all";
 for (const flag of [undefined, "true", "false"]) {
   if (flag === undefined) delete process.env.NEXT_PUBLIC_ENABLE_WORKSPACE_LAUNCH;
   else process.env.NEXT_PUBLIC_ENABLE_WORKSPACE_LAUNCH = flag;
-  assert.equal(getDefaultRouteForRole("OFFICE"), "/", `F-RA6: Office lands on / (flag ${flag})`);
-  assert.equal(getAllowedHomeHref("OFFICE"), "/", `F-RA6: Office home is / (flag ${flag})`);
+  for (const role of ["OFFICE", "MANAGER", "ADMIN"] as const) {
+    assert.equal(getDefaultRouteForRole(role), approvalsHome, `${role} lands on Approvals (flag ${flag})`);
+    assert.equal(getAllowedHomeHref(role), approvalsHome, `${role} home is Approvals (flag ${flag})`);
+  }
 }
-assert.match(readFileSync("src/app/workspace-launch/page.tsx", "utf8"), /role === "OFFICE"[\s\S]{0,80}redirect\("\/"\)/, "F-RA6: /workspace-launch sends Office to /");
+assert.match(readFileSync("src/app/workspace-launch/page.tsx", "utf8"), /role === "OFFICE"[\s\S]{0,80}redirect\("\/"\)/, "/workspace-launch still sends Office to / if they open that route");
 delete process.env.NEXT_PUBLIC_ENABLE_WORKSPACE_LAUNCH;
-assert.equal(getDefaultRouteForRole("ADMIN"), "/workspace-launch");
 assert.ok(getDefaultRouteForRole("MECHANIC").startsWith("/maintenance?workspace=workshop"));
 
 // Wiring (source): the tab bar is phone-only, Globe and Logout moved into More, the Scope picker sits in the sidebar.

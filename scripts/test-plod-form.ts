@@ -49,12 +49,11 @@ assert.match(primary, /text-\[56px\]/, "the metres figure is the big number");
 assert.match(primary, /stepMetresText\(form\.metersDrilledToday, -1\)/);
 assert.match(primary, /cl-round accent/, "the + is the blue round button");
 assert.match(primary, /Depth \{formatNumber\(derivedFromMeter\)\} m → \{formatNumber\(derivedToMeter\)\} m/);
-for (const label of ["Work hours", "Delay hours", "Standby hours"]) assert.match(primary, new RegExp(`<ClearHoursCard label="${label}"`), `${label} is a stepper card`);
-assert.match(primary, /TODO\(setup-hours\)/, "the setup-hours slot is left out with its TODO");
+for (const label of ["Work hours", "Delay hours", "Standby hours", "Setup hours"]) assert.match(primary, new RegExp(`<ClearHoursCard label="${label}"`), `${label} is a stepper card`);
 assert.match(primary, /Delay reason/, "a delay still asks for its reason");
 const more = form.slice(form.indexOf('data-testid="plod-more-details"'), form.indexOf('data-testid="plod-submit-bar"'));
 assert.match(more, /More details/);
-for (const kept of ["Lead operator", "Assistants", "Comments", "Approved consumables used today", "Rig moves \\(count\\)", "Shift start date"]) assert.match(more, new RegExp(kept), `${kept} sits under More details`);
+for (const kept of ["Lead operator", "Assistants", "Comments", "Approved consumables used today", "Rig moves", "Shift start date"]) assert.match(more, new RegExp(kept), `${kept} sits under More details`);
 assert.match(more, /triggerLabel="Request stock"/, "Request stock is the text link under More details");
 assert.doesNotMatch(primary, /Lead operator|Assistants|Comments|Rig moves/, "crew, comments and the rig-move count are not on the short form");
 assert.match(form, /data-testid="plod-submit-bar"/);
@@ -64,7 +63,7 @@ assert.match(submitBar, /cl-btn lg/, "Submit is the large blue button");
 assert.match(form, /Submit for approval/);
 assert.doesNotMatch(form, /gf-btn-primary|bg-black/, "no black buttons left on the plod form");
 // rigMoves stays the move COUNT: it is not relabelled as Setup hours.
-assert.doesNotMatch(form, /label="Setup hours"/, "no Setup hours stepper until setupHours exists in the tree (setup-standby billing branch)");
+assert.match(form, /label="Setup hours"/, "Setup hours is a stepper card now that setupHours is in the tree");
 assert.match(form, /form\.rigMoves/);
 
 // Money: the revenue preview is shown only to a viewer who may see money (finance:view and the toggle), never a $0 stand-in for a Field crew.

@@ -2,7 +2,7 @@
 //  1. Self-serve sign-up / create-company and plans are OFF when their env flags are unset.
 //  2. Notifications and export are not in the build at all (no flag, no routes, no migration), so they are OFF.
 //  3. The redesign cost helper (COST_KEYS via isCostKey) covers every key in response-money.ts RESPONSE_MONEY_KEYS (24).
-//  4. The deploy chain (prisma/migrations) is exactly the expected 34 folders in order; the rate_history contract step and the
+//  4. The deploy chain (prisma/migrations) is exactly the expected 35 folders in order; the rate_history contract step and the
 //     MC contract steps stay in prisma/contract-migrations (never run by `prisma migrate deploy`).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -45,11 +45,11 @@ const EXPECTED_CHAIN = [
   "20261203100800_mc_login_throttle", "20261204100000_mc_accounts_expand", "20261204100010_mc_login_session_membership_cascade",
   "20261204100020_mc_auth_throttle", "20261204120000_wave2_drilling_summary_expand", "20261204140000_wave2_audited_replace",
   "20261204150000_wave2_billing_feed", "20261204160000_wave2_cost_visibility", "20261204170000_wave2_safety_hours",
-  "20261205190000_company_plans", "20261205210000_invoice_request_one_open"
+  "20261205190000_company_plans", "20261205210000_invoice_request_one_open", "20261206153000_post_launch_setup_standby_billing"
 ];
 const chain = readdirSync("prisma/migrations", { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
-assert.deepEqual(chain, EXPECTED_CHAIN, "deploy chain is exactly the 34 expected migrations");
+assert.deepEqual(chain, EXPECTED_CHAIN, "deploy chain is exactly the 35 expected migrations");
 assert.ok(!chain.some((m) => /rate_history|notification/.test(m)), "no rate_history contract or notifications migration in the deploy chain");
 assert.ok(existsSync("prisma/contract-migrations/20261204180000_wave2_rate_history/migration.sql"), "rate_history contract is held as a separate contract step");
 
-console.log("launch flags passed: sign-up/create-company and plans OFF by default, notifications/export absent, COST_KEYS covers all 24 response-money keys, deploy chain is the 34 expected migrations with no contract step");
+console.log("launch flags passed: sign-up/create-company and plans OFF by default, notifications/export absent, COST_KEYS covers all 24 response-money keys, deploy chain is the 35 expected migrations with no contract step");
