@@ -101,7 +101,7 @@ export function CompanyProfilePanel() {
         {field("registrationNumber", "Registration number (optional)", <input value={form.registrationNumber} onChange={(e) => set("registrationNumber")(e.target.value)} className={inputClass} maxLength={64} />)}
         {field("tin", "TIN (optional)", <input value={form.tin} onChange={(e) => set("tin")(e.target.value)} className={inputClass} maxLength={64} />)}
         <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={busy} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
+          <button type="submit" disabled={busy} className="gf-btn-primary">
             {busy ? "Saving..." : "Save company details"}
           </button>
           {saved && <p className="text-sm text-green-700">Saved.</p>}
