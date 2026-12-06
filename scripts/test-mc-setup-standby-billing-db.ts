@@ -16,7 +16,7 @@ import { assertMcTestDatabaseUrl, executeSqlFile } from "./lib/mc-test-db";
 import { COMPANY_A, memberFixtures } from "./lib/mc-member-fixtures";
 
 const B = "cmp_setupbill_b";
-const MIG = "20261205120000_post_launch_setup_standby_billing";
+const MIG = "20261206153000_post_launch_setup_standby_billing";
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const M = (n: number) => ({ itemCode: "METER_DRILLED", unit: "meter", quantity: n });
 const d = (s: string) => new Date(s);
