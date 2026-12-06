@@ -322,7 +322,7 @@ export default function ProjectsPage() {
                     <article key={row.project.id} className="cl-card mt-3 px-5 py-[18px]">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <Link href={`/projects/${row.project.id}`} className="cl-h-title block">
+                          <Link href={`/projects/${row.project.id}`} className="cl-h-title cl-hit block">
                             {row.project.name}
                           </Link>
                           <p className="cl-sub" style={{ fontSize: 14 }}>

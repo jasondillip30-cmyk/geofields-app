@@ -31,7 +31,7 @@ export function PlodPageClient() {
 
   return (
     <div className="mx-auto w-full lg:w-[520px]" data-testid="plod-page">
-      <Link href="/projects" className="cl-sub flex items-center gap-1">
+      <Link href="/projects" className="cl-sub cl-hit flex items-center gap-1">
         <ClearIcon name="chev" size={16} style={{ transform: "rotate(180deg)" }} />
         {projectName || "Projects"}
       </Link>

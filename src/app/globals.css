@@ -346,6 +346,29 @@ a {
 .cl-bar > span { display: block; height: 10px; border-radius: 99px; background: var(--gf-action); }
 }
 
+/* Style guide: every tap target is at least 44px. The mockup's smaller drawn controls keep their drawn size; an invisible 44px box centred
+   on each one (::after) takes the touch (inputs get their real box instead, in the form markup). */
+@media (max-width: 1023px) {
+  .cl-seg > button,
+  .cl-round,
+  .cl-btn,
+  .cl-hit {
+    position: relative;
+  }
+  .cl-seg > button::after,
+  .cl-round::after,
+  .cl-btn::after,
+  .cl-hit::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}
+
 /* Mockup segmented pills and the avatar keep their drawn size on phones (the 44px rule above is for ordinary controls). */
 @media (max-width: 1023px) {
   .cl-seg > button,

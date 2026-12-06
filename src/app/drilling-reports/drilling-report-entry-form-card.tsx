@@ -223,7 +223,7 @@ export function DrillingReportEntryFormCard({
                 value={form.metersDrilledToday}
                 onChange={(event) => setForm((current) => ({ ...current, metersDrilledToday: event.target.value }))}
                 placeholder="0"
-                className="!min-h-0 border-0 !bg-transparent p-0 text-right text-[56px] !shadow-none font-semibold tracking-[-0.03em] outline-none [appearance:textfield] focus:ring-0 [&::-webkit-inner-spin-button]:appearance-none"
+                className="!min-h-0 min-w-11 border-0 !bg-transparent p-0 text-right text-[56px] !shadow-none font-semibold tracking-[-0.03em] outline-none [appearance:textfield] focus:ring-0 [&::-webkit-inner-spin-button]:appearance-none"
                 style={{ width: `${Math.max(1, (form.metersDrilledToday || "0").length) * 0.62 + 0.1}em` }}
               />
               <span className="text-2xl font-semibold text-clear-muted">&nbsp;m</span>
@@ -686,7 +686,7 @@ function ClearHoursCard({ label, value, onChange }: { label: string; value: stri
           value={value}
           placeholder="0"
           onChange={(event) => onChange(event.target.value)}
-          className="cl-num !min-h-0 h-8 w-16 min-w-0 border-0 !bg-transparent !shadow-none p-0 text-center text-[22px] font-semibold outline-none [appearance:textfield] focus:ring-0 [&::-webkit-inner-spin-button]:appearance-none"
+          className="cl-num !min-h-0 -my-1.5 h-11 w-16 min-w-0 border-0 !bg-transparent !shadow-none p-0 text-center text-[22px] font-semibold outline-none [appearance:textfield] focus:ring-0 [&::-webkit-inner-spin-button]:appearance-none"
         />
         <button type="button" className="cl-round" style={{ width: 30, height: 30 }} aria-label={`Increase ${label}`} disabled={!canStepUp(value)} onClick={() => onChange(stepHoursText(value, 1))}>
           <ClearIcon name="plus" size={16} />

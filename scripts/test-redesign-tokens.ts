@@ -52,4 +52,12 @@ const button = read("src/components/ui/button.tsx");
 assert.match(button, /default: "bg-brand-700 text-white/, "filled blue pill (mockup .btn)");
 assert.match(button, /rounded-full/);
 
+// Style guide: 44px tap targets on a phone (the drawn size stays; an invisible 44px box takes the touch).
+{
+  const css = read("src/app/globals.css");
+  assert.match(css, /\.cl-seg > button::after,[\s\S]*?\.cl-round::after,[\s\S]*?\.cl-btn::after[\s\S]*?width: max\(100%, 44px\);\s*height: max\(100%, 44px\);/);
+  assert.match(read("src/components/layout/phone-tab-bar.tsx"), /min-h-11/);
+  assert.match(read("src/app/drilling-reports/drilling-report-entry-form-card.tsx"), /h-11 w-16/);
+}
+
 console.log("redesign tokens: ok");

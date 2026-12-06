@@ -93,7 +93,7 @@ export function PhoneTabBar({ onOpenGlobe }: { onOpenGlobe?: () => void }) {
                 <Link
                   href={hrefForMode(tab.href, filters.workspaceMode)}
                   aria-current={active ? "page" : undefined}
-                  className={cn("relative flex min-w-16 flex-col items-center gap-[3px] text-[11px] font-medium", active ? "text-[#0071e3]" : "text-[#6e6e73]")}
+                  className={cn("relative flex min-h-11 min-w-16 flex-col items-center justify-center gap-[3px] text-[11px] font-medium", active ? "text-[#0071e3]" : "text-[#6e6e73]")}
                 >
                   {tab.key === "approvals" && waiting ? (
                     <span className="absolute -top-1 right-3 rounded-full bg-[#ff3b30] px-1.5 text-[11px] font-semibold text-white" aria-label={`${waiting} waiting`}>
@@ -112,7 +112,7 @@ export function PhoneTabBar({ onOpenGlobe }: { onOpenGlobe?: () => void }) {
               onClick={() => setMoreOpen((open) => !open)}
               aria-expanded={moreOpen}
               aria-haspopup="dialog"
-              className={cn("flex min-h-0 w-full flex-col items-center gap-[3px] rounded-none text-[11px] font-medium", moreActive ? "text-[#0071e3]" : "text-[#6e6e73]")}
+              className={cn("flex !min-h-11 w-full flex-col items-center justify-center gap-[3px] rounded-none text-[11px] font-medium", moreActive ? "text-[#0071e3]" : "text-[#6e6e73]")}
             >
               <ClearIcon name="more" size={22} />
               More

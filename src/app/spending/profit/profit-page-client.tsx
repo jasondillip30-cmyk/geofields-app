@@ -52,6 +52,7 @@ export function SpendingProfitPageClient() {
   const [project, setProject] = useState<ProjectInfo | null>(null);
   const [metres, setMetres] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [trendBy, setTrendBy] = useState<"month" | "week">("month");
 
   const load = useCallback(async () => {
@@ -62,6 +63,7 @@ export function SpendingProfitPageClient() {
       return;
     }
     setLoading(true);
+    setLoadFailed(false);
     try {
       const search = new URLSearchParams({ projectId: scopeProjectId });
       if (filters.from) search.set("from", filters.from);
@@ -73,6 +75,7 @@ export function SpendingProfitPageClient() {
         fetch(`/api/projects?projectId=${encodeURIComponent(scopeProjectId)}`, { cache: "no-store" }),
         fetch(`/api/drilling-reports?${query}`, { cache: "no-store" })
       ]);
+      setLoadFailed(!summaryRes.ok);
       setSummary(summaryRes.ok ? (((await summaryRes.json()) as SpendingProfitSummaryPayload) ?? emptySummary) : emptySummary);
       setBudget(budgetRes.ok ? ((await budgetRes.json()) as BudgetPayload) : null);
       const projects = projectsRes.ok ? (((await projectsRes.json()) as { data?: ProjectInfo[] }).data ?? []) : [];
@@ -84,6 +87,7 @@ export function SpendingProfitPageClient() {
           : null
       );
     } catch {
+      setLoadFailed(true);
       setSummary(emptySummary);
       setBudget(null);
     } finally {
@@ -124,6 +128,16 @@ export function SpendingProfitPageClient() {
         <>
           <ClearPageHeader title="Profit" sub={`Choose one project in Scope · ${areaLabel}`} />
           <p className="cl-card p-6 text-[15px] text-clear-muted">Profit is shown one project at a time. Pick a project in the Scope box to see its revenue, expenses and profit.</p>
+        </>
+      ) : loadFailed && !loading ? (
+        <>
+          <ClearPageHeader title="Profit" sub={project?.name ?? areaLabel} />
+          <div className="cl-card p-6">
+            <p className="text-[15px] text-clear-muted">Profit could not be loaded just now. Try again in a moment.</p>
+            <button type="button" className="cl-btn grey mt-4" onClick={() => void load()}>
+              Try again
+            </button>
+          </div>
         </>
       ) : (
         <>

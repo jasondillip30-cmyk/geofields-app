@@ -78,4 +78,7 @@ for (const title of ["Profit by month", "Expenses by category", "Revenue vs expe
 assert.match(page.slice(phoneAt), /Where the money went/);
 assert.match(page, /See all expenses/);
 assert.match(page, /\/api\/budgets\/summary/, "budget health and the expense lines come from the finance-guarded budget summary");
+// Style guide: a failed load says so in one plain sentence with the next action, never a row of $0 figures.
+assert.match(page, /Profit could not be loaded just now\. Try again in a moment\./);
+assert.match(page, /loadFailed/);
 console.log("redesign profit: ok");
