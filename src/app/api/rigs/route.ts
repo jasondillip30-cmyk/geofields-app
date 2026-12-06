@@ -2,6 +2,7 @@ import { RigCondition, RigCostAllocationBasis, RigStatus } from "@prisma/client"
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { omitResponseMoneyFields } from "@/lib/auth/response-money";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 
@@ -84,7 +85,7 @@ export async function GET(request: NextRequest) {
       .map((id) => rigById.get(id))
       .filter((entry): entry is (typeof rigs)[number] => Boolean(entry));
 
-    return NextResponse.json({ data: orderedRigs });
+    return NextResponse.json(omitResponseMoneyFields({ data: orderedRigs }, auth.session.role));
   }
 
   const hasDateFilter = Boolean(fromDate || toDate);
@@ -96,7 +97,7 @@ export async function GET(request: NextRequest) {
   });
 
   if (!hasScopeFilter) {
-    return NextResponse.json({ data: rigs });
+    return NextResponse.json(omitResponseMoneyFields({ data: rigs }, auth.session.role));
   }
 
   const [reports, projects] = await Promise.all([
@@ -152,7 +153,7 @@ export async function GET(request: NextRequest) {
 
   const filteredRigs = rigs.filter((rig) => scopedRigIds.has(rig.id));
 
-  return NextResponse.json({ data: filteredRigs });
+  return NextResponse.json(omitResponseMoneyFields({ data: filteredRigs }, auth.session.role));
 }
 
 export async function POST(request: NextRequest) {
@@ -204,7 +205,7 @@ export async function POST(request: NextRequest) {
     return inserted;
   });
 
-  return NextResponse.json({ data: created }, { status: 201 });
+  return NextResponse.json(omitResponseMoneyFields({ data: created }, auth.session.role), { status: 201 });
 }
 
 function rigAuditSnapshot(rig: {
