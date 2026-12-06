@@ -7,6 +7,8 @@ import { ProjectCloseAction } from "@/components/modules/project-close-action";
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { formatCurrency } from "@/lib/utils";
+import { resolvePageSessionRole } from "@/lib/auth/page-role";
+import { canAccess } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
 import { formatProjectContractRateDisplay } from "@/lib/project-contract-display";
 import { resolveProjectOperationalStatus, scheduledProjectCloseout } from "@/lib/project-status-policy";
@@ -21,6 +23,10 @@ export default async function ProjectWorkspacePage({
   params: Promise<{ projectId: string }>;
 }) {
   const { projectId } = await params;
+  const role = await resolvePageSessionRole();
+  // Rates and billing lines only for finance:view roles, decided on the server so they never reach
+  // the HTML or RSC payload for Field/Staff (Sentinel L14). AccessGate alone does not hide props.
+  const showRates = Boolean(role && canAccess(role, "finance:view"));
   const project = await prisma.project.findUnique({
     where: { id: projectId },
     include: {
@@ -108,9 +114,11 @@ export default async function ProjectWorkspacePage({
           </div>
         </section>
 
-        <AccessGate permission="finance:view">
-          <ProjectFinancialOverview projectId={project.id} contractRate={primaryContractRate} />
-        </AccessGate>
+        {showRates && (
+          <AccessGate permission="finance:view">
+            <ProjectFinancialOverview projectId={project.id} contractRate={primaryContractRate} />
+          </AccessGate>
+        )}
 
         <AccessGate permission="drilling:view">
           <ProjectShiftGrid key={project.id} projectId={project.id} reportsHref={drillingReportsHref} />
@@ -128,7 +136,7 @@ export default async function ProjectWorkspacePage({
               ["Assigned rig", project.assignedRig?.rigCode || "Unassigned"],
               ["Backup rig", project.backupRig?.rigCode || "Unassigned"],
               ["Project type", formatProjectType(project.contractType)],
-              ["Contract rate", formatProjectContractRateDisplay(project)],
+              ...(showRates ? [["Contract rate", formatProjectContractRateDisplay(project)]] : []),
               ["Start date", formatDate(project.startDate)],
               ["Scheduled end date", project.endDate ? formatDate(project.endDate) : "-"],
               ...(closedAt ? [["Closed on", formatDate(closedAt)]] : []),
@@ -137,24 +145,26 @@ export default async function ProjectWorkspacePage({
           />
         </Card>
 
-        <Card title="Active billing setup">
-          {project.billingRateItems.length > 0 ? (
-            <DataTable
-              compact
-              columns={["Line", "Stage / Depth", "Unit", "Rate"]}
-              rows={project.billingRateItems.map((line) => [
-                line.label || line.itemCode,
-                formatStageDepth(line.drillingStageLabel, line.depthBandStartM, line.depthBandEndM),
-                line.unit,
-                formatCurrency(line.unitRate)
-              ])}
-            />
-          ) : (
-            <p className="text-sm text-ink-600">
-              No active billing lines are configured for this project yet.
-            </p>
-          )}
-        </Card>
+        {showRates && (
+          <Card title="Active billing setup">
+            {project.billingRateItems.length > 0 ? (
+              <DataTable
+                compact
+                columns={["Line", "Stage / Depth", "Unit", "Rate"]}
+                rows={project.billingRateItems.map((line) => [
+                  line.label || line.itemCode,
+                  formatStageDepth(line.drillingStageLabel, line.depthBandStartM, line.depthBandEndM),
+                  line.unit,
+                  formatCurrency(line.unitRate)
+                ])}
+              />
+            ) : (
+              <p className="text-sm text-ink-600">
+                No active billing lines are configured for this project yet.
+              </p>
+            )}
+          </Card>
+        )}
       </div>
     </AccessGate>
   );

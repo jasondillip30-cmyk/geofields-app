@@ -1,13 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { cookies } from "next/headers";
 
 import { AccessGate } from "@/components/layout/access-gate";
 import { Card, MetricCard } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
-import { AuthConfigurationError } from "@/lib/auth/secret";
-import { SESSION_COOKIE_NAME } from "@/lib/auth/session-config";
-import { verifySessionToken } from "@/lib/auth/session";
+import { resolvePageSessionRole } from "@/lib/auth/page-role";
+import { canAccess } from "@/lib/auth/permissions";
 import { normalizeBreakdownStatus } from "@/lib/breakdown-lifecycle";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
@@ -19,7 +17,6 @@ import {
   type RequisitionStatus,
   type RequisitionType
 } from "@/lib/requisition-workflow";
-import type { UserRole } from "@/lib/types";
 import { formatCurrency, formatNumber, formatPercent } from "@/lib/utils";
 
 interface LinkedRequisitionRow {
@@ -45,8 +42,9 @@ export default async function RigProfilePage({
   const clientId = projectId ? null : normalizeQueryValue(query.clientId);
   const fromDate = parseDateOrNull(normalizeQueryValue(query.from));
   const toDate = parseDateOrNull(normalizeQueryValue(query.to), true);
-  const role = await resolveRigProfileRole();
-  const hideFinancials = role === "MECHANIC" || role === "FIELD";
+  const role = await resolvePageSessionRole();
+  // Money (revenue, expenses, profit, requisition totals) only for finance:view roles (Sentinel L13).
+  const hideFinancials = !role || !canAccess(role, "finance:view");
 
   const rig = await prisma.rig.findUnique({
     where: { id: rigId }
@@ -550,24 +548,6 @@ function formatMaintenanceTypeLabel(value: string | null | undefined) {
   if (normalized === "PREVENTIVE_SERVICE") return "Preventive Service";
   if (normalized === "OTHER") return "Other";
   return value || "Maintenance";
-}
-
-async function resolveRigProfileRole(): Promise<UserRole | null> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  if (!token) {
-    return null;
-  }
-
-  try {
-    const session = await verifySessionToken(token);
-    return session?.role || null;
-  } catch (error) {
-    if (error instanceof AuthConfigurationError) {
-      return null;
-    }
-    throw error;
-  }
 }
 
 function normalizeQueryValue(value: string | string[] | undefined) {
