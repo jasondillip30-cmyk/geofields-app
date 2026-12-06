@@ -45,6 +45,24 @@ export interface InboxItem {
   /** What the viewer may do. Filled from the page's own predicates. */
   actions: { approve: null | { label: string }; reject: boolean; review: null | "receipt" | "batch" };
   receiptHref?: string;
+  // REWORK: the approved mockup's row (round1 after/approvals-phone, approvals-desktop).
+  /** "Drilling report" / "Purchase order" / "Inventory usage" / "Receipt" (the laptop pill). */
+  typeLabel: string;
+  /** "Report" / "Order" / "Stock" / "Receipt" (the phone pill). */
+  shortType: string;
+  tone: "blue" | "amber" | "grey";
+  /** Big line: the project (or what the request is for). */
+  heading: string;
+  /** Phone line under the heading. */
+  sub: string;
+  /** Laptop line under the heading. */
+  tableSub: string;
+  /** Laptop value column ("40 m · 11.0 h", "$4,500", "1 item"); "" when there is nothing to show (a hidden total stays hidden). */
+  value: string;
+  /** The large card's tiles (drilling reports: hole, metres, hours). */
+  tiles?: Array<{ label: string; value: string }>;
+  /** What approving does, under "By ..." on the large card. */
+  consequence?: string;
 }
 
 export interface InboxInput {
@@ -73,6 +91,19 @@ export function buildInboxItems(input: InboxInput): InboxItem[] {
       title: `${row.project.name} • ${row.rig.rigCode}`,
       detail: `Hole ${row.holeNumber} • ${formatNumber(row.totalMetersDrilled)} m • ${row.workHours.toFixed(1)} h work`,
       date: formatApprovalDate(pendingAt) ?? formatApprovalDate(row.date) ?? "-",
+      typeLabel: "Drilling report",
+      shortType: "Report",
+      tone: "blue",
+      heading: row.project.name,
+      sub: joinDot(row.client?.name, row.rig.rigCode, formatApprovalDate(row.date) ?? formatApprovalDate(pendingAt)),
+      tableSub: joinDot(row.client?.name, row.rig.rigCode, row.holeNumber),
+      value: `${formatNumber(row.totalMetersDrilled)} m · ${row.workHours.toFixed(1)} h`,
+      tiles: [
+        { label: "Hole", value: row.holeNumber },
+        { label: "Metres", value: `${formatNumber(row.totalMetersDrilled)} m` },
+        { label: "Hours", value: row.workHours.toFixed(1) }
+      ],
+      consequence: "Approving posts revenue and listed consumables.",
       age: getPendingAgeMeta(pendingAt),
       by: row.submittedBy?.fullName || "-",
       sortAt: toPendingTimestamp(pendingAt),
@@ -98,6 +129,13 @@ export function buildInboxItems(input: InboxInput): InboxItem[] {
       title: `${row.requisitionCode} • ${formatRequisitionType(row.type)}`,
       detail: `${formatRequisitionContext(row.type, row.context, row.contextLabels)}${money}`,
       date: formatApprovalDate(row.submittedAt) ?? "-",
+      typeLabel: "Purchase order",
+      shortType: "Order",
+      tone: "amber",
+      heading: row.contextLabels?.projectName || row.contextLabels?.rigCode || formatRequisitionType(row.type),
+      sub: joinDot(row.requisitionCode, typeof estimated === "number" ? formatCurrency(estimated) : null, formatApprovalDate(row.submittedAt)),
+      tableSub: joinDot(row.requisitionCode, formatRequisitionType(row.type)),
+      value: typeof estimated === "number" ? formatCurrency(estimated) : "",
       age: getPendingAgeMeta(row.submittedAt),
       by: row.submittedBy.name || "-",
       sortAt: toPendingTimestamp(row.submittedAt),
@@ -118,6 +156,13 @@ export function buildInboxItems(input: InboxInput): InboxItem[] {
       title: `${formatNumber(row.quantity)} × ${row.item.name}`,
       detail: [row.project?.name, row.rig?.rigCode || row.location?.name, row.reason].filter(Boolean).join(" • "),
       date: formatApprovalDate(pendingAt) ?? "-",
+      typeLabel: "Inventory usage",
+      shortType: "Stock",
+      tone: "grey",
+      heading: row.project?.name || "Inventory usage",
+      sub: joinDot(`${formatNumber(row.quantity)} × ${row.item.name}`, row.rig?.rigCode || row.location?.name, formatApprovalDate(pendingAt)),
+      tableSub: joinDot(`${formatNumber(row.quantity)} × ${row.item.name}`, row.rig?.rigCode ? `for ${row.rig.rigCode}` : row.location?.name),
+      value: "1 item",
       age: getPendingAgeMeta(pendingAt),
       by: row.requestedBy?.fullName || "-",
       sortAt: toPendingTimestamp(pendingAt),
@@ -141,6 +186,13 @@ export function buildInboxItems(input: InboxInput): InboxItem[] {
       title: row.batchCode,
       detail: [`${formatNumber(row.summary.lineCount)} lines, qty ${formatNumber(row.summary.totalQuantity)}`, row.project?.name, row.rig?.rigCode || row.location?.name].filter(Boolean).join(" • "),
       date: formatApprovalDate(pendingAt) ?? "-",
+      typeLabel: "Inventory usage",
+      shortType: "Stock",
+      tone: "grey",
+      heading: row.project?.name || "Inventory usage",
+      sub: joinDot(itemCount(row.summary.lineCount), row.rig?.rigCode || row.location?.name, formatApprovalDate(pendingAt)),
+      tableSub: joinDot(row.batchCode, row.rig?.rigCode ? `for ${row.rig.rigCode}` : row.location?.name),
+      value: itemCount(row.summary.lineCount),
       age: getPendingAgeMeta(pendingAt),
       by: row.requestedBy?.fullName || "-",
       sortAt: toPendingTimestamp(pendingAt),
@@ -164,6 +216,13 @@ export function buildInboxItems(input: InboxInput): InboxItem[] {
       title: row.summary.supplierName || "Receipt",
       detail: [row.summary.receiptNumber ? `No. ${row.summary.receiptNumber}` : null, row.classification.contextLabel, formatCurrency(row.summary.total || 0)].filter(Boolean).join(" • "),
       date: formatApprovalDate(pendingAt) ?? formatApprovalDate(row.reportDate) ?? "-",
+      typeLabel: "Receipt",
+      shortType: "Receipt",
+      tone: "grey",
+      heading: row.summary.supplierName || "Receipt",
+      sub: joinDot(row.summary.receiptNumber ? `No. ${row.summary.receiptNumber}` : null, row.classification.contextLabel, formatApprovalDate(pendingAt) ?? formatApprovalDate(row.reportDate)),
+      tableSub: joinDot(row.summary.receiptNumber ? `No. ${row.summary.receiptNumber}` : null, row.classification.contextLabel),
+      value: formatCurrency(row.summary.total || 0),
       age: getPendingAgeMeta(pendingAt),
       by: "",
       sortAt: toPendingTimestamp(pendingAt),
@@ -180,3 +239,30 @@ export function buildInboxItems(input: InboxInput): InboxItem[] {
 export function filterInboxItems(items: InboxItem[], tab: ApprovalTab): InboxItem[] {
   return tab === "all" ? items : items.filter((item) => item.tab === tab);
 }
+
+function joinDot(...parts: Array<string | null | undefined>): string {
+  return parts.filter((part): part is string => Boolean(part && part.trim())).join(" · ");
+}
+
+function itemCount(n: number): string {
+  return `${formatNumber(n)} ${n === 1 ? "item" : "items"}`;
+}
+
+/** "5 days" / "1 day" / "3 h" / "Just now" since the item started waiting; null when the time is unknown. */
+export function waitingLabel(sortAt: number, now = Date.now()): string | null {
+  if (!Number.isFinite(sortAt) || sortAt === Number.MAX_SAFE_INTEGER) return null;
+  const hours = Math.max(0, (now - sortAt) / 3600000);
+  if (hours < 1) return "Just now";
+  if (hours < 24) return `${Math.floor(hours)} h`;
+  const days = Math.floor(hours / 24);
+  return `${days} ${days === 1 ? "day" : "days"}`;
+}
+
+/** The filter pills (mockup): short names on a phone, longer names on a laptop. Receipts shows only when some are waiting. */
+export const INBOX_FILTERS: Array<{ key: ApprovalTab; short: string; long: string }> = [
+  { key: "all", short: "All", long: "All" },
+  { key: "drilling", short: "Reports", long: "Drilling reports" },
+  { key: "inventory", short: "Stock", long: "Inventory usage" },
+  { key: "requisitions", short: "Orders", long: "Purchase orders" },
+  { key: "receipts", short: "Receipts", long: "Receipts" }
+];

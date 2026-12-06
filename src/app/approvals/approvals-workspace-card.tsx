@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useViewDensity } from "@/components/layout/view-density-provider";
 
 import { WorkflowAssistPanel, type WorkflowAssistModel } from "@/components/layout/workflow-assist-panel";
-import { Card } from "@/components/ui/card";
 import { ListPager, type ListPagerProps } from "@/components/ui/list-pager";
 import { DataTable } from "@/components/ui/table";
 import { formatMoneyOrHidden } from "@/lib/cost-visibility";
@@ -19,7 +18,8 @@ import type {
   RequisitionApprovalRow
 } from "./approvals-page-types";
 import { ApprovalsInbox } from "./approvals-inbox";
-import { buildInboxItems, filterInboxItems, type InboxItem } from "./approvals-inbox-items";
+import { buildInboxItems, filterInboxItems, INBOX_FILTERS, type InboxItem } from "./approvals-inbox-items";
+import { ClearPageHeader } from "@/components/clear/page-header";
 import {
   APPROVAL_SECTION_IDS,
   APPROVAL_TABS,
@@ -135,9 +135,13 @@ export function ApprovalsWorkspaceCard({
   };
   const queueTabs: Array<{ key: ApprovalTab; label: string }> = [{ key: "all", label: "All waiting" }, ...APPROVAL_TABS];
   const activeLabel = queueTabs.find(({ key }) => key === activeTab)?.label;
+  // REWORK: the mockup filter pills (All / Reports / Stock / Orders; Receipts only when some wait).
+  const filters = INBOX_FILTERS.filter((filter) => filter.key !== "receipts" || counts.receipts > 0 || activeTab === "receipts");
+  // The old per-queue tables stay one click away on a laptop ("Full table"), for the columns the inbox rows leave out.
+  const [fullTable, setFullTable] = useState(false);
 
-  // One inbox (Redesign A section 4). "All waiting" is always the inbox. A single queue is a filter of the same inbox in Simple (every phone) and the full table in Detailed (laptop).
-  const showInbox = activeTab === "all" || density === "simple";
+  // One inbox (Redesign A section 4, reworked to the mockup): every filter is the same oldest-first inbox; a single queue's full table only on request.
+  const showInbox = activeTab === "all" || !fullTable;
   const inboxItems = showInbox
     ? filterInboxItems(
         buildInboxItems({
@@ -202,37 +206,47 @@ export function ApprovalsWorkspaceCard({
   );
 
   return (
-    <Card
-      title="Approvals"
-      subtitle="Everything waiting for you, oldest first."
-    >
+    <>
+      <ClearPageHeader
+        title="Approvals"
+        sub={loading ? "Loading..." : `${formatNumber(counts.all)} waiting for you · oldest first`}
+        viewSwitch={false}
+        className="mt-2 lg:mt-0"
+      />
       <div className="space-y-4">
-        <div role="group" aria-label="Choose an approval queue" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-          {queueTabs.map((tab) => (
-            <button key={tab.key} type="button" onClick={() => onTabChange(tab.key)}
-              aria-pressed={activeTab === tab.key}
-              aria-controls="current-approval-queue"
-              aria-label={`${tab.label}, ${loading ? "loading" : `${counts[tab.key]} waiting`}`}
-              className={`flex min-h-12 min-w-0 items-center justify-between gap-2 rounded-full px-4 py-2 text-left text-sm font-semibold focus-visible:ring-2 focus-visible:ring-link ${
-                activeTab === tab.key
-                  ? "bg-black text-white"
-                  : "bg-clear-page text-clear-text hover:bg-[#e8e8ed]"
-              }`}>
-              {tab.label}
-              <span aria-hidden="true" className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${activeTab === tab.key ? "bg-white/20 text-white" : "bg-white text-ink-800"}`}>
-                {loading ? "-" : formatNumber(counts[tab.key])}
-              </span>
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div role="group" aria-label="Choose an approval queue" className="cl-seg max-w-full overflow-x-auto">
+            {filters.map((filter) => (
+              <button
+                key={filter.key}
+                type="button"
+                onClick={() => {
+                  onTabChange(filter.key);
+                  if (filter.key === "all") setFullTable(false);
+                }}
+                aria-pressed={activeTab === filter.key}
+                aria-controls="current-approval-queue"
+                aria-label={`${filter.long}, ${loading ? "loading" : `${counts[filter.key]} waiting`}`}
+                className="whitespace-nowrap"
+              >
+                <span className="lg:hidden">{filter.short}</span>
+                <span className="hidden lg:inline">{filter.long}</span> {loading ? "" : formatNumber(counts[filter.key])}
+              </button>
+            ))}
+          </div>
+          <div className="hidden items-center gap-3 lg:flex">
+            {activeTab !== "all" && density === "detailed" ? (
+              <button type="button" onClick={() => setFullTable((v) => !v)} className="cl-btn text" style={{ height: 30 }}>
+                {fullTable ? "Back to the list" : "Full table"}
+              </button>
+            ) : null}
+            <span className="cl-sub">Oldest first</span>
+          </div>
         </div>
 
         <section id="current-approval-queue" aria-labelledby="active-approval-queue-title" className="space-y-3" aria-busy={loading}>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 id="active-approval-queue-title" className="font-semibold text-ink-900">{activeLabel}</h3>
-            <p className="text-xs text-ink-600">
-              {activeTab === "inventory" && !showInbox ? "Oldest first within each request type" : "Oldest first"}
-            </p>
-          </div>
+          <h3 id="active-approval-queue-title" className="sr-only">{activeLabel}</h3>
+          {!showInbox ? <p className="cl-sub text-sm">{activeTab === "inventory" ? "Oldest first within each request type" : "Oldest first"}</p> : null}
           <WorkflowAssistPanel model={approvalWorkflowAssist} />
         {showInbox ? (
         <>
@@ -680,17 +694,7 @@ export function ApprovalsWorkspaceCard({
           </div>
         )}
         </section>
-        {!loading && pendingSummary.total > 0 && (
-          <details className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink-700">
-            <summary className="cursor-pointer font-semibold">Waiting time across all queues</summary>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <StatusBadge label={`Under 24h: ${pendingSummary.buckets.under24}`} tone="green" />
-              <StatusBadge label={`24h to under 3 days: ${pendingSummary.buckets.over24}`} tone="amber" />
-              <StatusBadge label={`3 days or more: ${pendingSummary.buckets.over3d}`} tone="red" />
-            </div>
-          </details>
-        )}
       </div>
-    </Card>
+    </>
   );
 }

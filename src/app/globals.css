@@ -326,6 +326,7 @@ a {
 .cl-btn.light:hover { background: #d4e6fb; }
 .cl-btn.text { background: none; color: var(--gf-action); padding: 0 8px; height: 38px; font-weight: 500; }
 .cl-btn.text.red { color: var(--gf-bad); }
+.cl-btn.text:hover { background: none; text-decoration: underline; }
 .cl-pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 500; background: var(--gf-soft); color: var(--gf-text-muted); white-space: nowrap; }
 .cl-pill.green { background: #e6f7eb; color: #1f8a3b; }
 .cl-pill.amber { background: #fff3dc; color: #b26a00; }

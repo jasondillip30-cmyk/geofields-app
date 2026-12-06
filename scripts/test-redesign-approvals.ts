@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { buildInboxItems, filterInboxItems } from "../src/app/approvals/approvals-inbox-items";
+import { buildInboxItems, filterInboxItems, INBOX_FILTERS, waitingLabel } from "../src/app/approvals/approvals-inbox-items";
 import { formatApprovalDate, formatReceiptSubmissionDate, parseApprovalTab, APPROVAL_TABS } from "../src/app/approvals/approvals-page-utils";
 
 // Dates: "2 Dec 2026", never ISO.
@@ -53,7 +53,7 @@ const card = readFileSync("src/app/approvals/approvals-workspace-card.tsx", "utf
 const page = readFileSync("src/app/approvals/page.tsx", "utf8");
 const inbox = readFileSync("src/app/approvals/approvals-inbox.tsx", "utf8");
 assert.match(page, /parseApprovalTab\(searchParams\.get\("tab"\)\) \?\? "all"/, "default tab is the one inbox");
-assert.match(card, /activeTab === "all" \|\| density === "simple"/, "inbox for All, and for every queue in Simple");
+assert.match(card, /const showInbox = activeTab === "all" \|\| !fullTable/, "the inbox for every filter; the old full table only on request (laptop, one queue)");
 assert.doesNotMatch(card, /toISOString\(\)\.slice\(0, 10\)/, "no ISO dates in the card");
 for (const match of card.matchAll(/columns=\{(\[[^\]]*\])\}/g)) {
   assert.ok((JSON.parse(match[1].replace(/'/g, '"')) as string[]).length <= 5, `table has about 5 columns: ${match[1]}`);
@@ -64,4 +64,42 @@ assert.match(inbox, /Confirm reject/);
 assert.match(inbox, /isRejecting \? \(/, "the reason box exists only in the rejecting state");
 // the permission predicates the page passes are still the ones the buttons use
 assert.match(card, /canDecideDrillingRow,\s*canReviewRequisitionRow,\s*canDecideInventoryRow/);
+// REWORK (mockup round1 after/approvals-phone, approvals-desktop): what each row shows.
+const d1 = admin.find((i) => i.key === "drilling-d1")!;
+assert.equal(d1.heading, "Alpha");
+assert.equal(d1.sub, "Client · RIG-1 · 25 Nov 2026");
+assert.equal(d1.tableSub, "Client · RIG-1 · H7");
+assert.deepEqual(d1.tiles, [{ label: "Hole", value: "H7" }, { label: "Metres", value: "120 m" }, { label: "Hours", value: "9.5" }]);
+assert.equal(d1.value, "120 m · 9.5 h");
+assert.deepEqual([d1.typeLabel, d1.shortType, d1.tone], ["Drilling report", "Report", "blue"]);
+assert.equal(d1.consequence, "Approving posts revenue and listed consumables.");
+const q1 = admin.find((i) => i.key === "requisition-q1")!;
+const q2 = admin.find((i) => i.key === "requisition-q2")!;
+assert.deepEqual([q2.typeLabel, q2.shortType, q2.tone, q2.value], ["Purchase order", "Order", "amber", "$450"]);
+assert.equal(q1.value, "", "a hidden total is never printed, not even as $0");
+assert.doesNotMatch(`${q1.sub} ${q1.tableSub} ${q1.value}`, /hidden|\$/i);
+assert.match(q2.sub, /^REQ-2 · \$450 · 1 Dec 2026$/);
+const i1 = admin.find((i) => i.key === "inventory-i1")!;
+assert.deepEqual([i1.typeLabel, i1.shortType, i1.tone, i1.value], ["Inventory usage", "Stock", "grey", "1 item"]);
+assert.equal(i1.heading, "Inventory usage");
+assert.equal(i1.sub, "4 × Oil · RIG-1 · 1 Dec 2026");
+// "5 days waiting" style ages
+const now = Date.parse("2026-12-05T12:00:00Z");
+assert.equal(waitingLabel(now - 5 * 86400000, now), "5 days");
+assert.equal(waitingLabel(now - 1.5 * 86400000, now), "1 day");
+assert.equal(waitingLabel(now - 3 * 3600000, now), "3 h");
+assert.equal(waitingLabel(now - 10 * 60000, now), "Just now");
+assert.equal(waitingLabel(Number.MAX_SAFE_INTEGER, now), null);
+// The filter pills: All / Reports / Stock / Orders on a phone, the longer names on a laptop (mockup), Receipts only when some wait.
+assert.deepEqual(INBOX_FILTERS.map((f) => [f.key, f.short, f.long]), [["all", "All", "All"], ["drilling", "Reports", "Drilling reports"], ["inventory", "Stock", "Inventory usage"], ["requisitions", "Orders", "Purchase orders"], ["receipts", "Receipts", "Receipts"]]);
+assert.match(card, /<ClearPageHeader/);
+assert.match(card, /waiting for you · oldest first/);
+assert.match(card, /className="cl-seg/);
+assert.doesNotMatch(card, /bg-black/, "no black filter chips");
+assert.match(inbox, /data-testid=\{index === 0 \? "approvals-first-card"/, "the large first card");
+assert.match(inbox, /cl-btn lg/, "the large blue Approve");
+assert.match(inbox, /Reject…/, "the red Reject… link");
+assert.match(inbox, /cl-btn light/, "the compact cards' light Approve");
+assert.match(inbox, /data-testid="approvals-table"/, "the laptop table rows");
+assert.doesNotMatch(inbox, /gf-btn-primary/);
 console.log("redesign approvals: ok");
