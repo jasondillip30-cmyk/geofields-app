@@ -16,8 +16,9 @@ import { canAccess } from "@/lib/auth/permissions";
 import { formatPlodDate, formatPlodToday, latestPlodDateByProject, projectRigLine } from "@/lib/projects-list";
 import { ClearPageHeader } from "@/components/clear/page-header";
 import { DataTable } from "@/components/ui/table";
-import { formatCurrency, formatNumber } from "@/lib/utils";
+import { formatNumber } from "@/lib/utils";
 import { formatProjectContractRateDisplay } from "@/lib/project-contract-display";
+import { ProjectCardProfit, ProjectMoneyMetricCards, projectRegisterMoneyCells, projectRegisterMoneyColumns } from "./projects-money-view";
 
 
 interface ClientOption {
@@ -424,34 +425,7 @@ export default function ProjectsPage() {
               <MetricCard label="Assigned Rigs" value={String(assignedRigCount)} />
             </section>
 
-            {moneyVisible && density === "detailed" ? (
-              <section className="grid gap-3 md:grid-cols-4">
-              <MetricCard
-                label={isScoped ? "Revenue (Scope)" : "Project Revenue"}
-                value={formatCurrency(totals.revenue)}
-                tone="good"
-              />
-              <MetricCard
-                label={isScoped ? "Costs (Scope)" : "Project Costs"}
-                value={formatCurrency(totals.cost)}
-                tone="warn"
-              />
-              <MetricCard
-                label={isScoped ? "Profit (Scope)" : "Project Profit"}
-                value={formatCurrency(totals.profit)}
-                tone={totals.profit >= 0 ? "good" : "danger"}
-              />
-              </section>
-            ) : null}
-            {!moneyVisible || density === "detailed" ? (
-              <section className="grid gap-3 md:grid-cols-4">
-                <MetricCard
-                  label={isScoped ? "Meters (Scope)" : "Meters Drilled"}
-                  value={formatNumber(totals.meters)}
-                  change={moneyVisible ? `${totals.margin.toFixed(1)}% margin` : undefined}
-                />
-              </section>
-            ) : null}
+            <ProjectMoneyMetricCards moneyVisible={moneyVisible} density={density} isScoped={isScoped} totals={totals} />
 
             <AccessGate permission="projects:manage">
               <section className="flex justify-end">
@@ -496,11 +470,7 @@ export default function ProjectsPage() {
                               <dd className="font-medium tabular-nums text-clear-text">{formatNumber(row.meters)}</dd>
                             </div>
                           </dl>
-                          {moneyVisible ? (
-                            <p className="text-sm text-clear-muted">
-                              Profit <span className={row.profit >= 0 ? "font-semibold text-[#248a3d]" : "font-semibold text-[#d70015]"}>{formatCurrency(row.profit)}</span>
-                            </p>
-                          ) : null}
+                          <ProjectCardProfit moneyVisible={moneyVisible} profit={row.profit} />
                           {canLogPlod && row.project.status !== "COMPLETED" ? (
                             <Link
                               href={`/plod?projectId=${encodeURIComponent(row.project.id)}`}
@@ -526,7 +496,7 @@ export default function ProjectsPage() {
                     "Client",
                     "Status",
                     "Assigned Rig",
-                    ...(moneyVisible ? ["Revenue", "Cost", "Profit"] : ["Last plod"]),
+                    ...projectRegisterMoneyColumns(moneyVisible),
                     "Meters",
                     "Actions"
                   ]}
@@ -541,18 +511,7 @@ export default function ProjectsPage() {
                     row.project.client?.name || "-",
                     row.project.status,
                     row.project.assignedRig?.rigCode || "-",
-                    ...(moneyVisible
-                      ? [
-                          formatCurrency(row.revenue),
-                          formatCurrency(row.cost),
-                          <span
-                            key={`profit-${row.project.id}`}
-                            className={row.profit >= 0 ? "text-[#248a3d]" : "text-[#d70015]"}
-                          >
-                            {formatCurrency(row.profit)}
-                          </span>
-                        ]
-                      : [formatPlodDate(lastPlodByProject.get(row.project.id)) || "None yet"]),
+                    ...projectRegisterMoneyCells(row, moneyVisible, formatPlodDate(lastPlodByProject.get(row.project.id))),
                     formatNumber(row.meters),
                     <div key={`actions-${row.project.id}`} className="flex flex-wrap gap-2">
                       <Link
