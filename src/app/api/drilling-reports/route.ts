@@ -22,6 +22,8 @@ import {
   validateDelayReasonInput
 } from "@/lib/drill-report-delay-reasons";
 import { evaluateDrillReportHoleContinuity } from "@/lib/drill-report-continuity";
+import { DUPLICATE_PLOD_MESSAGE, emptyPlodMessage } from "@/lib/plod-guards";
+import { findDuplicatePlodId } from "@/lib/plod-guards-server";
 import { andWhere, cursorFromRow, keysetWhere, listPagingMetaForAppliedWindow, parseListPaging, prismaPageArgs, sliceListPage, windowedDateFilter } from "@/lib/list-paging";
 import { pendingAgeCounts } from "@/lib/pending-age";
 import { prisma } from "@/lib/prisma";
@@ -246,6 +248,16 @@ async function handlePOST(request: NextRequest) {
       { message: "date, projectId, rigId, holeNumber, and areaLocation are required." },
       { status: 400 }
     );
+  }
+  // Scout F-RA9 / F-RA10 (online submits; an offline sync keeps its own replay rules): no empty plod, one plod per date + shift + hole.
+  if (!offlineScope) {
+    const emptyMessage = emptyPlodMessage({
+      metres: toNumber(body?.totalMetersDrilled) > 0 ? toNumber(body?.totalMetersDrilled) : Math.max(0, toNumber(body?.toMeter) - toNumber(body?.fromMeter)),
+      workHours: toNumber(body?.workHours), standbyHours: toNumber(body?.standbyHours), delayHours
+    });
+    if (emptyMessage) return NextResponse.json({ message: emptyMessage }, { status: 400 });
+    const existingReportId = await findDuplicatePlodId({ projectId, holeNumber, date, shift: shift.value });
+    if (existingReportId) return NextResponse.json({ message: DUPLICATE_PLOD_MESSAGE, existingReportId }, { status: 409 });
   }
 
   const [project, rig, activeRateItems] = await Promise.all([

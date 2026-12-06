@@ -25,6 +25,8 @@ import {
 } from "@/lib/drill-report-delay-reasons";
 import { evaluateDrillReportHoleContinuity } from "@/lib/drill-report-continuity";
 import { parseDrillingShift } from "@/lib/drilling-shifts";
+import { DUPLICATE_PLOD_MESSAGE, emptyPlodMessage } from "@/lib/plod-guards";
+import { findDuplicatePlodId } from "@/lib/plod-guards-server";
 import { prisma } from "@/lib/prisma";
 import { assertActiveProjectForDrilling, ProjectClosedForDrillingError } from "@/lib/project-drilling-guard";
 import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
@@ -167,6 +169,14 @@ async function handlePATCH(
   if (existing.approvalStatus === "APPROVED") {
     return NextResponse.json({ message: "A Manager or Admin must reopen an approved report before it can be edited." }, { status: 409 });
   }
+  // Scout F-RA9 / F-RA10: an edit cannot empty a plod or move it onto another plod's date + shift + hole.
+  const emptyMessage = emptyPlodMessage({
+    metres: toNumber(body?.totalMetersDrilled) > 0 ? toNumber(body?.totalMetersDrilled) : Math.max(0, toNumber(body?.toMeter) - toNumber(body?.fromMeter)),
+    workHours: toNumber(body?.workHours), standbyHours: toNumber(body?.standbyHours), delayHours
+  });
+  if (emptyMessage) return NextResponse.json({ message: emptyMessage }, { status: 400 });
+  const existingReportId = await findDuplicatePlodId({ projectId, holeNumber, date, shift: shift.value ?? existing.shift, excludeReportId: reportId });
+  if (existingReportId) return NextResponse.json({ message: DUPLICATE_PLOD_MESSAGE, existingReportId }, { status: 409 });
   const pendingConsumables = hasConsumablesUsedField
     ? consumablesUsedResult
     : parseDrillReportConsumablesUsedInput(existing.pendingConsumables ?? undefined);

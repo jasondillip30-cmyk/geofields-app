@@ -3,6 +3,7 @@ import type {
   GuidedBillableLineInput
 } from "@/lib/drilling-report-guided-inputs";
 import { formatNumber } from "@/lib/utils";
+import { emptyPlodMessage } from "@/lib/plod-guards";
 import { readApiError } from "./drilling-reports-page-utils";
 import type {
   DrillReportFormState,
@@ -118,6 +119,16 @@ export async function persistDrillingReport(
 
   const parsedDelayHours = Number(params.form.delayHours);
   const delayHours = Number.isFinite(parsedDelayHours) ? parsedDelayHours : 0;
+  // Scout F-RA9: say it before sending (the server refuses it too).
+  const emptyMessage = emptyPlodMessage({
+    metres: params.metersDrilledToday,
+    workHours: params.form.workHours,
+    standbyHours: params.form.standbyHours,
+    delayHours
+  });
+  if (emptyMessage) {
+    return { ok: false, error: emptyMessage };
+  }
   if (delayHours > 0 && !params.form.delayReasonCategory) {
     return { ok: false, error: "Select a delay reason when delay hours are above zero." };
   }
