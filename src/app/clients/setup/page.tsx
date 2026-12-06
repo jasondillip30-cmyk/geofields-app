@@ -135,12 +135,12 @@ function ClientSetupPageContent() {
 
   return (
     <AccessGate denyBehavior="redirect" permission="clients:manage">
-      <div className="gf-page-stack">
-        <section className="flex items-center justify-between">
+      <div className="gf-page-stack gf-page-narrow">
+        <section className="flex items-center justify-between gap-4">
           <h1 className="text-xl font-semibold text-ink-900">{form.id ? "Edit Client" : "Create Client"}</h1>
           <Link
             href="/clients"
-            className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-ink-700 hover:bg-slate-50"
+            className="gf-btn-secondary inline-flex min-h-11 items-center"
           >
             Back to Clients
           </Link>
@@ -158,7 +158,7 @@ function ClientSetupPageContent() {
             </p>
           ) : null}
 
-          <form onSubmit={saveClient} className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+          <form onSubmit={saveClient} className="grid gap-4 md:grid-cols-2">
             <Input
               label="Client Name"
               value={form.name}
@@ -196,7 +196,7 @@ function ClientSetupPageContent() {
               value={form.profilePhotoUrl}
               onChange={(value) => setForm((current) => ({ ...current, profilePhotoUrl: value }))}
             />
-            <label className="text-sm text-ink-700 lg:col-span-3">
+            <label className="text-sm text-ink-700 md:col-span-2">
               <span className="mb-1 block">Description</span>
               <textarea
                 value={form.description}
@@ -204,11 +204,11 @@ function ClientSetupPageContent() {
                 className="w-full rounded-lg border border-slate-200 px-3 py-2"
               />
             </label>
-            <div className="flex gap-2 lg:col-span-3">
+            <div className="flex gap-3 md:col-span-2">
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
+                className="gf-btn-primary"
               >
                 {saving ? "Saving..." : form.id ? "Update Client" : "Create Client"}
               </button>
@@ -221,7 +221,7 @@ function ClientSetupPageContent() {
                     setNotice(null);
                     setError(null);
                   }}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-ink-700 hover:bg-slate-50"
+                  className="gf-btn-secondary"
                 >
                   Cancel Edit
                 </button>

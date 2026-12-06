@@ -161,12 +161,12 @@ function RigSetupPageContent() {
 
   return (
     <AccessGate denyBehavior="redirect" permission="rigs:manage">
-      <div className="gf-page-stack">
-        <section className="flex items-center justify-between">
+      <div className="gf-page-stack gf-page-narrow">
+        <section className="flex items-center justify-between gap-4">
           <h1 className="text-xl font-semibold text-ink-900">{form.id ? "Edit Rig" : "Create Rig"}</h1>
           <Link
             href="/rigs"
-            className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-ink-700 hover:bg-slate-50"
+            className="gf-btn-secondary inline-flex min-h-11 items-center"
           >
             Back to Rigs
           </Link>
@@ -184,7 +184,7 @@ function RigSetupPageContent() {
             </p>
           ) : null}
 
-          <form onSubmit={saveRig} className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+          <form onSubmit={saveRig} className="grid gap-4 md:grid-cols-2">
             <Input
               label="Rig Code"
               value={form.rigCode}
@@ -273,11 +273,11 @@ function RigSetupPageContent() {
               value={form.photoUrl}
               onChange={(value) => setForm((current) => ({ ...current, photoUrl: value }))}
             />
-            <div className="flex gap-2 lg:col-span-3">
+            <div className="flex gap-3 md:col-span-2">
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
+                className="gf-btn-primary"
               >
                 {saving ? "Saving..." : form.id ? "Update Rig" : "Create Rig"}
               </button>
@@ -290,7 +290,7 @@ function RigSetupPageContent() {
                     setNotice(null);
                     setError(null);
                   }}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-ink-700 hover:bg-slate-50"
+                  className="gf-btn-secondary"
                 >
                   Cancel Edit
                 </button>
