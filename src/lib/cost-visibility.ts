@@ -47,7 +47,9 @@ const COST_KEYS = new Set([
   // F-CT7: purchase requisition estimates count as costs (money only, none of these is a count)
   "estimatedtotalcost", "estimatedunitcost", "approvedtotalcost", "actualpostedcost", "estimatedamount",
   // F-CT8: receipt-intake movement audit writes lineTotal (Scout: still visible with costs OFF). Compared case-insensitively with '_' removed.
-  "linetotal"
+  "linetotal",
+  // Sentinel S1 (Redesign A review): summary/profit totals, so a later omitCostFields / redactCostFields call cannot miss them
+  "totalcostpermeter", "income", "netcashflow", "totalprofit"
 ]);
 const norm = (key: string) => key.replace(/_/g, "").toLowerCase();
 export const isCostKey = (key: string) => COST_KEYS.has(norm(key));

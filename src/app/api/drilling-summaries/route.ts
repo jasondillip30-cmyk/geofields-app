@@ -5,13 +5,14 @@
 // - Filters: projectId, from / to (YYYY-MM-DD, inclusive, on workDate). Bad input is a 400.
 // - Always paged (keyset on workDate, createdAt, id; GF-9 list-paging): limit (default 50, max 200) and cursor. No default date window: these are
 //   historical rows, so the newest first, all dates, unless from / to narrow it.
-// - Money: billableAmount / billableBasis (priced once at import by the billing feed) are returned ONLY to roles the cost toggle (dec4 §1)
-//   allows in this company; for everyone else the keys are absent. Rates are never returned here.
+// - Money: billableAmount / billableBasis (priced once at import by the billing feed) are returned ONLY to roles with finance:view whose cost toggle (dec4 §1)
+//   is ON in this company; for everyone else the keys are absent. Rates are never returned here.
 import type { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { canSeeCosts } from "@/lib/cost-visibility-server";
+import { pageMoneyVisible } from "@/lib/cost-visibility-pages";
 import { withCompanyRequest } from "@/lib/db/company-context";
 import { andWhere, cursorFromRow, keysetWhere, listPagingMeta, parseListPaging, prismaPageArgs, sliceListPage } from "@/lib/list-paging";
 import { prisma } from "@/lib/prisma";
@@ -70,7 +71,8 @@ async function handleGET(request: NextRequest) {
   ]);
   const page = sliceListPage(rows, paging.limit, (row) => cursorFromRow(row, [row.workDate, row.createdAt], dir));
 
-  const costsVisible = await canSeeCosts(auth.session.role);
+  // Sentinel residual R1 (Redesign A review): money needs finance:view AS WELL AS the cost toggle; the toggle never grants it to Field or Staff.
+  const costsVisible = pageMoneyVisible(auth.session.role, await canSeeCosts(auth.session.role));
   return NextResponse.json({
     costsVisible,
     data: page.rows.map((r) => ({
