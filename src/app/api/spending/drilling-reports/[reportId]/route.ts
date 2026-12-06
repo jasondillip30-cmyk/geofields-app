@@ -134,6 +134,7 @@ function buildResponseReport(
     totalMetersDrilled: safeNumber(report.totalMetersDrilled),
     workHours: safeNumber(report.workHours),
     rigMoves: safeNumber(report.rigMoves),
+    setupHours: safeNumber((report as { setupHours?: unknown }).setupHours), // F-SS3: pack / move / set-up hours (hours, not money)
     standbyHours: safeNumber(report.standbyHours),
     delayHours: safeNumber(report.delayHours),
     delayReasonCategory: report.delayReasonCategory,
@@ -144,6 +145,8 @@ function buildResponseReport(
     operatorCrew: report.operatorCrew,
     // Scout F-RA4: no money key at all (not a 0 stand-in) without finance:view and costs ON.
     ...(canViewFinance ? { billableAmount: safeNumber(report.billableAmount) } : {}),
+    // F-SS3: stored REVIEW flags (item codes only, never money), so an under-billed report shows Needs review like the review view
+    billingReview: (report as { billingReview?: unknown }).billingReview ?? null,
     comments: report.comments,
     createdAt: report.createdAt,
     updatedAt: report.updatedAt,

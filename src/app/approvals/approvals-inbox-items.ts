@@ -1,6 +1,7 @@
 // Redesign A slice 1 section 4: the one approvals inbox. Pure (no React, no fetching): turns the rows the page already loads into one oldest-first list.
 // Money: a requisition's estimated total is shown only when it is a real number. The "hidden" marker is never printed here, and nothing in this file
 // reads or decides who may approve: the page's own canDecide... predicates (the same ones the server enforces) are passed in.
+import { formatBillingReview } from "@/app/drilling-reports/drilling-reports-page-utils";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 
 import type {
@@ -87,7 +88,13 @@ export function buildInboxItems(input: InboxInput): InboxItem[] {
       focusId: `ai-focus-${makeApprovalFocusRowId("drilling", row.id)}`,
       kindLabel: "Drilling report",
       title: `${row.project.name} • ${row.rig.rigCode}`,
-      detail: `Hole ${row.holeNumber} • ${formatNumber(row.totalMetersDrilled)} m • ${row.workHours.toFixed(1)} h work`,
+      detail: joinDot(
+        `Hole ${row.holeNumber}`,
+        `${formatNumber(row.totalMetersDrilled)} m`,
+        `${row.workHours.toFixed(1)} h work`,
+        Number(row.setupHours ?? 0) ? `${formatNumber(Number(row.setupHours))} h set-up` : null,
+        formatBillingReview(row) || null
+      ),
       date: formatApprovalDate(pendingAt) ?? formatApprovalDate(row.date) ?? "-",
       typeLabel: "Drilling report",
       tone: "blue",
@@ -98,7 +105,9 @@ export function buildInboxItems(input: InboxInput): InboxItem[] {
       tiles: [
         { label: "Hole", value: row.holeNumber },
         { label: "Metres", value: `${formatNumber(row.totalMetersDrilled)} m` },
-        { label: "Hours", value: row.workHours.toFixed(1) }
+        { label: "Hours", value: row.workHours.toFixed(1) },
+        { label: "Setup hours", value: formatNumber(Number(row.setupHours ?? 0)) },
+        ...(formatBillingReview(row) ? [{ label: "Billing", value: formatBillingReview(row) }] : [])
       ],
       consequence: "Approving posts revenue and listed consumables.",
       age: getPendingAgeMeta(pendingAt),

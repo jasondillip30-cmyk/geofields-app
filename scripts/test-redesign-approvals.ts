@@ -69,7 +69,7 @@ const d1 = admin.find((i) => i.key === "drilling-d1")!;
 assert.equal(d1.heading, "Alpha");
 assert.equal(d1.sub, "Client · RIG-1 · 25 Nov 2026");
 assert.equal(d1.tableSub, "Client · RIG-1 · H7");
-assert.deepEqual(d1.tiles, [{ label: "Hole", value: "H7" }, { label: "Metres", value: "120 m" }, { label: "Hours", value: "9.5" }]);
+assert.deepEqual(d1.tiles, [{ label: "Hole", value: "H7" }, { label: "Metres", value: "120 m" }, { label: "Hours", value: "9.5" }, { label: "Setup hours", value: "0" }]);
 assert.equal(d1.value, "120 m · 9.5 h");
 assert.deepEqual([d1.typeLabel, d1.tone], ["Drilling report", "blue"]); // Scout F-RA3: one name at every width
 assert.equal(d1.consequence, "Approving posts revenue and listed consumables.");

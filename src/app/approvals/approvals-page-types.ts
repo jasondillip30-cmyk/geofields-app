@@ -17,6 +17,9 @@ export interface DrillingApprovalRow {
   holeNumber: string;
   totalMetersDrilled: number;
   workHours: number;
+  setupHours?: number;
+  billingReview?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; moveUnbilled?: string[]; beforeProjectStart?: boolean } | null;
+  unpriced?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; moveUnbilled?: string[]; beforeProjectStart?: boolean };
   approvalStatus: "SUBMITTED";
   pendingConsumables?: Array<{ itemId: string; itemName: string; quantity: number }> | null;
   project: { id: string; name: string };

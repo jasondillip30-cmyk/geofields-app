@@ -3,12 +3,14 @@
 // a rate change mid-project (reports either side of the effective date price at their own rate; a later rate edit never re-prices a stored report), edit/PATCH rules,
 // invalid input, tenant isolation, costs OFF (hours stay visible, money and rates do not), and unchanged G1/G2 gates. The DB is the disposable one the runner gives this test.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { PrismaClient } from "@prisma/client";
 
 import * as costRoute from "../src/app/api/admin/cost-visibility/route";
 import * as auditLogs from "../src/app/api/audit-logs/route";
 import * as reports from "../src/app/api/drilling-reports/route";
 import * as reportById from "../src/app/api/drilling-reports/[reportId]/route";
+import * as spendingDetail from "../src/app/api/spending/drilling-reports/[reportId]/route";
 import * as projectsApi from "../src/app/api/projects/route";
 import * as spendingSummary from "../src/app/api/spending/summary/route";
 import { applyContractTree, contractTenantTables, evaluateGates } from "./lib/contract-migrations";
@@ -311,6 +313,29 @@ async function main() {
     const blankPatch = await patch(hrsId, body({ holeNumber: hrsRow.holeNumber, setupHours: "", standbyHours: "" }));
     assert.equal(blankPatch.status, 200, JSON.stringify(blankPatch.body).slice(0, 200));
     assert.deepEqual([(await row(hrsId)).setupHours, (await row(hrsId)).standbyHours], [0, 0], "PATCH with blank hours sets 0");
+
+    // ---- F-SS3: the approved-report detail on the spending page, and the Approvals queue, carry set-up hours and the Needs-review flags ----
+    const projectNoHours = await mkProject(COMPANY_A, client.id, rig.id, "SB Pit NH (no hour rates)");
+    await card(COMPANY_A, projectNoHours.id, { itemCode: "METER_DRILLED", unit: "meter", unitRate: 100, sortOrder: 10 });
+    const nh = await create({ projectId: projectNoHours.id, totalMetersDrilled: 10, fromMeter: 0, toMeter: 10, setupHours: 2.5, billableLines: [M(10)] });
+    await base.drillReport.update({ where: { id: nh }, data: { approvalStatus: "APPROVED" } });
+    for (const who of [admin.id, manager.id]) {
+      const det = await call(who, `/api/spending/drilling-reports/${nh}`, spendingDetail.GET as never, fx.params({ reportId: nh }));
+      assert.equal(det.status, 200, JSON.stringify(det.body).slice(0, 300));
+      assert.equal(det.body!.data.setupHours, 2.5, "the detail carries the set-up hours");
+      assert.deepEqual(det.body!.data.billingReview?.noRate, ["SETUP_HOURS"], "and the stored review flag (item codes only)");
+    }
+    const detOff = await call(manager.id, `/api/spending/drilling-reports/${nh}`, spendingDetail.GET as never, fx.params({ reportId: nh }));
+    assert.ok(
+      !("billableAmount" in (detOff.body!.data as object)) || detOff.body!.data.billableAmount === "hidden" || detOff.body!.data.billableAmount === 0,
+      "costs OFF (Manager): the amount is still not shown"
+    );
+    const pageSrc = fs.readFileSync("src/app/spending/drilling-reports/page.tsx", "utf8");
+    assert.match(pageSrc, /label="Pack \/ move \/ set-up hours"/, "the spending page detail shows the set-up hours row");
+    assert.match(pageSrc, /formatBillingReview\(selectedReport\)/, "and the Needs review line");
+    const inboxSrc = fs.readFileSync("src/app/approvals/approvals-inbox-items.ts", "utf8");
+    assert.match(inboxSrc, /label: "Setup hours"/, "the Approvals queue shows Setup hours");
+    assert.match(inboxSrc, /formatBillingReview\(row\)/, "and the Needs review flag");
 
     // ---- composite FK / tenant gates unchanged (no table, no tenant column, no FK was added) ----
     const gates = (await evaluateGates(base)).gates;

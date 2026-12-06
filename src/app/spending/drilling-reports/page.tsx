@@ -23,6 +23,7 @@ import {
   type SpendingDrillingSummaryPayload
 } from "../spending-page-types";
 import { deriveScopedPeriodRange, scaledBarHeight } from "../spending-page-utils";
+import { formatBillingReview } from "../../drilling-reports/drilling-reports-page-utils";
 import { projectOperationsLabel } from "@/lib/project-operations-label";
 
 interface SpendingDrillingReportRow {
@@ -48,6 +49,7 @@ interface SpendingDrillingReportDetail {
   totalMetersDrilled: number;
   workHours: number;
   rigMoves: number;
+  setupHours?: number;
   standbyHours: number;
   delayHours: number;
   delayReasonCategory: string | null;
@@ -57,6 +59,7 @@ interface SpendingDrillingReportDetail {
   assistantCount: number;
   operatorCrew: string | null;
   billableAmount: number;
+  billingReview?: { noRate?: string[]; unitMismatch?: string[]; held?: string[]; moveUnbilled?: string[]; beforeProjectStart?: boolean } | null;
   comments: string | null;
   createdAt: string;
   updatedAt: string;
@@ -491,6 +494,7 @@ export default function SpendingDrillingReportsPage() {
                       <DetailRow label="Meters drilled today" value={formatNumber(selectedReport.totalMetersDrilled)} />
                       <DetailRow label="Work hours" value={formatNumber(selectedReport.workHours)} />
                       <DetailRow label="Rig moves" value={formatNumber(selectedReport.rigMoves)} />
+                      <DetailRow label="Pack / move / set-up hours" value={formatNumber(Number(selectedReport.setupHours ?? 0))} />
                       <DetailRow label="Standby hours" value={formatNumber(selectedReport.standbyHours)} />
                       <DetailRow label="Delay hours" value={formatNumber(selectedReport.delayHours)} />
                       <DetailRow label="Delay reason" value={formatDelayReason(selectedReport.delayReasonCategory)} />
@@ -505,6 +509,7 @@ export default function SpendingDrillingReportsPage() {
                         value={formatNumber(Math.max(0, Number(selectedReport.assistantCount || 0)))}
                       />
                       <DetailRow label="Crew" value={formatCrewSummary(selectedReport)} />
+                      {formatBillingReview(selectedReport) ? <DetailRow label="Billing" value={formatBillingReview(selectedReport)} /> : null}
                       {canViewFinance ? (
                         <DetailRow label="Revenue" value={formatCurrency(selectedReport.billableAmount)} />
                       ) : null}

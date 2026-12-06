@@ -7,6 +7,7 @@ import { WorkflowAssistPanel, type WorkflowAssistModel } from "@/components/layo
 import { ListPager, type ListPagerProps } from "@/components/ui/list-pager";
 import { DataTable } from "@/components/ui/table";
 import { formatMoneyOrHidden } from "@/lib/cost-visibility";
+import { formatBillingReview } from "@/app/drilling-reports/drilling-reports-page-utils";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 
 import type {
@@ -504,7 +505,9 @@ export function ApprovalsWorkspaceCard({
                       <div key={`${row.id}-report`}>
                         <p>
                           Hole {row.holeNumber} • <span className="font-semibold">{formatNumber(row.totalMetersDrilled)} m</span> • {row.workHours.toFixed(1)} h
+                          {" "}• Setup hours {formatNumber(Number(row.setupHours ?? 0))}
                         </p>
+                        {formatBillingReview(row) ? <p className="text-xs text-amber-800">{formatBillingReview(row)}</p> : null}
                         {consumables ? <p className="text-xs text-slate-600">Consumables: {consumables}</p> : null}
                       </div>,
                       pendingMeta ? <StatusBadge key={`${row.id}-pending`} label={pendingMeta.label} tone={pendingMeta.badgeTone} /> : "-",
