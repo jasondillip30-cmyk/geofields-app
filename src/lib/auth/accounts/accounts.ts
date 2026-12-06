@@ -2,6 +2,7 @@
 // writes Account* rows (arch:guard 'accounts').
 import { unscopedPrisma } from "@/lib/db/unscoped";
 import { recordAccountEvent } from "@/lib/auth/accounts/events";
+import { runAfterResponse } from "@/lib/after-response";
 import { sendAccountMailQuietly } from "@/lib/auth/accounts/mailer";
 import { hashAccountPassword } from "@/lib/auth/accounts/passwords";
 import { issueEmailVerification } from "@/lib/auth/accounts/email-verification";
@@ -68,7 +69,8 @@ export async function registerAccount(input: { email: string; firstName: string;
   const passwordHash = await hashAccountPassword(input.password);
   const existing = await unscopedPrisma.account.findUnique({ where: { email: input.email }, select: { id: true, emailVerifiedAt: true } });
   if (existing?.emailVerifiedAt) {
-    await sendAccountMailQuietly({ kind: "signup_existing", to: input.email }); // M1: never throws, so the answer matches a new address
+    // M1 + Frankie should-fix: never throws, and the send runs after the response so a slow provider cannot show which addresses get mail.
+    runAfterResponse("signup_existing", () => sendAccountMailQuietly({ kind: "signup_existing", to: input.email }));
     return "notified_existing";
   }
   if (existing) {

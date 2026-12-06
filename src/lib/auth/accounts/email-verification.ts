@@ -11,6 +11,7 @@ import { createHmac, randomInt, randomUUID } from "node:crypto";
 import { unscopedPrisma } from "@/lib/db/unscoped";
 import { recordAccountEvent } from "@/lib/auth/accounts/events";
 import { randomToken, safeEqual, sha256Hex } from "@/lib/auth/accounts/crypto-util";
+import { runAfterResponse } from "@/lib/after-response";
 import { sendAccountMailQuietly } from "@/lib/auth/accounts/mailer";
 import { resolveAuthSecretValue } from "@/lib/auth/secret";
 import { accountSessionVersionBump } from "@/lib/auth/session-version";
@@ -59,7 +60,9 @@ export async function issueEmailVerification(accountId: string, options: { ticke
     });
   });
   // M1: a mail failure must not change the answer (it would show which addresses have an unverified account). Same quiet send as password reset.
-  await sendAccountMailQuietly({ kind: "verify_email", to: account.email, code, linkPath: `/verify-email/link?token=${linkToken}`, expiresAt });
+  // M1: a mail failure must not change the answer. Frankie should-fix: send after the response so a slow or timed-out
+  // Resend call cannot show which addresses get mail (same pattern as password reset).
+  runAfterResponse("verify_email", () => sendAccountMailQuietly({ kind: "verify_email", to: account.email, code, linkPath: `/verify-email/link?token=${linkToken}`, expiresAt }));
   return { ok: true };
 }
 
