@@ -179,8 +179,8 @@ async function main() {
     assert.equal(summary.body!.totals.income, Number(stored._sum.billableAmount!.toFixed(2)), "income is the stored amounts");
     assert.equal(Number(breakdown.reduce((sum, x) => sum + x.revenue, 0).toFixed(2)), summary.body!.totals.income, "the breakdown adds up to the total");
 
-    // ---- invalid input is refused, never silently 0 ----
-    for (const bad of [-1, "abc", 100000, null]) {
+    // ---- invalid input is refused, never silently 0 (blank/null is 0 on purpose: F-SS4, below) ----
+    for (const bad of [-1, "abc", 100000]) {
       const res = await call(admin.id, "/api/drilling-reports", reports.POST as never, {}, "POST", body({ setupHours: bad }));
       assert.equal(res.status, 400, `setupHours ${String(bad)}`);
       assert.match(String(res.body!.message), /Set-up hours/);
