@@ -339,7 +339,7 @@ export default function ProjectsPage() {
                           {lastPlod ? `Last plod ${lastPlod}` : "No plod yet"}
                         </span>
                         {row.project.status !== "COMPLETED" ? (
-                          <Link href={`/plod?projectId=${encodeURIComponent(row.project.id)}`} className={index === 0 ? "cl-btn" : "cl-btn grey"} style={{ height: 42 }}>
+                          <Link href={`/plod?projectId=${encodeURIComponent(row.project.id)}`} className={index === 0 ? "cl-btn" : "cl-btn grey"}>
                             Log today&apos;s plod
                           </Link>
                         ) : null}
@@ -457,7 +457,7 @@ export default function ProjectsPage() {
               <section className="flex justify-end">
                 <Link
                   href="/projects/setup"
-                  className="rounded-lg border border-brand-300 bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-800 hover:bg-brand-100"
+                  className="cl-btn grey"
                 >
                   Create project
                 </Link>

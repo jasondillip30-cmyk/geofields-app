@@ -369,6 +369,13 @@ a {
   }
 }
 
+/* Scout F-RA7: on a phone the smaller text and light buttons get a real 44px box (an invisible hit box can be clipped by a scrolling
+   parent or covered by a neighbour). */
+@media (max-width: 1023px) {
+  .cl-btn.text,
+  .cl-btn.light { height: 44px; }
+}
+
 /* Mockup segmented pills and the avatar keep their drawn size on phones (the 44px rule above is for ordinary controls). */
 @media (max-width: 1023px) {
   .cl-seg > button,

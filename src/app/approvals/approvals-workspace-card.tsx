@@ -227,7 +227,7 @@ export function ApprovalsWorkspaceCard({
                 aria-pressed={activeTab === filter.key}
                 aria-controls="current-approval-queue"
                 aria-label={`${filter.label}, ${loading ? "loading" : `${counts[filter.key]} waiting`}`}
-                className="whitespace-nowrap"
+                className="whitespace-nowrap max-lg:!min-h-[44px]"
               >
                 {filter.label} {loading ? "" : formatNumber(counts[filter.key])}
               </button>

@@ -52,7 +52,7 @@ export function SafetyReportForm({ onSaved }: { onSaved: () => void }) {
 
   return (
     <details id="report-incident" ref={panel} className="rounded-xl border border-slate-200 bg-white p-4">
-      <summary className="cursor-pointer font-semibold">Report incident</summary>
+      <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">Report incident</summary>
       <p className="mt-3 text-sm text-ink-700">If anyone is in immediate danger, use your site emergency process first. Do not enter medical details or personal information here.</p>
       <form onSubmit={submit} className="mt-4 space-y-3">
         <fieldset disabled={saving} className="grid gap-3 sm:grid-cols-2">
