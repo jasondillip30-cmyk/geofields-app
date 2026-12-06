@@ -1,6 +1,6 @@
 "use client";
 
-// Redesign A rework: the Profit page as the approved mockups draw it (geofields-team/redesign/round1/after/profit-simple-desktop.png,
+// Redesign A rework: the Profit page as the approved mockups draw it (team redesign/round1/after/profit-simple-desktop.png,
 // profit-detailed-desktop.png, profit-phone.png; build.py profit_*). Simple: Revenue, Expenses and a dark Profit card, then "Where the money went".
 // Detailed: the same cards, then profit by month, expenses by category, revenue vs expenses, largest expense lines and budget health (no flow chart).
 // Phones always get the phone layout. Money comes only from the finance-guarded routes (/api/profit/summary, /api/budgets/summary) and the page is

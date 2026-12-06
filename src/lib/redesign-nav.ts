@@ -100,7 +100,7 @@ export function scopePickerModes(role: string | null | undefined): WorkspaceMode
   return ["all-projects", "project", "workshop"];
 }
 
-// ---- REWORK: the mockup laptop sidebar (geofields-team/redesign/round1/after/*-desktop.png) ----
+// ---- REWORK: the mockup laptop sidebar (team redesign/round1/after/*-desktop.png) ----
 
 export type SidebarIcon =
   | "overview" | "projects" | "approvals" | "profit" | "expenses" | "maintenance" | "inventory" | "rigs" | "safety" | "people" | "settings"

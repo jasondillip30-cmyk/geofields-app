@@ -1,6 +1,6 @@
 "use client";
 
-// Redesign A rework: the laptop sidebar exactly as the approved mockups draw it (geofields-team/redesign/round1/after/*-desktop.png;
+// Redesign A rework: the laptop sidebar exactly as the approved mockups draw it (team redesign/round1/after/*-desktop.png;
 // clear.css .side/.scope/.grp/.nav): Gevro wordmark, the Scope picker box, grouped links with the mockup icons, an Approvals count badge, and
 // a collapsed "More" with the pages the mockup does not draw. Laptop only: phones use the bottom tab bar.
 import { useEffect, useMemo, useState } from "react";

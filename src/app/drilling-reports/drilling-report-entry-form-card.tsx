@@ -132,7 +132,7 @@ export function DrillingReportEntryFormCard({
   const rigDisplay = formProjectRigOptions.find((rig) => rig.id === form.rigId)?.rigCode || formProjectRigOptions[0]?.rigCode || "-";
   const setHours = (key: "workHours" | "delayHours" | "standbyHours") => (value: string) => setForm((current) => ({ ...current, [key]: value }));
 
-  // Redesign A rework: the plod form exactly as the approved mockup draws it (geofields-team/redesign/round1/after/plod-phone.png and
+  // Redesign A rework: the plod form exactly as the approved mockup draws it (team redesign/round1/after/plod-phone.png and
   // plod-desktop.png; build.py plod_form()). The page or dialog around it draws the back link, "Log today's plod" and the date line.
   return (
     <form onSubmit={saveReport} data-testid="plod-form">

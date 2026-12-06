@@ -1,4 +1,4 @@
-// The icon set the approved mockups draw (geofields-team/redesign/round1/src/build.py `I`), as inline SVG so the strokes match exactly.
+// The icon set the approved mockups draw (team redesign/round1/src/build.py `I`), as inline SVG so the strokes match exactly.
 import type { SVGProps } from "react";
 
 const PATHS = {

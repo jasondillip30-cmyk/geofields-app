@@ -1,4 +1,4 @@
-// The approved mockup's charts as plain SVG (geofields-team/redesign/round1/src/build.py: area(), bars2(), donut(), hbar()), so the shapes and
+// The approved mockup's charts as plain SVG (team redesign/round1/src/build.py: area(), bars2(), donut(), hbar()), so the shapes and
 // colours match exactly. They scale to their box (viewBox + width 100%).
 import { formatCurrency } from "@/lib/utils";
 
