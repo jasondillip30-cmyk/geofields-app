@@ -1,7 +1,7 @@
 import { ProjectContractType } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
-import { requireAnyApiPermission, requireApiPermissionWithCosts } from "@/lib/auth/api-guard";
+import { requireApiPermission, requireApiPermissionWithCosts } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import {
@@ -18,7 +18,8 @@ async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string }> }
 ) {
-  const auth = await requireAnyApiPermission(request, ["projects:view", "finance:view"], { moneyRoute: true });
+  // Sweep L6-L9 / Scout F-RA5: finance:view only. projects:view (Field, Staff) never passes, even with the cost toggle ON.
+  const auth = await requireApiPermission(request, "finance:view");
   if (!auth.ok) {
     return auth.response;
   }
