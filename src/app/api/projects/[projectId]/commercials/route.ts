@@ -1,7 +1,7 @@
 import { ProjectContractType } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
-import { requireAnyApiPermission, requireApiPermission } from "@/lib/auth/api-guard";
+import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import {
@@ -16,7 +16,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string }> }
 ) {
-  const auth = await requireAnyApiPermission(request, ["projects:view", "finance:view"]);
+  const auth = await requireApiPermission(request, "finance:view");
   if (!auth.ok) {
     return auth.response;
   }
