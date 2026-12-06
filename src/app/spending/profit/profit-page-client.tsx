@@ -126,8 +126,13 @@ export function SpendingProfitPageClient() {
     >
       {!scopeProjectId ? (
         <>
-          <ClearPageHeader title="Profit" sub={`Choose one project in Scope · ${areaLabel}`} />
-          <p className="cl-card p-6 text-[15px] text-clear-muted">Profit is shown one project at a time. Pick a project in the Scope box to see its revenue, expenses and profit.</p>
+          <ClearPageHeader title="Profit" sub={areaLabel} />
+          <div className="cl-card p-6">
+            <p className="text-[15px] text-clear-muted">Profit is shown one project at a time.</p>
+            <Link href="/projects" className="cl-btn mt-4">
+              Choose a project
+            </Link>
+          </div>
         </>
       ) : loadFailed && !loading ? (
         <>

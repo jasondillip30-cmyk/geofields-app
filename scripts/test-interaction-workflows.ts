@@ -127,7 +127,7 @@ async function testManualMovementModal(page: Page, baseUrl: string, fixtures: In
     { waitUntil: "domcontentloaded" }
   );
   await waitForHydratedApp(page);
-  const modeMismatchGuard = page.getByText("Page hidden in current workspace mode").first();
+  const modeMismatchGuard = page.getByText("This page is in").first();
   assert(
     !(await modeMismatchGuard.isVisible().catch(() => false)),
     "Inventory stock movements should render in all-projects mode, not workspace-mode guard."
@@ -451,7 +451,7 @@ async function testPurchaseRequestsModeSplit(page: Page, baseUrl: string, fixtur
     }
   );
   await waitForHydratedApp(page);
-  await page.getByText("Page hidden in current workspace mode").first().waitFor({ state: "visible" });
+  await page.getByText("This page is in").first().waitFor({ state: "visible" });
   assert(
     projectModeCalls.length === 0,
     "Project mode must not load the workshop purchase-request workflow."
@@ -699,7 +699,7 @@ async function testWorkspaceLaunchRoundTrip(page: Page, baseUrl: string, fixture
       "Marker click must lock to the exact clicked project."
     );
     assert(
-      !(await page.getByText("Select one project to continue.").first().isVisible().catch(() => false)),
+      !(await page.getByText("Choose a project").first().isVisible().catch(() => false)),
       "Project marker navigation must not land in all-projects prompt state."
     );
 

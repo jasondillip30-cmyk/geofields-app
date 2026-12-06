@@ -144,10 +144,11 @@ export default function SpendingCategoryDetailPage() {
     >
       <div className="gf-page-stack">
         {!isSingleProjectScope ? (
-          <Card title="Select one project to continue">
+          <Card title="Choose a project">
             <p className="text-sm text-ink-700">
-              {areaLabel} detail is project-first. Choose one project in the top bar to open category-level expense rows.
+              Expense detail is shown one project at a time.
             </p>
+            <Link href="/projects" className="gf-btn-primary mt-3 min-h-11">Choose a project</Link>
           </Card>
         ) : (
           <section className="gf-section space-y-4">

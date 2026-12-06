@@ -893,11 +893,11 @@ export default function SpendingPage() {
     <AccessGate denyBehavior="redirect" anyOf={["finance:view", "drilling:view"]}>
       <div className="gf-page-stack">
         {!isSingleProjectScope ? (
-          <Card title="Select one project to continue">
+          <Card title="Choose a project">
             <p className="text-sm text-ink-700">
               Open a project to view {projectOperationsLabel(role).toLowerCase()} or record drilling.
             </p>
-            <Link href="/projects" className="gf-btn-primary mt-3 min-h-11">Open Projects</Link>
+            <Link href="/projects" className="gf-btn-primary mt-3 min-h-11">Choose a project</Link>
           </Card>
         ) : (
           <section className="gf-section space-y-4">

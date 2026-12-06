@@ -878,10 +878,11 @@ export default function DrillingReportsPage() {
         </section>
 
         {!isSingleProjectScope ? (
-          <Card title="Select one project to continue">
+          <Card title="Choose a project">
             <p className="text-sm text-ink-700">
-              Recording drilling reports is project-first. Choose one project in the top filter bar to continue.
+              Recording a plod is done one project at a time.
             </p>
+            <Link href="/projects" className="gf-btn-primary mt-3 min-h-11">Choose a project</Link>
           </Card>
         ) : null}
 

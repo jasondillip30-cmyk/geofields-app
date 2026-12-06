@@ -307,10 +307,11 @@ export default function SpendingDrillingReportsPage() {
     <AccessGate denyBehavior="redirect" anyOf={["finance:view", "drilling:view"]}>
       <div className="gf-page-stack">
         {!isSingleProjectScope ? (
-          <Card title="Select one project to continue">
+          <Card title="Choose a project">
             <p className="text-sm text-ink-700">
-              Drilling reports in {areaLabel} are project-first. Choose one project in the top bar.
+              Drilling reports are shown one project at a time.
             </p>
+            <Link href="/projects" className="gf-btn-primary mt-3 min-h-11">Choose a project</Link>
           </Card>
         ) : (
           <section className="gf-section space-y-4">
