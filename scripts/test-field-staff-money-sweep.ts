@@ -1,27 +1,14 @@
-// Prod Field/Staff money-route sweep (Sentinel L1-L10 at bfb2bde, on top of the drilling-reports hotfix).
+// Field/Staff money-route sweep (main's c61aae8 test, ported by N1 to the company harness; main's L1-L10 assertions kept, except L10 Office-200: labor-entries is finance:edit on this line)
+// Original header: Prod Field/Staff money-route sweep (Sentinel L1-L10 at bfb2bde, on top of the drilling-reports hotfix).
 // Roles without finance:view (Field, Staff, Mechanic) must not receive money keys from:
 //   L1 GET /api/projects, L2 PATCH /api/drilling-reports/[reportId], L3 POST .../[reportId]/status,
 //   L4 GET /api/rigs, L5 GET /api/drilling-reports/consumables.
 // L6-L10 project commercial GETs need finance:view: Field and Staff get 403, Office gets 200.
 // Office (finance:view) still receives the money values.
 import assert from "node:assert/strict";
-import { NextRequest } from "next/server";
-import * as reports from "../src/app/api/drilling-reports/route";
-import * as reportById from "../src/app/api/drilling-reports/[reportId]/route";
-import * as reportStatus from "../src/app/api/drilling-reports/[reportId]/status/route";
-import * as consumables from "../src/app/api/drilling-reports/consumables/route";
-import * as projects from "../src/app/api/projects/route";
-import * as rigs from "../src/app/api/rigs/route";
-import * as spendingReport from "../src/app/api/spending/drilling-reports/[reportId]/route";
-import * as commercials from "../src/app/api/projects/[projectId]/commercials/route";
-import * as changeOrders from "../src/app/api/projects/[projectId]/commercials/change-orders/route";
-import * as invoices from "../src/app/api/projects/[projectId]/invoices/route";
-import * as payments from "../src/app/api/projects/[projectId]/invoices/[invoiceId]/payments/route";
-import * as laborEntries from "../src/app/api/projects/[projectId]/labor-entries/route";
+import { openGf5TestDb } from "./lib/gf5-route-test-harness";
 import { RESPONSE_MONEY_KEYS } from "../src/lib/auth/response-money";
-import { signSessionToken } from "../src/lib/auth/session";
-import type { AuthSession } from "../src/lib/auth/session-types";
-import { prisma } from "../src/lib/prisma";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 // Checked independently of the helper so a shrunk key list cannot hide a leak.
 const MONEY_KEYS = [
@@ -48,21 +35,22 @@ function assertNoMoneyKeys(body: unknown, label: string) {
 
 async function main() {
   for (const key of MONEY_KEYS) assert.ok(RESPONSE_MONEY_KEYS.has(key), `helper omits ${key}`);
-  const url = new URL(process.env.DATABASE_URL || "http://invalid");
-  assert.equal(process.env.GEOFIELDS_PROD_LEAK_TEST, "1", "Set GEOFIELDS_PROD_LEAK_TEST=1 to confirm the disposable DB.");
-  assert.equal(url.protocol, "postgresql:");
-  assert.equal(url.hostname, "127.0.0.1");
-  assert.equal(url.pathname, "/geofields_prodsweep_test");
-  const [db] = await prisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
-  assert.equal(db.name, "geofields_prodsweep_test");
-  assert.equal(await prisma.user.count(), 0, "Use an empty disposable database.");
-
-  async function user(role: AuthSession["role"]) {
-    return prisma.user.create({
-      data: { email: `${role.toLowerCase()}-sweep@example.invalid`, fullName: `Sweep ${role}`, role, passwordHash: "synthetic-not-a-login" }
-    });
-  }
+  const { prisma, user, request: harnessRequest, call, params } = await openGf5TestDb();
+  const reports = await import("../src/app/api/drilling-reports/route");
+  const reportById = await import("../src/app/api/drilling-reports/[reportId]/route");
+  const reportStatus = await import("../src/app/api/drilling-reports/[reportId]/status/route");
+  const consumables = await import("../src/app/api/drilling-reports/consumables/route");
+  const projects = await import("../src/app/api/projects/route");
+  const rigs = await import("../src/app/api/rigs/route");
+  const commercials = await import("../src/app/api/projects/[projectId]/commercials/route");
+  const changeOrders = await import("../src/app/api/projects/[projectId]/commercials/change-orders/route");
+  const invoices = await import("../src/app/api/projects/[projectId]/invoices/route");
+  const payments = await import("../src/app/api/projects/[projectId]/invoices/[invoiceId]/payments/route");
+  const laborEntries = await import("../src/app/api/projects/[projectId]/labor-entries/route");
+  const spendingReport = await import("../src/app/api/spending/drilling-reports/[reportId]/route");
+  try {
   const [office, field, staff, mechanic] = await Promise.all([user("OFFICE"), user("FIELD"), user("STAFF"), user("MECHANIC")]);
+  await prisma.user.updateMany({ where: { id: { in: [field.id, staff.id] } }, data: { currentAssignment: "SW-RIG-1" } });
   type Actor = typeof field;
   const client = await prisma.client.create({ data: { name: "Sweep Synthetic Client" } });
   const rig = await prisma.rig.create({
@@ -102,22 +90,8 @@ async function main() {
   });
 
   async function request(actor: Actor, path: string, body?: unknown, method?: string) {
-    const token = await signSessionToken({ userId: actor.id, role: actor.role, email: actor.email, name: actor.fullName });
-    return new NextRequest("http://localhost" + path, {
-      method: method || (body === undefined ? "GET" : "POST"),
-      headers: { cookie: "gf_session=" + token, "content-type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) })
-    });
+    return harnessRequest(path, actor, body, method);
   }
-  async function call(response: Promise<Response> | Response, status: number, label: string) {
-    const resolved = await response;
-    const text = await resolved.text();
-    let json: unknown = null;
-    try { json = text ? JSON.parse(text) : null; } catch { json = text; }
-    assert.equal(resolved.status, status, `${label}: expected ${status}, got ${resolved.status} ${text.slice(0, 300)}`);
-    return json as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-  }
-  const params = <T extends Record<string, string>>(value: T) => ({ params: Promise.resolve(value) });
   const failures: string[] = [];
   async function check(label: string, fn: () => Promise<void>) {
     try { await fn(); } catch (error) { failures.push(`${label}: ${(error as Error).message.split("\n")[0]}`); }
@@ -281,7 +255,10 @@ async function main() {
     for (const actor of [field, staff]) {
       await check(`${label} ${actor.role} 403`, async () => { await call(run(actor), 403, `${label} ${actor.role}`); });
     }
-    await check(`${label} OFFICE 200`, async () => { await call(run(office), 200, `${label} office`); });
+    // L10 labor-entries is finance:edit on this line (stricter than main's finance:view): no Office-200 assertion for it.
+    if (!label.startsWith("L10")) {
+      await check(`${label} OFFICE 200`, async () => { await call(run(office), 200, `${label} office`); });
+    }
   }
 
   if (failures.length) {
@@ -289,7 +266,10 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  console.log("Prod Field/Staff money sweep passed: L1-L5 omit money keys for Field/Staff/Mechanic; L6-L10 need finance:view; Office keeps money.");
+  console.log("Field/Staff money sweep (main test on N1 line) passed: L1-L5 omit money keys for Field/Staff/Mechanic; L6-L10 need finance:view; Office keeps money.");
+  } finally {
+    await prisma.$disconnect();
+  }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; });

@@ -1,3 +1,6 @@
+// N1 port (company harness; wave1 gate). On the N1 line the POST gate is requireAnyApiPermission([inventory:view, drilling:submit]) with a
+// Field-only requester branch, so an ASSIGNED Field user gets 201 and the body must omit item.unitCost (main's gate 403s Field instead).
+// Staff, Mechanic and Office keep item.unitCost. Original header follows.
 // Field must never receive item.unitCost in POST /api/inventory/usage-requests 201 (Sentinel L12 Field part,
 // port of c9462d1). Staff and Mechanic may still see inventory costs (Jason, 2026-12-05).
 // On main the POST gate is inventory:view, so Field is 403 today; the 201 body must still be shaped so a
@@ -5,22 +8,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { NextRequest } from "next/server";
-import { POST } from "../src/app/api/inventory/usage-requests/route";
-import { signSessionToken } from "../src/lib/auth/session";
-import type { AuthSession } from "../src/lib/auth/session-types";
-import { prisma } from "../src/lib/prisma";
+import { openGf5TestDb } from "./lib/gf5-route-test-harness";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 async function main() {
-  const url = new URL(process.env.DATABASE_URL || "http://invalid");
-  assert.equal(process.env.GEOFIELDS_USAGE_UNITCOST_TEST, "1", "Set GEOFIELDS_USAGE_UNITCOST_TEST=1 to confirm the disposable DB.");
-  assert.equal(url.protocol, "postgresql:");
-  assert.equal(url.hostname, "127.0.0.1");
-  assert.equal(url.pathname, "/geofields_usagefix_test");
-  const [db] = await prisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
-  assert.equal(db.name, "geofields_usagefix_test");
-  assert.equal(await prisma.user.count(), 0, "Use an empty disposable database.");
-
+  const { prisma, user, request: harnessRequest, call } = await openGf5TestDb();
+  const { POST } = await import("../src/app/api/inventory/usage-requests/route");
+  try {
   // Fails on c61aae8: the 201 returns serializeUsageRequestForClient raw, including item.unitCost.
   const routeSrc = readFileSync(path.resolve(__dirname, "../src/app/api/inventory/usage-requests/route.ts"), "utf8");
   assert.doesNotMatch(
@@ -39,19 +33,10 @@ async function main() {
     "POST 201 must only omit money fields for a Field requester (no inventory:view); Staff and Mechanic keep costs."
   );
 
-  async function user(role: AuthSession["role"]) {
-    return prisma.user.create({
-      data: {
-        email: `${role.toLowerCase()}-usagefix@example.invalid`,
-        fullName: `Usagefix ${role}`,
-        role,
-        passwordHash: "synthetic-not-a-login"
-      }
-    });
-  }
   const [office, field, staff, mechanic] = await Promise.all([
     user("OFFICE"), user("FIELD"), user("STAFF"), user("MECHANIC")
   ]);
+  await prisma.user.update({ where: { id: field.id }, data: { currentAssignment: "UF-RIG-1" } });
   const client = await prisma.client.create({ data: { name: "Usagefix Synthetic Client" } });
   const rig = await prisma.rig.create({
     data: { rigCode: "UF-RIG-1", serialNumber: "UF-RIG-1", model: "QA", status: "ACTIVE" }
@@ -80,22 +65,7 @@ async function main() {
 
   type Actor = typeof field;
   async function request(actor: Actor, path: string, body?: unknown, method?: string) {
-    const token = await signSessionToken({
-      userId: actor.id, role: actor.role, email: actor.email, name: actor.fullName
-    });
-    return new NextRequest("http://localhost" + path, {
-      method: method || (body === undefined ? "GET" : "POST"),
-      headers: { cookie: "gf_session=" + token, "content-type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) })
-    });
-  }
-  async function call(response: Promise<Response> | Response, status: number, label: string) {
-    const resolved = await response;
-    const text = await resolved.text();
-    let json: unknown = null;
-    try { json = text ? JSON.parse(text) : null; } catch { json = text; }
-    assert.equal(resolved.status, status, `${label}: expected ${status}, got ${resolved.status} ${text.slice(0, 300)}`);
-    return json as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    return harnessRequest(path, actor, body, method);
   }
 
   const usageBody = {
@@ -107,7 +77,12 @@ async function main() {
     reasonDetails: "Usagefix running low"
   };
 
-  await call(POST(await request(field, "/api/inventory/usage-requests", usageBody)), 403, "field usage POST");
+  // Assigned Field requester: 201, item still echoed, but no money keys (item.unitCost omitted, never sent as 0).
+  const fieldBody = await call(POST(await request(field, "/api/inventory/usage-requests", usageBody)), 201, "field usage POST");
+  assert.equal(fieldBody.data.status, "SUBMITTED");
+  assert.equal(fieldBody.data.item.id, item.id, "item still echoed");
+  assert.ok(!("unitCost" in fieldBody.data.item), "item.unitCost key must be omitted for Field, not 0");
+  assert.ok(!JSON.stringify(fieldBody).includes('"unitCost"'), "no unitCost anywhere in the Field 201 body");
 
   for (const actor of [staff, mechanic, office]) {
     const body = await call(
@@ -120,7 +95,10 @@ async function main() {
     assert.equal(body.data.item.unitCost, 25, `${actor.role} may see inventory costs`);
   }
 
-  console.log("Usage-request Field unitCost test passed: POST 201 is shaped for Field; Staff, Mechanic and Office keep item.unitCost; Field is 403 on the inventory:view gate.");
+  console.log("Usage-request Field unitCost test passed: POST 201 is shaped for Field; Staff, Mechanic and Office keep item.unitCost; Field (assigned) gets 201 with item.unitCost omitted.");
+  } finally {
+    await prisma.$disconnect();
+  }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; });

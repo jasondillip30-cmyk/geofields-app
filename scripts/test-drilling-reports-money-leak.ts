@@ -1,13 +1,11 @@
-// Prod money leak (Sentinel F4/F5 at bfb2bde): GET and non-offline POST /api/drilling-reports
+// Money leak test (main's c61aae8 test, ported by N1 to the company harness; assertions unchanged)
+// Original header: Prod money leak (Sentinel F4/F5 at bfb2bde): GET and non-offline POST /api/drilling-reports
 // must omit billableAmount, calculatedBillableAmount, billableActivity, contractRatePerM,
 // movement totalCost, and nested expense amount when the session lacks finance:view.
 // Field and Staff never receive those keys (omitted, not null). A finance:view role still receives them.
 import assert from "node:assert/strict";
-import { NextRequest } from "next/server";
-import { GET, POST } from "../src/app/api/drilling-reports/route";
-import { signSessionToken } from "../src/lib/auth/session";
-import type { AuthSession } from "../src/lib/auth/session-types";
-import { prisma } from "../src/lib/prisma";
+import { openGf5TestDb } from "./lib/gf5-route-test-harness";
+import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
 const MONEY_KEYS = [
   "billableAmount",
@@ -38,27 +36,9 @@ function assertNoMoneyKeys(body: unknown, label: string) {
 }
 
 async function main() {
-  const url = new URL(process.env.DATABASE_URL || "http://invalid");
-  assert.equal(process.env.GEOFIELDS_PROD_LEAK_TEST, "1", "Set GEOFIELDS_PROD_LEAK_TEST=1 to confirm the disposable DB.");
-  assert.equal(url.protocol, "postgresql:");
-  assert.equal(url.hostname, "127.0.0.1");
-  assert.match(url.port, /^[0-9]+$/);
-  assert.equal(url.pathname, "/geofields_prodleak_test");
-  assert.equal(url.search, "");
-  const [db] = await prisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
-  assert.equal(db.name, "geofields_prodleak_test");
-  assert.equal(await prisma.user.count(), 0, "Use an empty disposable database.");
-
-  async function user(role: AuthSession["role"]) {
-    return prisma.user.create({
-      data: {
-        email: `${role.toLowerCase()}-prodleak@example.invalid`,
-        fullName: `Prodleak ${role}`,
-        role,
-        passwordHash: "synthetic-not-a-login"
-      }
-    });
-  }
+  const { prisma, user, request: harnessRequest, call } = await openGf5TestDb();
+  const { GET, POST } = await import("../src/app/api/drilling-reports/route");
+  try {
   const [office, field, staff] = await Promise.all([user("OFFICE"), user("FIELD"), user("STAFF")]);
   const client = await prisma.client.create({ data: { name: "Prodleak Synthetic Client" } });
   const rig = await prisma.rig.create({
@@ -81,25 +61,7 @@ async function main() {
   const location = await prisma.inventoryLocation.create({ data: { name: "Prodleak Main Store" } });
 
   async function request(actor: typeof field, path: string, body?: unknown) {
-    const token = await signSessionToken({
-      userId: actor.id,
-      role: actor.role,
-      email: actor.email,
-      name: actor.fullName
-    });
-    return new NextRequest("http://localhost" + path, {
-      method: body === undefined ? "GET" : "POST",
-      headers: { cookie: "gf_session=" + token, "content-type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) })
-    });
-  }
-  async function call(response: Promise<Response> | Response, status: number, label: string) {
-    const resolved = await response;
-    const text = await resolved.text();
-    let json: unknown = null;
-    try { json = text ? JSON.parse(text) : null; } catch { json = text; }
-    assert.equal(resolved.status, status, `${label}: expected ${status}, got ${resolved.status} ${text.slice(0, 300)}`);
-    return json as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    return harnessRequest(path, actor, body);
   }
 
   const payload = (holeNumber: string, meters: number) => ({
@@ -213,6 +175,9 @@ async function main() {
   assert.equal(fieldRow.workHours, 2);
 
   console.log("Prod drilling-reports money leak test passed: Field/Staff GET and POST 201 omit money keys; Office keeps them.");
+  } finally {
+    await prisma.$disconnect();
+  }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());
+runAsCompany(SINGLE_COMPANY_ID, main).catch((error) => { console.error(error); process.exitCode = 1; });
