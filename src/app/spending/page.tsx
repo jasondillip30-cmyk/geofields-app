@@ -46,6 +46,9 @@ const TransactionDetailPanel = dynamic(
 const StageDetailsModal = dynamic(
   () => import("./spending-page-overlays").then((module) => module.StageDetailsModal)
 );
+const AddExpenseForm = dynamic(
+  () => import("./add-expense-form").then((module) => module.AddExpenseForm)
+);
 const SpendingDrillingEntryModal = dynamic(
   () =>
     import("./spending-drilling-entry-modal").then((module) => module.SpendingDrillingEntryModal)
@@ -66,12 +69,14 @@ export default function SpendingPage() {
   const isSingleProjectScope = scopeProjectId.length > 0;
   const canViewFinance = Boolean(role && canAccess(role, "finance:view"));
   const canEditFinance = Boolean(role && canAccess(role, "finance:edit"));
+  const canCaptureExpense = Boolean(role && canAccess(role, "expenses:manual"));
   const canViewDrilling = Boolean(role && canAccess(role, "drilling:view"));
   const canSubmitDrillingReport = Boolean(role && canAccess(role, "drilling:submit"));
   const [drillingProject, setDrillingProject] = useState<{ id: string; status: string } | null>(null);
   const canCreateDrillingReport =
     canSubmitDrillingReport && drillingProject?.id === scopeProjectId && drillingProject.status === "ACTIVE";
 
+  const [addExpenseOpen, setAddExpenseOpen] = useState(false);
   const [workspaceView, setWorkspaceView] = useState<SpendingWorkspaceView>("overview");
   const [activeView, setActiveView] = useState<"expenses" | "revenue">("expenses");
   const [timePeriodView, setTimePeriodView] = useState<"monthly" | "yearly">("monthly");
@@ -953,6 +958,11 @@ export default function SpendingPage() {
                     Shift log / offline drilling
                   </a>
                 )}
+                {canCaptureExpense ? (
+                  <button type="button" className="gf-btn-primary min-h-11" onClick={() => setAddExpenseOpen(true)}>
+                    Add expense
+                  </button>
+                ) : null}
                 {canEditFinance && (
                   <Link
                     href={`/projects/${encodeURIComponent(scopeProjectId)}#operating-costs`}
@@ -1072,6 +1082,22 @@ export default function SpendingPage() {
         onClose={() => setDrillingEntryOpen(false)}
         onSaved={handleDrillingEntrySaved}
       />
+      {addExpenseOpen && canCaptureExpense && isSingleProjectScope ? (
+        <AddExpenseForm
+          projectId={scopeProjectId}
+          onClose={() => setAddExpenseOpen(false)}
+          onSaved={() => {
+            setAddExpenseOpen(false);
+            if (canViewFinance) {
+              void loadBaseSummary(true);
+              if (selectedPeriodRange) {
+                void loadFocusedSummary(selectedPeriodRange, true);
+              }
+            }
+            void loadTransactions(true);
+          }}
+        />
+      ) : null}
     </AccessGate>
   );
 }
