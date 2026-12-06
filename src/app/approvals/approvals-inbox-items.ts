@@ -46,10 +46,8 @@ export interface InboxItem {
   actions: { approve: null | { label: string }; reject: boolean; review: null | "receipt" | "batch" };
   receiptHref?: string;
   // REWORK: the approved mockup's row (round1 after/approvals-phone, approvals-desktop).
-  /** "Drilling report" / "Purchase order" / "Inventory usage" / "Receipt" (the laptop pill). */
+  /** "Drilling report" / "Purchase order" / "Inventory usage" / "Receipt": the one pill name at every width (Scout F-RA3). */
   typeLabel: string;
-  /** "Report" / "Order" / "Stock" / "Receipt" (the phone pill). */
-  shortType: string;
   tone: "blue" | "amber" | "grey";
   /** Big line: the project (or what the request is for). */
   heading: string;
@@ -92,7 +90,6 @@ export function buildInboxItems(input: InboxInput): InboxItem[] {
       detail: `Hole ${row.holeNumber} • ${formatNumber(row.totalMetersDrilled)} m • ${row.workHours.toFixed(1)} h work`,
       date: formatApprovalDate(pendingAt) ?? formatApprovalDate(row.date) ?? "-",
       typeLabel: "Drilling report",
-      shortType: "Report",
       tone: "blue",
       heading: row.project.name,
       sub: joinDot(row.client?.name, row.rig.rigCode, formatApprovalDate(row.date) ?? formatApprovalDate(pendingAt)),
@@ -130,7 +127,6 @@ export function buildInboxItems(input: InboxInput): InboxItem[] {
       detail: `${formatRequisitionContext(row.type, row.context, row.contextLabels)}${money}`,
       date: formatApprovalDate(row.submittedAt) ?? "-",
       typeLabel: "Purchase order",
-      shortType: "Order",
       tone: "amber",
       heading: row.contextLabels?.projectName || row.contextLabels?.rigCode || formatRequisitionType(row.type),
       sub: joinDot(row.requisitionCode, typeof estimated === "number" ? formatCurrency(estimated) : null, formatApprovalDate(row.submittedAt)),
@@ -157,7 +153,6 @@ export function buildInboxItems(input: InboxInput): InboxItem[] {
       detail: [row.project?.name, row.rig?.rigCode || row.location?.name, row.reason].filter(Boolean).join(" • "),
       date: formatApprovalDate(pendingAt) ?? "-",
       typeLabel: "Inventory usage",
-      shortType: "Stock",
       tone: "grey",
       heading: row.project?.name || "Inventory usage",
       sub: joinDot(`${formatNumber(row.quantity)} × ${row.item.name}`, row.rig?.rigCode || row.location?.name, formatApprovalDate(pendingAt)),
@@ -187,7 +182,6 @@ export function buildInboxItems(input: InboxInput): InboxItem[] {
       detail: [`${formatNumber(row.summary.lineCount)} lines, qty ${formatNumber(row.summary.totalQuantity)}`, row.project?.name, row.rig?.rigCode || row.location?.name].filter(Boolean).join(" • "),
       date: formatApprovalDate(pendingAt) ?? "-",
       typeLabel: "Inventory usage",
-      shortType: "Stock",
       tone: "grey",
       heading: row.project?.name || "Inventory usage",
       sub: joinDot(itemCount(row.summary.lineCount), row.rig?.rigCode || row.location?.name, formatApprovalDate(pendingAt)),
@@ -217,7 +211,6 @@ export function buildInboxItems(input: InboxInput): InboxItem[] {
       detail: [row.summary.receiptNumber ? `No. ${row.summary.receiptNumber}` : null, row.classification.contextLabel, formatCurrency(row.summary.total || 0)].filter(Boolean).join(" • "),
       date: formatApprovalDate(pendingAt) ?? formatApprovalDate(row.reportDate) ?? "-",
       typeLabel: "Receipt",
-      shortType: "Receipt",
       tone: "grey",
       heading: row.summary.supplierName || "Receipt",
       sub: joinDot(row.summary.receiptNumber ? `No. ${row.summary.receiptNumber}` : null, row.classification.contextLabel, formatApprovalDate(pendingAt) ?? formatApprovalDate(row.reportDate)),
@@ -231,8 +224,14 @@ export function buildInboxItems(input: InboxInput): InboxItem[] {
     });
   }
 
-  // Oldest first across every queue; ties keep a stable kind order.
-  return items.sort((a, b) => a.sortAt - b.sortAt || a.key.localeCompare(b.key));
+  // Scout F-RA3: what the viewer can act on comes first (so the large first card always has an action), then the view-only items; each part
+  // oldest first across every queue; ties keep a stable kind order.
+  return items.sort((a, b) => Number(!isActionable(a)) - Number(!isActionable(b)) || a.sortAt - b.sortAt || a.key.localeCompare(b.key));
+}
+
+/** The viewer can approve, reject or review this item (not "View only"). */
+export function isActionable(item: Pick<InboxItem, "actions">): boolean {
+  return Boolean(item.actions.approve || item.actions.reject || item.actions.review);
 }
 
 /** "all" shows every queue; a queue key filters the same list down to that queue. */
@@ -258,11 +257,14 @@ export function waitingLabel(sortAt: number, now = Date.now()): string | null {
   return `${days} ${days === 1 ? "day" : "days"}`;
 }
 
-/** The filter pills (mockup): short names on a phone, longer names on a laptop. Receipts shows only when some are waiting. */
-export const INBOX_FILTERS: Array<{ key: ApprovalTab; short: string; long: string }> = [
-  { key: "all", short: "All", long: "All" },
-  { key: "drilling", short: "Reports", long: "Drilling reports" },
-  { key: "inventory", short: "Stock", long: "Inventory usage" },
-  { key: "requisitions", short: "Orders", long: "Purchase orders" },
-  { key: "receipts", short: "Receipts", long: "Receipts" }
+/**
+ * The filter pills. Scout F-RA3: one name per queue at every width (the laptop mockup's names, the same words as the card pills); on a phone the
+ * row scrolls sideways. Receipts shows only when some are waiting.
+ */
+export const INBOX_FILTERS: Array<{ key: ApprovalTab; label: string }> = [
+  { key: "all", label: "All" },
+  { key: "drilling", label: "Drilling reports" },
+  { key: "inventory", label: "Inventory usage" },
+  { key: "requisitions", label: "Purchase orders" },
+  { key: "receipts", label: "Receipts" }
 ];

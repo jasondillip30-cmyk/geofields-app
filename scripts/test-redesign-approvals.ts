@@ -71,16 +71,16 @@ assert.equal(d1.sub, "Client · RIG-1 · 25 Nov 2026");
 assert.equal(d1.tableSub, "Client · RIG-1 · H7");
 assert.deepEqual(d1.tiles, [{ label: "Hole", value: "H7" }, { label: "Metres", value: "120 m" }, { label: "Hours", value: "9.5" }]);
 assert.equal(d1.value, "120 m · 9.5 h");
-assert.deepEqual([d1.typeLabel, d1.shortType, d1.tone], ["Drilling report", "Report", "blue"]);
+assert.deepEqual([d1.typeLabel, d1.tone], ["Drilling report", "blue"]); // Scout F-RA3: one name at every width
 assert.equal(d1.consequence, "Approving posts revenue and listed consumables.");
 const q1 = admin.find((i) => i.key === "requisition-q1")!;
 const q2 = admin.find((i) => i.key === "requisition-q2")!;
-assert.deepEqual([q2.typeLabel, q2.shortType, q2.tone, q2.value], ["Purchase order", "Order", "amber", "$450"]);
+assert.deepEqual([q2.typeLabel, q2.tone, q2.value], ["Purchase order", "amber", "$450"]);
 assert.equal(q1.value, "", "a hidden total is never printed, not even as $0");
 assert.doesNotMatch(`${q1.sub} ${q1.tableSub} ${q1.value}`, /hidden|\$/i);
 assert.match(q2.sub, /^REQ-2 · \$450 · 1 Dec 2026$/);
 const i1 = admin.find((i) => i.key === "inventory-i1")!;
-assert.deepEqual([i1.typeLabel, i1.shortType, i1.tone, i1.value], ["Inventory usage", "Stock", "grey", "1 item"]);
+assert.deepEqual([i1.typeLabel, i1.tone, i1.value], ["Inventory usage", "grey", "1 item"]);
 assert.equal(i1.heading, "Inventory usage");
 assert.equal(i1.sub, "4 × Oil · RIG-1 · 1 Dec 2026");
 // "5 days waiting" style ages
@@ -90,8 +90,8 @@ assert.equal(waitingLabel(now - 1.5 * 86400000, now), "1 day");
 assert.equal(waitingLabel(now - 3 * 3600000, now), "3 h");
 assert.equal(waitingLabel(now - 10 * 60000, now), "Just now");
 assert.equal(waitingLabel(Number.MAX_SAFE_INTEGER, now), null);
-// The filter pills: All / Reports / Stock / Orders on a phone, the longer names on a laptop (mockup), Receipts only when some wait.
-assert.deepEqual(INBOX_FILTERS.map((f) => [f.key, f.short, f.long]), [["all", "All", "All"], ["drilling", "Reports", "Drilling reports"], ["inventory", "Stock", "Inventory usage"], ["requisitions", "Orders", "Purchase orders"], ["receipts", "Receipts", "Receipts"]]);
+// The filter pills: one name per queue at every width (Scout F-RA3; test-redesign-approvals-scout.ts), Receipts only when some wait.
+assert.deepEqual(INBOX_FILTERS.map((f) => [f.key, f.label]), [["all", "All"], ["drilling", "Drilling reports"], ["inventory", "Inventory usage"], ["requisitions", "Purchase orders"], ["receipts", "Receipts"]]);
 assert.match(card, /<ClearPageHeader/);
 assert.match(card, /waiting for you · oldest first/);
 assert.match(card, /className="cl-seg/);

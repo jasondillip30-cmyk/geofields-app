@@ -226,11 +226,10 @@ export function ApprovalsWorkspaceCard({
                 }}
                 aria-pressed={activeTab === filter.key}
                 aria-controls="current-approval-queue"
-                aria-label={`${filter.long}, ${loading ? "loading" : `${counts[filter.key]} waiting`}`}
+                aria-label={`${filter.label}, ${loading ? "loading" : `${counts[filter.key]} waiting`}`}
                 className="whitespace-nowrap"
               >
-                <span className="lg:hidden">{filter.short}</span>
-                <span className="hidden lg:inline">{filter.long}</span> {loading ? "" : formatNumber(counts[filter.key])}
+                {filter.label} {loading ? "" : formatNumber(counts[filter.key])}
               </button>
             ))}
           </div>

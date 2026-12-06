@@ -162,7 +162,7 @@ export function ApprovalsInbox({ items, loading, actingRowId, focusedRowId, note
             <li key={item.key} id={item.focusId} data-testid="approvals-inbox-item" className="cl-card mt-3 flex items-center gap-3 px-4 py-3.5">
               <button type="button" onClick={() => setExpanded(item.key)} className="min-h-0 min-w-0 flex-1 rounded-none text-left" aria-label={`Open ${item.typeLabel}: ${item.heading}`}>
                 <span className={`cl-pill mb-1.5 ${item.tone === "grey" ? "" : "amber"}`}>
-                  {item.shortType}
+                  {item.typeLabel}
                   {age ? ` · ${age}` : ""}
                 </span>
                 <span className="block text-[17px] font-semibold">{item.heading}</span>
