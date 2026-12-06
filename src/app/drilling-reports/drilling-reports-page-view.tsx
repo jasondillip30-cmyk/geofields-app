@@ -55,6 +55,7 @@ import { emitDrillingAnalyticsRefresh, persistDrillingReport } from "./drilling-
 export default function DrillingReportsPage() {
   const { filters } = useAnalyticsFilters();
   const { user } = useRole();
+  const canViewFinance = Boolean(user?.role && canAccess(user.role, "finance:view"));
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [rigs, setRigs] = useState<RigOption[]>([]);
   const [reports, setReports] = useState<DrillReportRecord[]>([]);
@@ -343,8 +344,8 @@ export default function DrillingReportsPage() {
     return rigCodes.join(" • ");
   }, [selectedProject]);
   const selectedProjectBillingSummary = useMemo(
-    () => buildProjectBillingSummary(selectedProject),
-    [selectedProject]
+    () => buildProjectBillingSummary(selectedProject, canViewFinance),
+    [canViewFinance, selectedProject]
   );
   const selectedReportDirectCostSummary = useMemo(
     () =>
@@ -863,7 +864,7 @@ export default function DrillingReportsPage() {
             canCreateReport={canCreateReport && selectedProject?.status === "ACTIVE"}
             onCreateReport={openCreateReportModal}
             selectedReport={selectedReport}
-            canViewFinance={Boolean(user?.role && canAccess(user.role, "finance:view"))}
+            canViewFinance={canViewFinance}
             selectedReportDirectCostSummary={selectedReportDirectCostSummary}
             selectedReportOperationalKpis={selectedReportOperationalKpis}
             buildInventoryMovementHref={(movementId) =>
@@ -931,6 +932,7 @@ export default function DrillingReportsPage() {
           derivedToMeter={derivedToMeter}
           stageContextText={stageContextText}
           estimatedDailyBillable={estimatedDailyBillable}
+          showBillablePreview={canViewFinance}
           guidedBillableInputs={guidedBillableInputs}
           guidedBillableLinesResult={guidedBillableLinesResult}
           stagedCoverageWarning={stagedCoverageWarning}

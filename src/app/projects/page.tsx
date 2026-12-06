@@ -6,9 +6,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AccessGate } from "@/components/layout/access-gate";
 import { FilterScopeBanner, hasActiveScopeFilters } from "@/components/layout/filter-scope-banner";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
+import { useRole } from "@/components/layout/role-provider";
 import { Card, MetricCard } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import { formatCurrency, formatNumber } from "@/lib/utils";
+import { canAccess } from "@/lib/auth/permissions";
 import { formatProjectContractRateDisplay } from "@/lib/project-contract-display";
 
 interface ClientOption {
@@ -51,6 +53,8 @@ interface ProjectRecord {
 
 export default function ProjectsPage() {
   const { filters } = useAnalyticsFilters();
+  const viewerRole = useRole().role;
+  const canViewFinance = Boolean(viewerRole && canAccess(viewerRole, "finance:view"));
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [rigs, setRigs] = useState<RigOption[]>([]);
@@ -310,7 +314,7 @@ export default function ProjectsPage() {
                     ["Assigned rig", selectedProject.assignedRig?.rigCode || "Unassigned"],
                     ["Backup rig", selectedProject.backupRig?.rigCode || "Unassigned"],
                     ["Contract type", formatProjectType(selectedProject.contractType)],
-                    ["Contract rate", formatProjectContractRateDisplay(selectedProject)],
+                    ...(canViewFinance ? [["Contract rate", formatProjectContractRateDisplay(selectedProject)]] : []),
                     ["Start date", formatDateValue(selectedProject.startDate)],
                     ["End date", formatDateValue(selectedProject.endDate)],
                     ["Description", selectedProject.description || "-"]

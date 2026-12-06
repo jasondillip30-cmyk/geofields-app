@@ -47,6 +47,8 @@ type DrillingReportEntryFormCardProps = {
   derivedToMeter: number;
   stageContextText: string;
   estimatedDailyBillable: number;
+  // Only finance:view roles see the revenue preview; Field and Staff get no rates to compute it.
+  showBillablePreview: boolean;
   guidedBillableInputs: GuidedBillableInputsModel;
   guidedBillableLinesResult: GuidedBillableLineBuildResult;
   stagedCoverageWarning: string | null;
@@ -91,6 +93,7 @@ export function DrillingReportEntryFormCard({
   derivedToMeter,
   stageContextText,
   estimatedDailyBillable,
+  showBillablePreview,
   guidedBillableInputs,
   guidedBillableLinesResult,
   stagedCoverageWarning,
@@ -412,10 +415,12 @@ export function DrillingReportEntryFormCard({
                 />
               </label>
             ) : null}
-            <div className="mt-3 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
-              Estimated revenue (preview):{" "}
-              <span className="font-semibold text-ink-900">{formatCurrency(estimatedDailyBillable)}</span>
-            </div>
+            {showBillablePreview ? (
+              <div className="mt-3 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
+                Estimated revenue (preview):{" "}
+                <span className="font-semibold text-ink-900">{formatCurrency(estimatedDailyBillable)}</span>
+              </div>
+            ) : null}
             {guidedBillableInputs.meterMode === "single" && guidedBillableInputs.singleMeterItem ? (
               <p className="mt-2 text-xs text-slate-600">
                 Meters drilled today automatically map to{" "}

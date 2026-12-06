@@ -12,6 +12,8 @@ import {
 } from "react";
 
 import { DrillingReportEntryFormCard } from "@/app/drilling-reports/drilling-report-entry-form-card";
+import { useRole } from "@/components/layout/role-provider";
+import { canAccess } from "@/lib/auth/permissions";
 import {
   loadDrillingConsumablesPool,
   loadDrillingReferenceData,
@@ -51,6 +53,8 @@ export function SpendingDrillingEntryModal({
   onClose,
   onSaved
 }: SpendingDrillingEntryModalProps) {
+  const viewerRole = useRole().role;
+  const showBillablePreview = Boolean(viewerRole && canAccess(viewerRole, "finance:view"));
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [referencesLoading, setReferencesLoading] = useState(false);
   const [form, setForm] = useState<DrillReportFormState>(() => createEmptyForm(projectId, ""));
@@ -473,6 +477,7 @@ export function SpendingDrillingEntryModal({
             derivedToMeter={derivedToMeter}
             stageContextText={stageContextText}
             estimatedDailyBillable={estimatedDailyBillable}
+            showBillablePreview={showBillablePreview}
             guidedBillableInputs={guidedBillableInputs}
             guidedBillableLinesResult={guidedBillableLinesResult}
             stagedCoverageWarning={stagedCoverageWarning}
