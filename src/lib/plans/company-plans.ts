@@ -145,7 +145,7 @@ export async function listCompanyInvoiceRequests() {
 export async function listOpenInvoiceRequests() {
   return unscopedPrisma.invoiceRequest.findMany({
     where: { status: "open" },
-    include: { company: { select: { id: true, name: true, code: true, status: true } } },
+    include: { company: { select: { id: true, name: true, code: true, status: true, planCode: true } } },
     orderBy: { createdAt: "asc" }
   });
 }

@@ -17,6 +17,7 @@ async function handleGET(request: NextRequest) {
       companyName: row.company.name,
       companyCode: row.company.code,
       companyStatus: row.company.status,
+      companyPlanCode: row.company.planCode,
       planCode: row.planCode,
       planInterval: row.planInterval,
       requestedByName: row.requestedByName,

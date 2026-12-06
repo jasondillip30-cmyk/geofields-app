@@ -69,5 +69,13 @@ assert.match(chooseForm, /lockedReason === "NON_PAYMENT"/, "hide trial start and
 assert.doesNotMatch(chooseForm, /Request 30-day extension/);
 assert.match(chooseForm, /Pilot/);
 assert.match(fs.readFileSync("docs/company-plans.md", "utf8"), /404 Not found/);
+const invoicesBoard = fs.readFileSync("src/app/platform/invoices/invoices-board.tsx", "utf8");
+assert.match(invoicesBoard, /companyPlanCode === "pilot"/, "Mark paid for an ex-pilot company needs a required plan picker");
+assert.match(invoicesBoard, /code: "starter"/);
+assert.match(invoicesBoard, /code: "professional"/);
+assert.match(invoicesBoard, /code: "business"/);
+assert.match(invoicesBoard, /disabled=\{/, "Mark paid cannot be submitted without a plan choice");
+assert.doesNotMatch(invoicesBoard, /value="pilot"/, "the picker must not offer pilot");
+assert.doesNotMatch(invoicesBoard, /value="enterprise"/, "the picker must not offer enterprise");
 
 console.log("plans config + ENABLE_COMPANY_PLANS passed: OFF by default, Atlas prices, 15% annual, self-serve trial on Starter and Professional only, flag-off 404, no trial button on pilot/paid");

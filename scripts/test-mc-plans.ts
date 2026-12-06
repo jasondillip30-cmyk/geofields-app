@@ -145,6 +145,7 @@ async function main() {
     const listedInv = await list.json();
     assert.equal(listedInv.data.length, 1);
     assert.equal(listedInv.data[0].companyId, acme);
+    assert.equal("companyPlanCode" in listedInv.data[0], true, "the board needs companyPlanCode to show the ex-pilot plan picker");
 
     const outsider = await listInvoices(fx.req("/api/platform/invoice-requests", tAdmin));
     assert.equal(outsider.status, 404, "non-platform admins do not see the internal list");
