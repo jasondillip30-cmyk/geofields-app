@@ -7,6 +7,14 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import {
+  assertPreviewNotOnProdDatabase,
+  isListedProdDbHost,
+  parseDatabaseUrl,
+  readPreviewDbHosts,
+  readProdDbHosts
+} from "../../src/lib/prod-db-guard";
+
 const URL_VARS = ["DATABASE_URL", "DATABASE_URL_UNPOOLED"] as const;
 const HOST_VAR = "PGHOST";
 const SERVICE_VAR = "PGSERVICE";
@@ -276,6 +284,46 @@ export function assertLocalDb(env: Env = process.env): void {
 
   if (isSet(env[HOST_VAR])) {
     assertPgHost(env[HOST_VAR]!, allowlist);
+  }
+}
+
+/**
+ * The seed's entry point. Identical to assertLocalDb except for one case: a Vercel Preview build seeding the isolated Preview database
+ * (the build runs with NODE_ENV=production and VERCEL set, which assertLocalDb always refuses). That case is allowed only when ALL hold:
+ * VERCEL_ENV is exactly "preview"; GEOFIELDS_PREVIEW_DB_HOST and GEOFIELDS_PROD_DB_HOSTS are both set; DATABASE_URL's host is the preview
+ * host (or its -pooler alias) and is not a listed production host; and the shared Preview/prod-host guard accepts every other database
+ * URL and host variable (so a second variable pointing at another database refuses). It reuses that guard instead of repeating its rules.
+ * Anything else, including any error while checking, falls through to assertLocalDb, so the refusal is the one it always gave.
+ */
+export function assertLocalDbOrPreview(env: Env = process.env): void {
+  if (isPreviewSeedTarget(env)) {
+    return;
+  }
+  assertLocalDb(env);
+}
+
+function isPreviewSeedTarget(env: Env): boolean {
+  if (env.VERCEL_ENV !== "preview" || isSet(env[SERVICE_VAR])) {
+    return false;
+  }
+  const databaseUrl = env.DATABASE_URL?.trim();
+  if (!databaseUrl) {
+    return false;
+  }
+  try {
+    const previewHosts = readPreviewDbHosts(env);
+    const prodHosts = readProdDbHosts(env);
+    if (previewHosts.length === 0 || prodHosts.length === 0) {
+      return false;
+    }
+    const { host } = parseDatabaseUrl(databaseUrl);
+    if (isListedProdDbHost(host, prodHosts) || !isListedProdDbHost(host, previewHosts)) {
+      return false;
+    }
+    assertPreviewNotOnProdDatabase(env);
+    return true;
+  } catch {
+    return false;
   }
 }
 
