@@ -189,6 +189,9 @@ async function realDatabaseTest() {
   const freshUrl = new URL(base);
   freshUrl.pathname = `/${name}`;
   const env = {
+    // Vercel's build environment: NODE_ENV=production and VERCEL set. The seed's local-database guard used to refuse this (Dec 6 first Preview).
+    NODE_ENV: "production",
+    VERCEL: "1",
     VERCEL_ENV: "preview",
     GEOFIELDS_PROD_DB_HOSTS: LIST,
     GEOFIELDS_PREVIEW_DB_HOST: "127.0.0.1",

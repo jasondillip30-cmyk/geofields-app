@@ -1,4 +1,4 @@
-import { assertLocalDb } from "../scripts/lib/assert-local-db";
+import { assertLocalDbOrPreview } from "../scripts/lib/assert-local-db";
 import { hash } from "bcryptjs";
 import {
   EntryApprovalStatus,
@@ -30,7 +30,7 @@ import {
 } from "../scripts/lib/seed-safety";
 import { SINGLE_COMPANY_ID, runAsCompany } from "../src/lib/db/company-context";
 
-assertLocalDb();
+assertLocalDbOrPreview();
 const prisma = new PrismaClient();
 // Multi-company: the synthetic seed fills company #1; every row names it (there is no column default).
 const SEED_COMPANY_ID = SINGLE_COMPANY_ID;
