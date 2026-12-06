@@ -51,7 +51,10 @@ const COST_KEYS = new Set([
   // Sentinel S1 (Redesign A review): summary/profit totals, so a later omitCostFields / redactCostFields call cannot miss them
   "totalcostpermeter", "income", "netcashflow", "totalprofit",
   // Sentinel sweep L4 (Scout QA ff390f4): rig cost rates
-  "costrateperday", "costrateperhour"
+  "costrateperday", "costrateperhour",
+  // Sentinel (Re-test ce5afa3): inventory and invoice money names that were missing. Only the shapers read this set; the inventory routes do not run
+  // them, so Staff and Mechanic keep inventory costs (Jason, 2026-12-05).
+  "inventoryvalue", "totalvalue", "availableapprovedvalue", "usedvalue", "recognizedinventorycost", "totalpurchasecost", "latestpurchaseunitcost", "totalpaid", "outstandingamount"
 ]);
 const norm = (key: string) => key.replace(/_/g, "").toLowerCase();
 export const isCostKey = (key: string) => COST_KEYS.has(norm(key));
