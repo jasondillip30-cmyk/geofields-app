@@ -116,12 +116,12 @@ export function InventoryIssuesWorkspace({
     <section
       id="inventory-issues-section"
       className={cn(
-        "grid min-w-0 items-start gap-3 xl:grid-cols-[1.35fr_0.95fr]",
+        "grid min-w-0 items-start gap-4 xl:grid-cols-[1.35fr_0.95fr]",
         focusedSectionId === "inventory-issues-section" &&
           "rounded-2xl ring-2 ring-indigo-100 ring-offset-2 ring-offset-slate-50"
       )}
     >
-      <div className="space-y-3">
+      <div className="space-y-4">
         <Card
           className="min-w-0"
           title="Triage Header"
