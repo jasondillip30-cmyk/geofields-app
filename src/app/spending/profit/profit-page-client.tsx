@@ -112,7 +112,7 @@ export function SpendingProfitPageClient() {
         ? `${formatPlodDate(project.startDate)} – ${formatLocalDay(new Date())}`
         : "All dates";
   const sub = [project?.name, project?.client?.name, range].filter(Boolean).join(" · ");
-  const expensesHref = `/spending/expenses?${new URLSearchParams({ projectId: scopeProjectId, ...(filters.from ? { from: filters.from } : {}), ...(filters.to ? { to: filters.to } : {}) }).toString()}`;
+  const expensesHref = `/spending?${new URLSearchParams({ view: "transactions", projectId: scopeProjectId, ...(filters.from ? { from: filters.from } : {}), ...(filters.to ? { to: filters.to } : {}) }).toString()}`;
   const active = project?.status === "ACTIVE";
 
   return (

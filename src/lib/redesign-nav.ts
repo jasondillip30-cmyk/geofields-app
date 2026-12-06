@@ -134,7 +134,7 @@ const MOCKUP_GROUPS: Array<{ title: string; items: SidebarSpec[] }> = [
   ] },
   { title: "Money", items: [
     S("profit", "Profit", "/spending/profit", "finance:view", "profit", { money: true }),
-    S("expenses", "Expenses", "/spending/expenses", "finance:view", "expenses", { money: true })
+    S("expenses", "Expenses", "/spending?view=transactions", "finance:view", "expenses", { money: true, match: ["/spending/expenses"] })
   ] },
   { title: "Workshop", items: [
     S("maintenance", "Maintenance", "/maintenance", "maintenance:view", "maintenance"),

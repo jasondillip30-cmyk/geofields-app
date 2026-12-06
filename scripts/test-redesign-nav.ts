@@ -7,7 +7,7 @@ import { getAllowedHomeHref, getDefaultRouteForRole } from "../src/lib/auth/land
 import { getPermissionForPath } from "../src/lib/auth/route-permissions";
 import { COST_ROLES } from "../src/lib/cost-visibility";
 import { navItems, isNavItemAllowedForRole } from "../src/lib/navigation";
-import { clearSidebarNav, hrefForMode, isTabActive, phoneTabsForRole, scopePickerModes, SIDEBAR_GROUPS } from "../src/lib/redesign-nav";
+import { clearSidebarNav, isSidebarLinkActive, hrefForMode, isTabActive, phoneTabsForRole, scopePickerModes, SIDEBAR_GROUPS } from "../src/lib/redesign-nav";
 import { visibleSidebarNavGroups } from "../src/lib/sidebar-nav";
 import { canUseLaunchGlobe } from "../src/lib/auth/workspace-launch-access";
 import { isClearPage } from "../src/lib/clear-pages";
@@ -152,5 +152,15 @@ assert.equal(isClearPage("/spending"), false);
 assert.match(readFileSync("src/components/layout/app-shell.tsx", "utf8"), /clearPage \? null : \(\s*<Topbar/);
 assert.match(sidebar, /clearSidebarNav\(/, "the sidebar renders the mockup groups");
 assert.match(readFileSync("src/components/layout/view-switch.tsx", "utf8"), /cl-seg/, "Simple | Detailed is the mockup segmented control");
+
+// Expenses opens the expense transactions (there is no /spending/expenses index page; only the per-category ledger lives under it).
+{
+  const money = clearSidebarNav("ADMIN", { costsVisible: true, mode: "project" }).groups.find((g) => g.title === "Money")!;
+  const expenses = money.items.find((i) => i.key === "expenses")!;
+  assert.ok(expenses.href.startsWith("/spending?view=transactions"), expenses.href);
+  assert.equal(isSidebarLinkActive(expenses, "/spending/expenses/Fuel"), true);
+  assert.equal(isSidebarLinkActive(expenses, "/spending"), false);
+}
+assert.match(readFileSync("src/app/spending/profit/profit-page-client.tsx", "utf8"), /\/spending\?\$\{new URLSearchParams\(\{ view: "transactions"/, "See all expenses opens the transactions");
 
 console.log("redesign nav: ok");
