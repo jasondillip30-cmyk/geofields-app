@@ -5,6 +5,14 @@
 import { after } from "next/server";
 
 const pending = new Set<Promise<void>>();
+const held: Array<() => void> = [];
+let holdForTests = false;
+
+/** Tests only: queue after-response work and start it in settleAfterResponseForTests, so the test can observe the response before any write. */
+export function holdAfterResponseForTests(hold = true) {
+  holdForTests = hold;
+  if (!hold) held.length = 0;
+}
 
 export function runAfterResponse(label: string, task: () => Promise<unknown>) {
   const guarded = async () => {
@@ -17,12 +25,18 @@ export function runAfterResponse(label: string, task: () => Promise<unknown>) {
   try {
     after(guarded);
   } catch {
-    const run = guarded().finally(() => pending.delete(run));
-    pending.add(run);
+    const start = () => {
+      const run = guarded().finally(() => pending.delete(run));
+      pending.add(run);
+    };
+    if (holdForTests) held.push(start);
+    else start();
   }
 }
 
-/** Tests only: wait for un-awaited after-response work started outside a Next request. */
+/** Tests only: start any held work, then wait for un-awaited after-response work started outside a Next request. */
 export async function settleAfterResponseForTests() {
+  const starts = held.splice(0);
+  for (const start of starts) start();
   while (pending.size > 0) await Promise.all([...pending]);
 }

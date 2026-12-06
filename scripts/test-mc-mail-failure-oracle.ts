@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 
+import { settleAfterResponseForTests } from "../src/lib/after-response";
 import { POST as signup } from "../src/app/api/auth/signup/route";
 import { POST as resend } from "../src/app/api/auth/verify-email/resend/route";
 import { setAccountMailerForTests, unconfiguredResendMailer, type AccountMail, type AccountMailer } from "../src/lib/auth/accounts/mailer";
@@ -56,8 +57,9 @@ async function main() {
       assert.equal(r[0].status, 202, `${label}: resend answers 202`);
       assert.deepEqual(r[1], r[0], `${label}: resend, unverified is byte-identical to unknown`);
       assert.deepEqual(r[2], r[0], `${label}: resend, verified is byte-identical to unknown`);
+      await settleAfterResponseForTests();
       const tokensAfter = await base.accountToken.count({ where: { email: unverified, kind: "VERIFY_EMAIL" } });
-      assert.ok(tokensAfter > tokensBefore || label !== "provider throws", `${label}: the unverified address still did its work (new token row), not short-circuited`);
+      assert.ok(tokensAfter > tokensBefore || label !== "provider throws", `${label}: the unverified address still did its work (new token row after settle), not short-circuited`);
       // Let the 60 s gap pass for the next round.
       await base.accountToken.updateMany({ where: { email: unverified }, data: { sentAt: new Date(Date.now() - 3_600_000 - 1000), revokedAt: new Date() } });
 

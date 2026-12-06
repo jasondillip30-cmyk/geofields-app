@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
 import type { NextResponse } from "next/server";
 
+import { settleAfterResponseForTests } from "../src/lib/after-response";
 import { POST as signup } from "../src/app/api/auth/signup/route";
 import { POST as verifyCode } from "../src/app/api/auth/verify-email/route";
 import { POST as verifyLink } from "../src/app/api/auth/verify-email/link/route";
@@ -29,7 +30,9 @@ async function main() {
     const res = await handler(new Request("http://localhost" + path, {
       method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": ip, ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body)
     }));
-    return { status: res.status, body: (await res.json()) as Record<string, unknown>, res: res as NextResponse };
+    const out = { status: res.status, body: (await res.json()) as Record<string, unknown>, res: res as NextResponse };
+    await settleAfterResponseForTests();
+    return out;
   };
   const codeFor = (to: string) => mail.filter((m): m is Extract<AccountMail, { kind: "verify_email" }> => m.kind === "verify_email" && m.to === to).at(-1)!.code;
   const wrong = (c: string) => (c === "000000" ? "111111" : "000000");

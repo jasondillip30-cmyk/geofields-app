@@ -16,6 +16,7 @@ import { NextRequest, type NextResponse } from "next/server";
 
 import { POST as confirm } from "../src/app/api/account/2fa/confirm/route";
 import { POST as enroll } from "../src/app/api/account/2fa/enroll/route";
+import { settleAfterResponseForTests } from "../src/lib/after-response";
 import { POST as login } from "../src/app/api/auth/login/route";
 import { POST as verifyCode } from "../src/app/api/auth/verify-email/route";
 import { POST as resend } from "../src/app/api/auth/verify-email/resend/route";
@@ -44,7 +45,9 @@ async function main() {
     const res = await handler(new NextRequest("http://localhost" + path, {
       method: "POST", headers: { "content-type": "application/json", cookie: "gf_session=" + token, "x-forwarded-for": `198.51.100.${++ip % 250}` }, body: JSON.stringify(body)
     }));
-    return { status: res.status, body: await res.json(), res: res as NextResponse };
+    const out = { status: res.status, body: await res.json(), res: res as NextResponse };
+    await settleAfterResponseForTests();
+    return out;
   };
   try {
     assert.equal(await base.user.count(), 0, "start with an empty disposable database");

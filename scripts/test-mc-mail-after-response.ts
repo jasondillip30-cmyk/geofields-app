@@ -73,9 +73,9 @@ async function main() {
       assert.ok(row.ms < 300, `resend returned before the mailer finished (${row.ms.toFixed(0)} ms)`);
     }
     assert.equal(sent.length, 0, "resend: nothing delivered before the response");
-    const tokens = await base.accountToken.count({ where: { email: unverified, kind: "VERIFY_EMAIL", revokedAt: null } });
-    assert.ok(tokens >= 1, "resend: the unverified address still did its work (token row) before the response");
     await settleAfterResponseForTests();
+    const tokens = await base.accountToken.count({ where: { email: unverified, kind: "VERIFY_EMAIL", revokedAt: null } });
+    assert.ok(tokens >= 1, "resend: the unverified address still did its work (token row after settle)");
     assert.deepEqual(sent.map((m) => `${m.kind}:${m.to}`), [`verify_email:${unverified}`], "resend: mail goes out after the response, to the unverified address only");
 
     await base.accountToken.updateMany({ where: { email: unverified }, data: { sentAt: new Date(Date.now() - 3_600_000 - 1000), revokedAt: new Date() } });

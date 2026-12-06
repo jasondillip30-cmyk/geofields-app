@@ -13,6 +13,7 @@ import type { NextResponse } from "next/server";
 
 import { GET as memberships } from "../src/app/api/account/memberships/route";
 import { POST as login } from "../src/app/api/auth/login/route";
+import { settleAfterResponseForTests } from "../src/lib/after-response";
 import { POST as signup } from "../src/app/api/auth/signup/route";
 import { POST as verifyCode } from "../src/app/api/auth/verify-email/route";
 import { POST as verifyLink } from "../src/app/api/auth/verify-email/link/route";
@@ -45,6 +46,7 @@ async function main() {
     }));
     const set: Record<string, string | undefined> = {};
     for (const c of (res as NextResponse).cookies.getAll()) set[c.name] = c.value;
+    await settleAfterResponseForTests();
     return { status: res.status, body: await res.json(), set };
   };
   const get = async (handler: (r: NextRequest) => Promise<Response>, path: string, session: string) => {
