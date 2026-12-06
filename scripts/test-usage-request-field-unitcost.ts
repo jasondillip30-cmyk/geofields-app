@@ -24,8 +24,8 @@ async function main() {
   );
   assert.match(
     routeSrc,
-    /omitResponseMoneyFields/,
-    "POST 201 must run omitResponseMoneyFields for a requester without inventory:view."
+    /omitResponseMoneyFields|omitMoneyWithoutFinanceView/,
+    "POST 201 must run a money omit (omitResponseMoneyFields or the redesign omitMoneyWithoutFinanceView) for a requester without inventory:view."
   );
   assert.match(
     routeSrc,
