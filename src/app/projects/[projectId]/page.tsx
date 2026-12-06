@@ -2,16 +2,23 @@ import { isoDay, pickCardRows } from "@/lib/billing/rate-history";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { ClearIcon } from "@/components/clear/clear-icon";
+import { ClearPageHeader } from "@/components/clear/page-header";
 import { AccessGate } from "@/components/layout/access-gate";
-import { ProjectFinancialOverview } from "@/components/modules/project-financial-overview";
 import { ProjectCloseAction } from "@/components/modules/project-close-action";
 import { DensityView } from "@/components/layout/density-view";
-import { ProjectSimpleSummary } from "@/components/modules/project-simple-summary";
+import { ProjectSimpleMoney } from "@/components/modules/project-simple-summary";
 import { Card } from "@/components/ui/card";
 import { canAccess } from "@/lib/auth/permissions";
-import { projectOverviewLinks } from "@/lib/project-overview";
+import {
+  holeDepths,
+  metresPerWeek,
+  overviewStatusPill,
+  projectOverviewLinks,
+  recentReportRows
+} from "@/lib/project-overview";
 import { DataTable } from "@/components/ui/table";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, formatNumber } from "@/lib/utils";
 import { requirePagePermission } from "@/lib/auth/page-session";
 import { pageMoneyVisible, projectPageMoney, projectPageQuery } from "@/lib/cost-visibility-pages";
 import { canSeeCosts } from "@/lib/cost-visibility-server";
@@ -19,6 +26,7 @@ import { prisma } from "@/lib/prisma";
 import { formatProjectContractRateDisplay } from "@/lib/project-contract-display";
 import { resolveProjectOperationalStatus, scheduledProjectCloseout } from "@/lib/project-status-policy";
 import { ProjectRecordDrilling } from "./project-record-drilling";
+import { ProjectDetailedGrid } from "./project-detailed-grid";
 import { ProjectShiftGrid } from "./project-shift-grid";
 import { withCompanyRequest } from "@/lib/db/company-context";
 
@@ -76,122 +84,173 @@ async function ProjectWorkspacePage({
 
   const canRecordDrilling = status === "ACTIVE" && Boolean(project.assignedRig || project.backupRig) && canAccess(session.role, "drilling:submit");
   const canManage = canAccess(session.role, "projects:manage");
-  const links = projectOverviewLinks({ projectId: project.id, money: money.visible, canManage });
+  const links = projectOverviewLinks({ projectId: project.id, money: money.visible, canManage, shiftLog: true });
+  const setupHref = links.find((link) => link.key === "setup")?.href ?? null;
+  const statusPill = overviewStatusPill(status);
 
-  // Simple (every phone, and laptops set to Simple): the Profit card first (money only), ONE main action, then a plain list of links.
-  const simple = (
-    <div className="gf-page-stack" data-testid="project-simple">
-      <section>
-        <h2 className="font-display text-2xl font-semibold text-ink-900">{project.name}</h2>
-        <p className="text-sm text-clear-muted">
-          {project.client.name} • {project.location}
-        </p>
-      </section>
-      {money.visible ? (
-        <AccessGate permission="finance:view">
-          <ProjectSimpleSummary projectId={project.id} />
-        </AccessGate>
-      ) : null}
-      {canRecordDrilling ? <ProjectRecordDrilling projectId={project.id} reportsHref={drillingReportsHref} /> : null}
-      <ul className="overflow-hidden rounded-card bg-white shadow-card" data-testid="project-links">
-        {links.map((link) => (
-          <li key={link.key} className="border-b border-clear-hairline/60 last:border-b-0">
-            <Link href={link.href} className="flex min-h-[52px] items-center justify-between px-5 text-base text-clear-text">
-              {link.label}
-              <span aria-hidden className="text-clear-muted">›</span>
-            </Link>
-          </li>
-        ))}
-        <li className="border-t border-clear-hairline/60 px-5 py-3">
-          <Link href="/projects" className="text-sm font-medium text-link underline-offset-2 hover:underline">
-            Back to projects
+  // Scout F-RA8: approved metres, recent reports and holes for the mockup dashboard (no money fields).
+  const overviewReports = await prisma.drillReport.findMany({
+    where: { projectId: project.id },
+    select: {
+      date: true,
+      holeNumber: true,
+      totalMetersDrilled: true,
+      workHours: true,
+      toMeter: true,
+      approvalStatus: true
+    },
+    orderBy: { date: "desc" },
+    take: 200
+  });
+  // Totals over ALL approved reports (the list above is only the newest 200, for the charts and the table).
+  const approvedTotals = await prisma.drillReport.aggregate({
+    where: { projectId: project.id, approvalStatus: "APPROVED" },
+    _sum: { totalMetersDrilled: true, workHours: true },
+    _count: { _all: true }
+  });
+  const metres = Math.round((approvedTotals._sum.totalMetersDrilled ?? 0) * 100) / 100;
+  const hours = approvedTotals._sum.workHours ?? 0;
+  const approvedCount = approvedTotals._count._all;
+  const week = metresPerWeek(overviewReports);
+  const recent = recentReportRows(overviewReports);
+  const holes = holeDepths(overviewReports);
+  const rigs = [project.assignedRig?.rigCode, project.backupRig?.rigCode].filter((code): code is string => Boolean(code));
+  // Mockup tile text: "$790/m" rather than the setup page's "$790.00 / meter".
+  const rateLabel = money.visible ? formatProjectContractRateDisplay(project).replace(" / meter", "/m").replace(" / day", "/day") : null;
+
+  const recordPhone = canRecordDrilling ? (
+    <ProjectRecordDrilling projectId={project.id} reportsHref={drillingReportsHref} variant="phone" />
+  ) : null;
+
+  const linksCard = (
+    <ul className="cl-card overflow-hidden">
+      {links.map((link) => (
+        <li key={link.key} className="border-b border-clear-hairline/60 last:border-b-0">
+          <Link href={link.href} className="flex min-h-[52px] items-center justify-between px-5 text-[16px] text-clear-text">
+            {link.label}
+            <ClearIcon name="chev" size={18} className="text-clear-muted" />
           </Link>
         </li>
-      </ul>
-      {status !== "COMPLETED" ? <ProjectCloseAction projectId={project.id} /> : null}
+      ))}
+    </ul>
+  );
+
+  const header = (
+    <ClearPageHeader
+      title={project.name}
+      eyebrow={
+        <Link href="/projects" className="cl-hit inline-flex min-h-[44px] items-center gap-1 lg:hidden">
+          Projects <ClearIcon name="chev" size={14} /> {project.client.name}
+        </Link>
+      }
+      sub={
+        <>
+          <span className="hidden lg:inline">{project.client.name} · {project.location} · {statusPill.label}</span>
+          <span className="inline-flex items-center gap-1.5 lg:hidden">
+            {project.location}
+            <span aria-hidden className={`ml-1 inline-block h-2 w-2 rounded-full ${statusPill.tone === "green" ? "bg-[#34C759]" : "bg-[#C7C7CC]"}`} />
+            {statusPill.label}
+          </span>
+        </>
+      }
+      action={canRecordDrilling ? <ProjectRecordDrilling projectId={project.id} reportsHref={drillingReportsHref} variant="header" /> : null}
+      dates={false}
+    />
+  );
+
+  // Simple (every phone, and laptops set to Simple): profit + budget + links, or a metres card when money is off. ONE main action sits in the header (laptop) / full width (phone).
+  const simple = (
+    <div className="gf-page-stack" data-testid="project-simple">
+      {header}
+      {recordPhone}
+      {money.visible ? (
+        <AccessGate permission="finance:view">
+          <ProjectSimpleMoney
+            projectId={project.id}
+            metres={metres}
+            rateLabel={rateLabel ?? "-"}
+            setupHref={setupHref}
+            links={<nav aria-label="Project links" data-testid="project-links">{linksCard}</nav>}
+          />
+        </AccessGate>
+      ) : (
+        <>
+          <section aria-label="Metres drilled" data-testid="project-metres-card" className="cl-card p-6">
+            <p className="cl-cap">Metres drilled</p>
+            <p className="cl-num mt-1 text-[40px] font-semibold leading-tight">{formatNumber(metres)} m</p>
+            <p className="cl-sub mt-1">{formatNumber(approvedCount)} approved report{approvedCount === 1 ? "" : "s"} · {hours.toFixed(1)} hours</p>
+          </section>
+          <nav aria-label="Project links" data-testid="project-links">{linksCard}</nav>
+        </>
+      )}
     </div>
   );
 
-  // Detailed (laptop only): the full overview, as before. It reads the same money decision (`money`), so costs OFF means no money here either.
+  // Detailed (laptop only): the mockup dashboard grid, then project details / billing / shift log / End project early behind More details.
   const detailed = (
-      <div className="gf-page-stack" data-testid="project-detailed">
-        <section className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-display text-2xl font-semibold text-ink-900">{project.name}</h2>
-            <p className="text-sm text-clear-muted">
-              {project.client.name} • {project.location}
-            </p>
-          </div>
-          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            {canRecordDrilling ? <ProjectRecordDrilling projectId={project.id} reportsHref={drillingReportsHref} /> : null}
-            <Link href={spendingHref} className="gf-btn-secondary">
-              Open Spending
-            </Link>
-            <Link href={drillingReportsHref} className="gf-btn-secondary">
-              Open Drilling reports
-            </Link>
-            {canManage ? (
-              <Link href={`/projects/setup?editProjectId=${project.id}`} className="gf-btn-secondary">
-                Edit project setup
-              </Link>
-            ) : null}
-            {status !== "COMPLETED" && <ProjectCloseAction projectId={project.id} />}
-            <Link href="/projects" className="text-sm font-medium text-link underline-offset-2 hover:underline">
-              Back to projects
-            </Link>
-          </div>
-        </section>
-
-        {money.visible ? (
-          <AccessGate permission="finance:view">
-            <ProjectFinancialOverview projectId={project.id} contractRate={money.primaryContractRate} />
+    <div className="gf-page-stack" data-testid="project-detailed">
+      {header}
+      <ProjectDetailedGrid
+        projectId={project.id}
+        money={money.visible}
+        rateLabel={money.visible ? rateLabel : null}
+        metres={metres}
+        hours={hours}
+        reportCount={approvedCount}
+        week={week}
+        recent={recent}
+        holes={holes}
+        rigs={rigs}
+        reportsHref={drillingReportsHref}
+      />
+      <details className="cl-card p-5">
+        <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">More details</summary>
+        <div className="mt-4 grid gap-4">
+          <AccessGate permission="drilling:view">
+            <ProjectShiftGrid key={project.id} projectId={project.id} reportsHref={drillingReportsHref} />
           </AccessGate>
-        ) : null}
-
-        <AccessGate permission="drilling:view">
-          <ProjectShiftGrid key={project.id} projectId={project.id} reportsHref={drillingReportsHref} />
-        </AccessGate>
-
-        <Card title="Project details">
-          <DataTable
-            compact
-            columns={["Detail", "Value"]}
-            rows={[
-              ["Project", project.name],
-              ["Client", project.client.name],
-              ["Site / location", project.location || "-"],
-              ["Project status", formatStatus(status)],
-              ["Assigned rig", project.assignedRig?.rigCode || "Unassigned"],
-              ["Backup rig", project.backupRig?.rigCode || "Unassigned"],
-              ["Project type", formatProjectType(project.contractType)],
-              ...(money.visible ? [["Contract rate", formatProjectContractRateDisplay(project)]] : []), // no placeholder dollar row for a viewer without money access
-              ["Start date", formatDate(project.startDate)],
-              ["Scheduled end date", project.endDate ? formatDate(project.endDate) : "-"],
-              ...(closedAt ? [["Closed on", formatDate(closedAt)]] : []),
-              ["Description", project.description || "-"]
-            ]}
-          />
-        </Card>
-
-        <Card title="Active billing setup">
-          {project.billingRateItems.length > 0 ? (
+          <Card title="Project details">
             <DataTable
               compact
-              columns={money.visible ? ["Line", "Stage / Depth", "Unit", "Rate"] : ["Line", "Stage / Depth", "Unit"]}
-              rows={project.billingRateItems.map((line) => [
-                line.label || line.itemCode,
-                formatStageDepth(line.drillingStageLabel, line.depthBandStartM, line.depthBandEndM),
-                line.unit,
-                ...(money.visible ? [formatCurrency(money.rateOf(line) ?? 0)] : [])
-              ])}
+              columns={["Detail", "Value"]}
+              rows={[
+                ["Project", project.name],
+                ["Client", project.client.name],
+                ["Site / location", project.location || "-"],
+                ["Project status", statusPill.label],
+                ["Assigned rig", project.assignedRig?.rigCode || "Unassigned"],
+                ["Backup rig", project.backupRig?.rigCode || "Unassigned"],
+                ["Project type", formatProjectType(project.contractType)],
+                ...(money.visible ? [["Contract rate", formatProjectContractRateDisplay(project)]] : []), // no placeholder dollar row for a viewer without money access
+                ["Start date", formatDate(project.startDate)],
+                ["Scheduled end date", project.endDate ? formatDate(project.endDate) : "-"],
+                ...(closedAt ? [["Closed on", formatDate(closedAt)]] : []),
+                ["Description", project.description || "-"]
+              ]}
             />
-          ) : (
-            <p className="text-sm text-ink-600">
-              No active billing lines are configured for this project yet.
-            </p>
-          )}
-        </Card>
-      </div>
+          </Card>
+          <Card title="Active billing setup">
+            {project.billingRateItems.length > 0 ? (
+              <DataTable
+                compact
+                columns={money.visible ? ["Line", "Stage / Depth", "Unit", "Rate"] : ["Line", "Stage / Depth", "Unit"]}
+                rows={project.billingRateItems.map((line) => [
+                  line.label || line.itemCode,
+                  formatStageDepth(line.drillingStageLabel, line.depthBandStartM, line.depthBandEndM),
+                  line.unit,
+                  ...(money.visible ? [formatCurrency(money.rateOf(line) ?? 0)] : [])
+                ])}
+              />
+            ) : (
+              <p className="text-sm text-ink-600">
+                No active billing lines are configured for this project yet.
+              </p>
+            )}
+          </Card>
+          {status !== "COMPLETED" ? <ProjectCloseAction projectId={project.id} /> : null}
+        </div>
+      </details>
+    </div>
   );
 
   return (
@@ -239,14 +298,6 @@ function formatDepthBand(startM: number | null, endM: number | null) {
     return `${start}m+`;
   }
   return `Up to ${end}m`;
-}
-
-function formatStatus(value: string) {
-  return value
-    .toLowerCase()
-    .split("_")
-    .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : part))
-    .join(" ");
 }
 
 function formatDate(value: Date) {

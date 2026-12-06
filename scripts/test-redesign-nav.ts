@@ -155,7 +155,8 @@ assert.equal(isClearPage("/plod"), true);
 assert.equal(isClearPage("/approvals"), true);
 assert.equal(isClearPage("/spending/profit"), true);
 assert.equal(isClearPage("/projects"), true);
-assert.equal(isClearPage("/projects/abc"), false);
+assert.equal(isClearPage("/projects/abc"), true); // Scout F-RA8: the project overview draws its own mockup header
+assert.equal(isClearPage("/projects/setup"), false);
 assert.equal(isClearPage("/spending"), false);
 assert.match(readFileSync("src/components/layout/app-shell.tsx", "utf8"), /clearPage \? null : \(\s*<Topbar/);
 assert.match(sidebar, /clearSidebarNav\(/, "the sidebar renders the mockup groups");

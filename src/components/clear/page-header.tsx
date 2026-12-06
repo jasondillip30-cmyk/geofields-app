@@ -16,6 +16,7 @@ export function ClearPageHeader({
   controls = true,
   dates = true,
   viewSwitch = true,
+  action,
   className
 }: {
   title: ReactNode;
@@ -25,6 +26,8 @@ export function ClearPageHeader({
   controls?: boolean;
   dates?: boolean;
   viewSwitch?: boolean;
+  /** The page's one main action (laptop only, left of the controls; phones place their own full-width button). */
+  action?: ReactNode;
   className?: string;
 }) {
   return (
@@ -40,7 +43,12 @@ export function ClearPageHeader({
         <h1 className="cl-h-large">{title}</h1>
         {sub ? <div className="cl-sub mt-0.5">{sub}</div> : null}
       </div>
-      {controls ? <HeaderControls dates={dates} viewSwitch={viewSwitch} /> : null}
+      {action || controls ? (
+        <div className="flex shrink-0 items-center gap-3">
+          {action ? <div className="hidden lg:block">{action}</div> : null}
+          {controls ? <HeaderControls dates={dates} viewSwitch={viewSwitch} /> : null}
+        </div>
+      ) : null}
     </div>
   );
 }

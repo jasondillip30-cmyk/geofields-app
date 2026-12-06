@@ -4,8 +4,15 @@ import { formatCurrency } from "@/lib/utils";
 
 export const CLEAR_CATEGORY_COLOURS = ["#0071E3", "#7DB7F2", "#34C759", "#FF9F0A", "#AF52DE", "#C7C7CC"];
 
-export function ClearAreaChart({ values, width = 700, height = 200, pad = 6 }: { values: number[]; width?: number; height?: number; pad?: number }) {
-  if (values.length === 0) return <div className="cl-sub flex items-center justify-center" style={{ height }}>No profit recorded yet</div>;
+export function ClearAreaChart({
+  values,
+  width = 700,
+  height = 200,
+  pad = 6,
+  label = "Profit over time",
+  emptyText = "No profit recorded yet"
+}: { values: number[]; width?: number; height?: number; pad?: number; label?: string; emptyText?: string }) {
+  if (values.length === 0) return <div className="cl-sub flex items-center justify-center" style={{ height }}>{emptyText}</div>;
   const series = values.length === 1 ? [0, values[0]] : values;
   const max = Math.max(...series, 0) * 1.1 || 1;
   const min = Math.min(...series, 0);
@@ -17,7 +24,7 @@ export function ClearAreaChart({ values, width = 700, height = 200, pad = 6 }: {
   const fill = `${pad},${base.toFixed(1)} ${line} ${width - pad},${base.toFixed(1)}`;
   const last = pts[pts.length - 1];
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="none" role="img" aria-label="Profit over time">
+    <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="none" role="img" aria-label={label}>
       <defs>
         <linearGradient id="clear-area-fill" x1="0" x2="0" y1="0" y2="1">
           <stop offset="0" stopColor="#0071E3" stopOpacity=".22" />
@@ -57,12 +64,12 @@ export function ClearBarsChart({ a, b, labels, width = 380, height = 150 }: { a:
   );
 }
 
-export function ClearDonut({ parts, size = 130 }: { parts: Array<{ share: number; colour: string }>; size?: number }) {
+export function ClearDonut({ parts, size = 130, label = "Expenses by category" }: { parts: Array<{ share: number; colour: string }>; size?: number; label?: string }) {
   const r = size / 2 - 14;
   const c = 2 * Math.PI * r;
   let offset = 0;
   return (
-    <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} role="img" aria-label="Expenses by category" className="shrink-0">
+    <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} role="img" aria-label={label} className="shrink-0">
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#EDEDF0" strokeWidth={18} />
       {parts.map((part, i) => {
         const length = (c * Math.max(0, part.share)) / 100;

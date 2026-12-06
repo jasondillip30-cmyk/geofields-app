@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useEffect, useState, type ReactNode } from "react";
 
-import { Badge } from "@/components/ui/badge";
 import { budgetStatusLine } from "@/lib/project-overview";
 import type { ProjectBudgetHealth } from "@/lib/project-budget-health";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, formatNumber } from "@/lib/utils";
 
 interface Summary {
   budgetHealth?: ProjectBudgetHealth;
@@ -13,11 +13,24 @@ interface Summary {
 }
 
 /**
- * Simple project overview: the Profit card (Profit hero, then Revenue and Expenses) and the budget check as one status line.
- * The server mounts this ONLY when money is visible for the viewer (finance:view AND costs ON); it fetches the same summary the Detailed card uses.
- * Until the figures arrive it shows a neutral loading line, never a $0.
+ * Simple project overview with money (mockups round1 after/project-simple-desktop.png and project-phone.png):
+ * the "Profit so far" card (profit, Revenue · Expenses · margin, Metres drilled and Contract rate tiles), the Budget check card, then the links.
+ * The server mounts this ONLY when money is visible for the viewer (finance:view AND costs ON). Until the figures arrive it shows
+ * a neutral loading line, never a $0.
  */
-export function ProjectSimpleSummary({ projectId }: { projectId: string }) {
+export function ProjectSimpleMoney({
+  projectId,
+  metres,
+  rateLabel,
+  setupHref,
+  links
+}: {
+  projectId: string;
+  metres: number;
+  rateLabel: string;
+  setupHref: string | null;
+  links: ReactNode;
+}) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -32,32 +45,63 @@ export function ProjectSimpleSummary({ projectId }: { projectId: string }) {
     };
   }, [projectId]);
 
-  if (failed) return <section className="rounded-card bg-white p-5 shadow-card text-sm text-clear-muted">Profit is unavailable right now.</section>;
-  if (!summary) return <section className="rounded-card bg-white p-5 shadow-card text-sm text-clear-muted">Loading profit...</section>;
+  const status = summary ? budgetStatusLine(summary.budgetHealth) : null;
+  const profit = summary?.totals.netCashFlow ?? 0;
+  const revenue = summary?.totals.income ?? 0;
+  const margin = revenue > 0 ? (profit / revenue) * 100 : null;
 
-  const status = budgetStatusLine(summary.budgetHealth);
-  const profit = summary.totals.netCashFlow;
   return (
-    <section aria-label="Profit" data-testid="simple-profit-card" className="rounded-card bg-white p-5 shadow-card">
-      <p className="text-sm font-medium text-clear-muted">Profit</p>
-      <p className={`mt-1 text-4xl font-semibold tabular-nums tracking-tight ${profit >= 0 ? "text-clear-text" : "text-[#d70015]"}`}>{formatCurrency(profit)}</p>
-      <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
-        <div>
-          <dt className="text-clear-muted">Revenue</dt>
-          <dd className="font-semibold tabular-nums text-clear-text">{formatCurrency(summary.totals.income)}</dd>
+    <div className="grid gap-[18px] lg:grid-cols-[1.6fr_1fr]">
+      <section aria-label="Profit so far" data-testid="simple-profit-card" className="cl-card p-6 lg:p-7">
+        <p className="cl-cap">Profit so far</p>
+        {failed ? (
+          <p className="cl-sub mt-3">Profit is unavailable right now.</p>
+        ) : !summary ? (
+          <p className="cl-sub mt-3">Loading profit...</p>
+        ) : (
+          <>
+            <p className={`cl-num mt-1 text-[40px] font-semibold leading-tight tracking-tight lg:text-[56px] ${profit >= 0 ? "text-clear-text" : "text-[#c4261c]"}`}>
+              {formatCurrency(profit)}
+            </p>
+            <p className="cl-sub mt-1">
+              Revenue {formatCurrency(revenue)} · Expenses {formatCurrency(summary.totals.expenses)}
+              {margin !== null ? (
+                <span className="hidden lg:inline">
+                  {" · "}
+                  <span className={margin >= 0 ? "font-semibold text-[#1f8a3b]" : "font-semibold text-[#c4261c]"}>{margin.toFixed(1)}% margin</span>
+                </span>
+              ) : null}
+            </p>
+          </>
+        )}
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          <div className="cl-tile">
+            <p className="cl-cap"><span className="lg:hidden">Metres</span><span className="hidden lg:inline">Metres drilled</span></p>
+            <p className="cl-num mt-0.5 text-[22px] font-semibold">{formatNumber(metres)} m</p>
+          </div>
+          <div className="cl-tile">
+            <p className="cl-cap"><span className="lg:hidden">Rate</span><span className="hidden lg:inline">Contract rate</span></p>
+            <p className="cl-num mt-0.5 text-[22px] font-semibold">{rateLabel}</p>
+          </div>
         </div>
-        <div>
-          <dt className="text-clear-muted">Expenses</dt>
-          <dd className="font-semibold tabular-nums text-clear-text">{formatCurrency(summary.totals.expenses)}</dd>
-        </div>
-      </dl>
-      {status ? (
-        <p className="mt-4 flex flex-wrap items-center gap-2 border-t border-clear-hairline/60 pt-3 text-sm text-clear-text" data-testid="budget-status-line">
-          <span className="font-medium">Budget check</span>
-          <Badge tone={status.tone}>{status.label}</Badge>
-          <span className="text-clear-muted">{status.text}</span>
-        </p>
-      ) : null}
-    </section>
+      </section>
+      <div className="grid content-start gap-[18px]">
+        {status ? (
+          <section aria-label="Budget check" data-testid="budget-status-line" className="cl-card p-5">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="cl-h-title text-[17px] lg:text-[20px]">Budget check</h2>
+              <span className={`cl-pill ${status.tone === "slate" ? "" : status.tone}`}>{status.label}</span>
+            </div>
+            <p className="cl-sub mt-1">{status.text}</p>
+            {setupHref ? (
+              <Link href={setupHref} className="cl-btn light mt-3 hidden lg:inline-flex">
+                Review project setup
+              </Link>
+            ) : null}
+          </section>
+        ) : null}
+        {links}
+      </div>
+    </div>
   );
 }
