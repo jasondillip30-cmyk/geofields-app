@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { omitResponseMoneyFields } from "@/lib/auth/response-money";
 import { loadWorkflowSettingsForDecision } from "@/lib/app-settings/read";
 import { canDecideDrillingReport, canUseElevatedDrillingEdit } from "@/lib/auth/approval-policy";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
@@ -160,7 +161,7 @@ async function handlePOST(
   if ("message" in updated) {
     return NextResponse.json({ message: updated.message }, { status: 409 });
   }
-  return NextResponse.json({ data: updated });
+  return NextResponse.json(omitResponseMoneyFields({ data: updated }, auth.session.role));
 }
 
 function parseAction(value: string): StatusAction | null {

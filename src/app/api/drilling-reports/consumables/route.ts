@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { omitResponseMoneyFields } from "@/lib/auth/response-money";
 import { isUserAssignedToProject } from "@/lib/auth/field-project-assignment";
 import { canAccess } from "@/lib/auth/permissions";
 import { buildProjectConsumablesPool } from "@/lib/project-consumables-pool";
@@ -39,7 +40,7 @@ async function handleGET(request: NextRequest) {
     excludeDrillReportId
   });
 
-  return NextResponse.json({ data: rows });
+  return NextResponse.json(omitResponseMoneyFields({ data: rows }, auth.session.role));
 }
 
 export const GET = withCompanyRequest(handleGET);
