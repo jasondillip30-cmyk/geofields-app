@@ -490,3 +490,17 @@ export async function reserveInvoiceRequest(keys: { company: string; ip: string 
   if (keys.ip) caps.set(keys.ip, INVOICE_REQUEST_THROTTLE.maxPerIp);
   return reserveThrottleKeys(caps, INVOICE_REQUEST_THROTTLE.windowMs, INVOICE_REQUEST_THROTTLE.windowMs, random);
 }
+
+/** Give back a reserved slot when the request was not accepted (409 already-open, or another refusal). */
+export async function releaseInvoiceRequest(keys: { company: string; ip: string | null }) {
+  const hashes = [keys.company, ...(keys.ip ? [keys.ip] : [])].sort();
+  if (hashes.length === 0) return;
+  await unscopedPrisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "keyHash" FROM "LoginThrottle" WHERE "keyHash" = ANY(${hashes}::text[]) ORDER BY "keyHash" FOR UPDATE`;
+    await tx.$executeRaw`
+      UPDATE "LoginThrottle" SET
+        "failures" = GREATEST("failures" - 1, 0),
+        "updatedAt" = (now() AT TIME ZONE 'UTC')
+      WHERE "keyHash" = ANY(${hashes}::text[]) AND "failures" > 0`;
+  });
+}

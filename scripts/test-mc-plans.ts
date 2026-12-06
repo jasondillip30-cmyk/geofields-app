@@ -116,12 +116,21 @@ async function main() {
     assert.equal(invoice.status, 201, await invoice.clone().text());
     const invoice2 = await requestInvoiceRoute(fx.req("/api/plans/request-invoice", tAdmin, "POST", { planCode: "professional", interval: "annual" }));
     assert.equal(invoice2.status, 409, "one open invoice request per company: " + (await invoice2.clone().text()));
+    for (let i = 0; i < 5; i += 1) {
+      const again = await requestInvoiceRoute(fx.req("/api/plans/request-invoice", tAdmin, "POST", { planCode: "professional", interval: "annual" }));
+      assert.equal(again.status, 409, "repeat open-request refusals stay 409: " + (await again.clone().text()));
+    }
+    await base.invoiceRequest.updateMany({ where: { companyId: acme, status: "open" }, data: { status: "paid" } });
+    const after409s = await requestInvoiceRoute(fx.req("/api/plans/request-invoice", tAdmin, "POST", { planCode: "professional", interval: "annual" }));
+    assert.equal(after409s.status, 201, "409 refusals must not consume invoice throttle slots: " + (await after409s.clone().text()));
     const mine = await (await import("../src/app/api/plans/request-invoice/route")).GET(fx.req("/api/plans/request-invoice", tAdmin));
     assert.equal(mine.status, 200, await mine.clone().text());
     const mineBody = await mine.json();
-    assert.equal(mineBody.data.length, 1);
+    assert.equal(mineBody.data.length, 2, "settings lists the resolved request and the new open one");
     assert.equal(mineBody.data[0].status, "open");
-    assert.equal(mineBody.data[0].planCode, "starter");
+    assert.equal(mineBody.data[0].planCode, "professional");
+    assert.equal(mineBody.data[1].status, "paid");
+    assert.equal(mineBody.data[1].planCode, "starter");
     const keys = invoiceRequestThrottleKeys({ companyId: acme, ip: "203.0.113.9" });
     let allowed = 0;
     while (allowed < 20 && (await reserveInvoiceRequest(keys))) allowed += 1;
