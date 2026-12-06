@@ -361,6 +361,14 @@ async function main() {
     const pBad = await patch(keepId, body({ holeNumber: keepRow.holeNumber, standbyHours: -1 }));
     assert.equal(pBad.status, 400, "a negative is still refused");
 
+    // ---- F-SS2, in the app: a report line with a retired hour name is refused with a message that points at the new items ----
+    const oldName = await call(admin.id, "/api/drilling-reports", reports.POST as never, {}, "POST", body({ billableLines: [{ itemCode: "PACK_MOVE_SET", unit: "hour", quantity: 2 }] }));
+    assert.equal(oldName.status, 400);
+    assert.match(String(oldName.body!.message), /Use SETUP_HOURS .* or STANDBY_HOURS/, "the rejection names SETUP_HOURS / STANDBY_HOURS");
+    const unknown = await call(admin.id, "/api/drilling-reports", reports.POST as never, {}, "POST", body({ billableLines: [{ itemCode: "SOMETHING_ELSE", unit: "hour", quantity: 2 }] }));
+    assert.equal(unknown.status, 400);
+    assert.doesNotMatch(String(unknown.body!.message), /SETUP_HOURS/, "an unrelated unknown code gets no hint");
+
     // ---- composite FK / tenant gates unchanged (no table, no tenant column, no FK was added) ----
     const gates = (await evaluateGates(base)).gates;
     const g1 = gates.find((g) => g.gate.startsWith("G1"))!;

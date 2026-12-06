@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import type { ScopedPrismaClient, ScopedTransactionClient } from "@/lib/db/scoped-prisma";
 import { isoDay, pickCardRows } from "@/lib/billing/rate-history";
+import { legacyOperationalCodeHint } from "@/lib/billing/operational-lines";
 
 export interface DrillReportBillableLineInput {
   itemCode: string;
@@ -128,7 +129,7 @@ export async function validateDrillReportBillableLinesForProject(
     if (!rateCardItem) {
       return {
         lines: [],
-        error: `Billable item ${line.itemCode} is not active for this project's billing setup.`
+        error: `Billable item ${line.itemCode} is not active for this project's billing setup.${legacyOperationalCodeHint(line.itemCode) ? " Use SETUP_HOURS (pack / move / set-up) or STANDBY_HOURS (standby) instead." : ""}`
       };
     }
 

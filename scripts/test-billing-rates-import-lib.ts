@@ -104,6 +104,15 @@ p = buildRatePlan(sheet([R({ itemCode: "SETUP_HOURS", unit: "hr", rate: "80" }),
 assert.deepEqual([p.errors.length, p.unitReview.length, p.toAddRates.map((a) => [a.itemCode, a.unit, a.unitRate])], [0, 0, [["SETUP_HOURS", "hour", "80"], ["STANDBY_HOURS", "hour", "120"]]], "SETUP_HOURS and STANDBY_HOURS rows plan as hour lines with their built-in labels");
 p = buildRatePlan(sheet([R({ itemCode: "SETUP_HOURS", unit: "move", rate: "80" })]), existing());
 assert.deepEqual([p.unitReview, p.toAddRates.length], [[{ row: "r0001", itemCode: "SETUP_HOURS" }], 0], "a per-move unit on SETUP_HOURS is REVIEW, not written");
+// F-SS2 (Scout): the older names are refused with a message that points at the new items, and nothing is planned
+for (const [code, to] of [["STANDBY", "STANDBY_HOURS"], ["stand-by", "STANDBY_HOURS"], ["Standby", "STANDBY_HOURS"], ["STANDBY_HRS", "STANDBY_HOURS"], ["standby time", "STANDBY_HOURS"], ["PACK_MOVE_SET", "SETUP_HOURS"], ["pack/move/set", "SETUP_HOURS"], ["Pack Move Set Up", "SETUP_HOURS"], ["SET_UP_HOURS", "SETUP_HOURS"], ["setup", "SETUP_HOURS"], ["PACK_MOVE", "SETUP_HOURS"]] as const) {
+  p = buildRatePlan(sheet([R({ itemCode: code, unit: "hr", rate: "30" })]), existing());
+  assert.equal(p.errors.length, 1, `${code} is refused`);
+  assert.match(p.errors[0].message, new RegExp(`retired name: use ${to}`), `${code} points at ${to}`);
+  assert.deepEqual([p.toAddRates.length, p.exists.length, p.unitReview.length], [0, 0, 0], `${code}: nothing planned`);
+}
+p = buildRatePlan(sheet([R({ itemCode: "STANDBY_NIGHT", label: "Night standby", unit: "hr", rate: "30" }), R({ row: "r0002", itemCode: "SETUP_HOURS", unit: "hr", rate: "80" })]), existing());
+assert.deepEqual([p.errors.length, p.toAddRates.map((a) => a.itemCode)], [0, ["STANDBY_NIGHT", "SETUP_HOURS"]], "only the retired names are refused: a different custom code and the canonical item still plan");
 p = buildRatePlan(sheet([R({ itemCode: "custom charge", label: "Custom charge", unit: "each", rate: "12.5" })]), existing());
 assert.deepEqual([p.toAddRates[0].itemCode, p.toAddRates[0].unit, p.toAddRates[0].sortOrder], ["CUSTOM_CHARGE", "each", 1000], "custom codes are allowed with any known unit");
 p = buildRatePlan(sheet([R({ itemCode: "METER_DRILLED_0_50", label: "Stage 1", depthFrom: "0", depthTo: "50", stage: "Stage 1" })]), existing());

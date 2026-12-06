@@ -17,6 +17,7 @@
 // - No invoice, subscription, payment, revenue, client or project row is ever planned.
 import { createHash } from "node:crypto";
 import { canonicalUnit, toDec } from "../../../src/lib/billing/summary-billable";
+import { legacyOperationalCodeHint } from "../../../src/lib/billing/operational-lines";
 import { BILLABLE_ITEM_TEMPLATES } from "../../../src/app/projects/setup/project-setup-types";
 import { labelKey, normalizeLabel, parseIsoDate, validateName } from "../seed-master/text";
 import type { ContractValues, Existing, FxQuote, RateRow, RateSheet } from "./types";
@@ -169,6 +170,8 @@ export function buildRatePlan(sheet: RateSheet, existing: Existing): RatePlan {
     if (r.contractType || r.ratePerM || r.dayRate || r.lumpSum || r.estMetres || r.estDays) { err(r.row, "a rate row must leave the contract columns empty (use a separate contract row)"); return; }
     const itemCode = normCode(r.itemCode);
     if (!itemCode || itemCode.length > 60) { err(r.row, "item_code is empty or too long"); return; }
+    const legacyHint = legacyOperationalCodeHint(itemCode); // F-SS2: STANDBY / PACK_MOVE_SET and variants are refused, nothing written
+    if (legacyHint) { err(r.row, legacyHint); return; }
     const tpl = templateFor(itemCode);
     const label = normalizeLabel(r.label) || tpl?.label || "";
     const labelProblem = validateName(label, 80);

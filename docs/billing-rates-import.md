@@ -54,3 +54,6 @@ until it is; the converter and provenance storage are covered by tests with an i
 - stdout: counts and row ids only (no names, no amounts).
 
 Tests: `scripts/test-billing-rates-import-lib.ts` (pure), `scripts/test-mc-billing-rates-import-db.ts` (Postgres).
+
+## Retired hour names are refused (F-SS2)
+A rate row whose `item_code` is STANDBY, PACK_MOVE_SET or a variant (`stand-by`, `standby time`, `STANDBY_HRS`, `pack/move/set`, `SET_UP_HOURS`, `setup`, `PACK_MOVE` ...) is an **error** (the whole sheet is blocked, nothing is written): `item_code X is a retired name: use STANDBY_HOURS (unit hour)` or `... use SETUP_HOURS (unit hour)`. Reason: pricing reads the canonical items first, so an imported older name would be silently ignored. Lines an older project already has with those names still price. The drill-report line check says the same when a report line uses a retired name that is not on the project's rate card. Tests: `test-billing-rates-import-lib`, `test-mc-billing-rates-import-db`, `test-mc-setup-standby-billing-db`.

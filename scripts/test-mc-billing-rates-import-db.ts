@@ -155,6 +155,17 @@ async function main() {
     await assert.rejects(apply(sheetNew, ratesSignOff(SHA("d"), dry4), SHA("d")), SignOffMismatchError, "stale: the line appeared after the dry run");
     await base.projectBillingRateItem.deleteMany({ where: { projectId: cliPit.id } });
 
+    // ---- F-SS2: the retired hour names are refused through the real dry run + apply; nothing is written ----
+    for (const code of ["STANDBY", "stand-by", "PACK_MOVE_SET"]) {
+      const sheetOld = sheetA([R({ project: "Cli Rate Pit", itemCode: code, unit: "hr", rate: "30" })]);
+      const dryOld = await asA(() => dryRunRateSheet(db, sheetOld));
+      assert.equal(dryOld.errors.length, 1, `${code}: the dry run reports an error`);
+      assert.match(dryOld.errors[0].message, /retired name: use (STANDBY_HOURS|SETUP_HOURS)/, `${code}: the message names the new item`);
+      assert.equal(dryOld.toAddRates.length, 0);
+      await assert.rejects(apply(sheetOld, ratesSignOff(SHA("ss2"), dryOld), SHA("ss2")), RatePlanBlockedError, `${code}: execute refuses the sheet`);
+      assert.deepEqual(await counts(), after1, `${code}: nothing written, nothing audited`);
+    }
+
     // ---- non-USD: withheld without an FX source; stored with provenance when one is wired ----
     const tzs = sheetA([R({ project: "Cli Rate Pit", itemCode: "SURVEY", unit: "each", rate: "230000", currency: "TZS" }), C({ project: "Cli Rate Pit", currency: "TZS", ratePerM: "195500" })]);
     const heldPlan = await asA(() => dryRunRateSheet(db, tzs));

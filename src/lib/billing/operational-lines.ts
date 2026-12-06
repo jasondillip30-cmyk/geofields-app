@@ -151,3 +151,17 @@ export function parseSetupHours(raw: unknown, fallback: number): { value: number
 export function parseStandbyHours(raw: unknown, fallback = 0): { value: number; error: string | null } {
   return parseHoursField(raw, fallback, "Standby hours");
 }
+
+/**
+ * F-SS2 (Scout): the older spellings of the two hour items (STANDBY, PACK_MOVE_SET, stand-by, SET_UP_HOURS ...) are NOT accepted when a rate is IMPORTED any more: pricing
+ * would silently ignore them next to STANDBY_HOURS / SETUP_HOURS, so the operator would think a rate was loaded that never prices. Returns the message to show, or null
+ * when the code is fine. Existing lines on a project with an older name still price (see OPERATIONAL_FAMILIES); this only stops new ones from being written.
+ */
+export function legacyOperationalCodeHint(rawCode: string): string | null {
+  const code = String(rawCode ?? "").trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
+  const key = code.replace(/_/g, "");
+  if (code === "SETUP_HOURS" || code === "STANDBY_HOURS") return null;
+  if (/^STANDBY(HOURS|HRS|TIME)?$/.test(key)) return `item_code ${code} is a retired name: use STANDBY_HOURS (unit hour) for standby time.`;
+  if (/^(PACK(AND)?MOVE(AND)?SET(UP)?|PACKMOVE|SETUP)(HOURS|HRS|TIME)?$/.test(key)) return `item_code ${code} is a retired name: use SETUP_HOURS (unit hour) for pack / move / set-up time.`;
+  return null;
+}
