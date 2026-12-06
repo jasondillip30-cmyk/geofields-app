@@ -123,6 +123,24 @@ async function main() {
     assert.equal(forcedDry.forced, true);
     assert.equal((await base.company.findUniqueOrThrow({ where: { id: "cmp_geofields" } })).status, "ACTIVE", "even --force is a dry run until --apply");
 
+    // Unsuspend locks the company row and only updates a still-SUSPENDED company (Sentinel 3a).
+    const raced = await fx.company("cmp_sc_unsuspend_race", "Unsuspend Race Co");
+    await base.company.update({ where: { id: raced }, data: { status: "SUSPENDED", lockedReason: "MANUAL", lockedAt: new Date() } });
+    const locker = base.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Company" WHERE id = ${raced} FOR UPDATE`;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await tx.company.update({ where: { id: raced }, data: { status: "DELETED" } });
+    });
+    const unsuspender = (async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return unsuspendCompany(base, { company: raced, reason: "should not win", apply: true, force: false });
+    })();
+    const racedResults = await Promise.allSettled([locker, unsuspender]);
+    assert.equal(racedResults[0].status, "fulfilled", "the concurrent status change must complete");
+    assert.equal(racedResults[1].status, "rejected", "unsuspend must not change a company that is no longer SUSPENDED");
+    assert.equal((await base.company.findUniqueOrThrow({ where: { id: raced } })).status, "DELETED");
+    assert.equal(await base.auditLog.count({ where: { companyId: raced, action: "company_unsuspended" } }), 0);
+
     const old = await fx.company("cmp_sc_old", "Old Co");
     await base.$executeRawUnsafe(`UPDATE "Company" SET "createdAt" = now() - interval '2 days' WHERE id = $1`, old);
     const today = await listCompaniesCreatedSince(base, new Date(Date.now() - 24 * 60 * 60 * 1000));

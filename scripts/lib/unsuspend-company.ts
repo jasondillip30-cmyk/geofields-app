@@ -6,6 +6,7 @@
 // (break-glass; still needs Jason's approval on prod).
 import type { PrismaClient } from "@prisma/client";
 
+import { lockCompanyRow } from "../../src/lib/db/lock-company";
 import { isCompanyPlansEnabled } from "../../src/lib/feature-flags";
 import { planLockAfterUnsuspend, type CompanyPlanSnapshot } from "../../src/lib/plans/access";
 import { isGeoFieldsCompany, type SuspendArgs } from "./suspend-company";
@@ -102,10 +103,14 @@ export async function unsuspendCompany(db: PrismaClient, args: SuspendArgs): Pro
   if (!args.apply) return result;
 
   await db.$transaction(async (tx) => {
-    await tx.company.update({
-      where: { id: company.id },
+    await lockCompanyRow(tx, company.id);
+    const updated = await tx.company.updateMany({
+      where: { id: company.id, status: "SUSPENDED" },
       data: { status: "ACTIVE", lockedAt: lock.lockedAt, lockedReason: lock.lockedReason }
     });
+    if (updated.count !== 1) {
+      throw new Error("Company is no longer SUSPENDED; not changing it.");
+    }
     await tx.auditLog.create({
       data: {
         companyId: company.id,
