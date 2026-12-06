@@ -12,9 +12,9 @@ export function getDefaultRouteForRole(role: UserRole) {
   if (role === "FIELD") {
     return "/projects";
   }
-  // Scout F-RA6: Office lands on the dashboard "/" whatever the workspace-launch flag says (the globe stays one tap away under More).
-  if (role === "OFFICE") {
-    return "/";
+  // Office, Manager and Admin land on Approvals after sign-in (workshop scope so the page is not hidden).
+  if (role === "OFFICE" || role === "MANAGER" || role === "ADMIN") {
+    return buildWorkshopScopedHref("/approvals");
   }
   if (isWorkspaceLaunchEnabled()) {
     return "/workspace-launch";
