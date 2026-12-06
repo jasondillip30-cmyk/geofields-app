@@ -55,7 +55,7 @@ assert.deepEqual([p.amount, p.lines.map((l) => l.itemCode)], ["190.75", ["SETUP_
   const perMove = rate({ itemCode: "RIG_MOVE", unit: "move", unitRate: 500 });
   const lines = [{ itemCode: "METER_DRILLED", unit: "meter", quantity: 10 }, { itemCode: "RIG_MOVE", unit: "move", quantity: 1 }];
   const run = (o: Partial<Parameters<typeof priceReportWithOperationalHours>[0]>) => priceReportWithOperationalHours({ reportDate: "2026-03-15", projectStart: "2020-01-01", lines, rates: [meter, perMove, rate({ unitRate: 60 })], metres: 10, contractRatePerM: 0, hours: { setupHours: 0 }, ...o });
-  let q = run({});
+  const q = run({});
   assert.deepEqual([q.amount, q.moveUnbilled], ["1000.00", ["RIG_MOVE"]], "0 set-up hours: the move is not billed and is flagged");
   assert.ok(reviewFlagsToStore({ noRate: [], unitMismatch: [], held: [], moveUnbilled: ["RIG_MOVE"] }), "a flag with only moveUnbilled is stored (not dropped as nothing to review)");
   assert.equal(reviewFlagsToStore({ noRate: [], unitMismatch: [], held: [], moveUnbilled: [] }), null, "no flag, nothing stored");
