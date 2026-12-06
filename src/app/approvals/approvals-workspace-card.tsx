@@ -215,7 +215,7 @@ export function ApprovalsWorkspaceCard({
       />
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div role="group" aria-label="Choose an approval queue" className="cl-seg max-w-full overflow-x-auto">
+          <div role="group" aria-label="Choose an approval queue" className="cl-seg max-w-full max-lg:flex-wrap max-lg:rounded-[22px] lg:overflow-x-auto">
             {filters.map((filter) => (
               <button
                 key={filter.key}
