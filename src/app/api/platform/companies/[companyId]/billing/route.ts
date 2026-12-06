@@ -17,7 +17,8 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ com
   if (!companyId) return NextResponse.json({ message: "Missing company." }, { status: 400 });
   const body = await request.json().catch(() => null);
   const action = body?.action;
-  const actor = { accountId: auth.accountId, name: auth.name };
+  const planCode = typeof body?.planCode === "string" ? body.planCode : undefined;
+  const actor = { accountId: auth.accountId, name: auth.name, planCode };
   try {
     if (action === "mark_paid") await manualBillingProvider.onPaymentReceived(companyId, actor);
     else if (action === "mark_unpaid") await manualBillingProvider.onPaymentFailedOrLapsed(companyId, actor);

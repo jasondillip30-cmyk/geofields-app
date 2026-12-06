@@ -32,6 +32,18 @@ node --import tsx scripts/unsuspend-company.ts --company <id or code> --reason "
 - GeoFields (id `cmp_geofields`, code `geofields`) is refused unless you also pass `--force`. `--force` is break-glass only, and a production run still needs Jason's approval.
 - A company that is not `SUSPENDED` is left unchanged.
 
+## mark-company-paid
+
+Marks a company paid or unpaid (`scripts/mark-company-paid.ts`). Dry-run until `--apply`. This never unsuspends a company, and it refuses `OFFBOARDING` and `DELETED` companies. Running against production needs Jason's approval.
+
+When the company is (or was) on the complimentary Pilot plan, `--plan` is required and must be one of `starter`, `professional`, or `business` (from the plans catalog). `--plan pilot` and a missing code are refused, and the company is never left on `planCode` `pilot`. A company already on a paid plan can be marked paid without repeating the code.
+
+```
+node --import tsx scripts/mark-company-paid.ts --company <id or code> --plan starter
+node --import tsx scripts/mark-company-paid.ts --company <id or code> --plan professional --apply
+node --import tsx scripts/mark-company-paid.ts --company <id or code> --unpaid --apply
+```
+
 ## companies-created-per-day
 
 Read-only listing of companies whose `createdAt` falls in the last N days (default 1). The helper and CLI only use `findMany` / SELECT; they do not write.

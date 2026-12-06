@@ -169,7 +169,7 @@ export const manualBillingProvider: BillingProvider = {
     const now = actor?.now ?? new Date();
     const row = await loadCompanyPlan(companyId, now);
     refuseTerminal(row.status, "paid");
-    const next = applyMarkPaid(row, now);
+    const next = applyMarkPaid(row, now, actor?.planCode);
     await save(companyId, next, {
       action: "mark_paid",
       description: "Marked paid by the platform operator.",

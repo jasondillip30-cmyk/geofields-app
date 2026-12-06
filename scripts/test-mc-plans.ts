@@ -219,6 +219,42 @@ async function main() {
     assert.equal(geo.planCode, "pilot");
     assert.equal(geo.pilotEndsAt?.toISOString(), GEOFIELDS_PILOT_ENDS_AT.toISOString());
 
+    // Ex-pilot mark-paid needs an explicit paid plan and must not leave planCode "pilot".
+    const geoMissing = await billingAction(
+      new NextRequest("http://localhost/api/platform/companies/" + COMPANY_A + "/billing", {
+        method: "POST",
+        headers: { cookie: "gf_session=" + tPlatform, "content-type": "application/json" },
+        body: JSON.stringify({ action: "mark_paid" })
+      }),
+      { params: Promise.resolve({ companyId: COMPANY_A }) }
+    );
+    assert.equal(geoMissing.status, 400, await geoMissing.clone().text());
+    assert.match(await geoMissing.clone().text(), /explicit paid plan|starter, professional, or business/i);
+    assert.equal((await loadCompanyPlan(COMPANY_A)).planCode, "pilot");
+    assert.equal((await loadCompanyPlan(COMPANY_A)).paidAt, null);
+    const geoPilotCode = await billingAction(
+      new NextRequest("http://localhost/api/platform/companies/" + COMPANY_A + "/billing", {
+        method: "POST",
+        headers: { cookie: "gf_session=" + tPlatform, "content-type": "application/json" },
+        body: JSON.stringify({ action: "mark_paid", planCode: "pilot" })
+      }),
+      { params: Promise.resolve({ companyId: COMPANY_A }) }
+    );
+    assert.equal(geoPilotCode.status, 400, await geoPilotCode.clone().text());
+    assert.equal((await loadCompanyPlan(COMPANY_A)).planCode, "pilot");
+    const geoOk = await billingAction(
+      new NextRequest("http://localhost/api/platform/companies/" + COMPANY_A + "/billing", {
+        method: "POST",
+        headers: { cookie: "gf_session=" + tPlatform, "content-type": "application/json" },
+        body: JSON.stringify({ action: "mark_paid", planCode: "professional" })
+      }),
+      { params: Promise.resolve({ companyId: COMPANY_A }) }
+    );
+    assert.equal(geoOk.status, 200, await geoOk.clone().text());
+    const geoAfter = await loadCompanyPlan(COMPANY_A);
+    assert.equal(geoAfter.planCode, "professional");
+    assert.ok(geoAfter.paidAt);
+
     // Suspended stays refused (session + mark-paid).
     await base.company.update({ where: { id: acme }, data: { status: "SUSPENDED", lockedReason: "MANUAL", lockedAt: new Date() } });
     const session = await resolveActiveSessionToken(tAdmin);

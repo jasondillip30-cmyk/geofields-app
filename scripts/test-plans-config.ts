@@ -7,6 +7,7 @@ import {
   ANNUAL_PREPAY_DISCOUNT,
   PLAN_CATALOG,
   annualPriceUsd,
+  markPaidPlanCodes,
   planByCode,
   selfServeTrialCodes,
   type PlanCode
@@ -44,6 +45,7 @@ assert.equal(enterprise.contactUs, true);
 assert.equal(annualPriceUsd(500), 5100); // 500 * 12 * 0.85
 assert.equal(annualPriceUsd(1750), 17850);
 assert.deepEqual(selfServeTrialCodes(), ["starter", "professional"]);
+assert.deepEqual(markPaidPlanCodes(), ["starter", "professional", "business"]);
 const selfServe = selfServeTrialCodes() as readonly string[];
 assert.ok(!selfServe.includes("business"));
 assert.ok(!selfServe.includes("enterprise"));

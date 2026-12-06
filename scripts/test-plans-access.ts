@@ -131,7 +131,11 @@ const afterGeoPilot = new Date("2027-01-31T21:00:00.000Z"); // 2027-01-31T23:59:
 assert.ok(afterGeoPilot.getTime() > GEOFIELDS_PILOT_ENDS_AT.getTime());
 const geoAtEnd = defaultSingleCompanyPilot(afterGeoPilot);
 assert.equal(companyAccess(geoAtEnd, afterGeoPilot, true).kind, "choose_plan");
-const geoPaid = applyMarkPaid(geoAtEnd, afterGeoPilot);
+assert.throws(() => applyMarkPaid(geoAtEnd, afterGeoPilot), /explicit paid plan|starter, professional, or business/i);
+assert.throws(() => applyMarkPaid(geoAtEnd, afterGeoPilot, "pilot"), /explicit paid plan|pilot/i);
+assert.throws(() => applyMarkPaid(geoAtEnd, afterGeoPilot, "enterprise"), /explicit paid plan|starter, professional, or business/i);
+const geoPaid = applyMarkPaid(geoAtEnd, afterGeoPilot, "starter");
+assert.equal(geoPaid.planCode, "starter", "mark-paid must not leave an ex-pilot company on plan code pilot");
 assert.equal(companyAccess(geoPaid, afterGeoPilot, true).kind, "paid", "mark-paid must unlock an expired pilot");
 assert.equal(evaluateWrite(geoPaid, afterGeoPilot, true, "POST", "/api/clients").ok, true);
 assert.equal(evaluateWrite(geoPaid, afterGeoPilot, true, "POST", "/api/drill-reports").ok, true);

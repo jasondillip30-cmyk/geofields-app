@@ -13,16 +13,20 @@ function parse(argv: string[]) {
   let company: string | null = null;
   let apply = false;
   let unpaid = false;
+  let plan: string | null = null;
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === "--apply") apply = true;
     else if (a === "--unpaid") unpaid = true;
-    else if (a === "--company" || a === "--id" || a === "--code") {
+    else if (a === "--plan") {
+      plan = argv[i + 1] ?? "";
+      i += 1;
+    } else if (a === "--company" || a === "--id" || a === "--code") {
       company = argv[i + 1] ?? "";
       i += 1;
     } else throw new Error(`Unknown option: ${a}`);
   }
-  return { company, apply, unpaid };
+  return { company, apply, unpaid, plan };
 }
 
 async function main() {
@@ -36,11 +40,11 @@ async function main() {
     if (!row) throw new Error("No company matches that id or code.");
     if (row.status === "SUSPENDED") throw new Error("Refusing: this company is suspended. Mark-paid will not unsuspend it.");
     if (!args.apply) {
-      console.log(`DRY RUN (pass --apply to write). Would ${args.unpaid ? "mark unpaid" : "mark paid"} ${row.code} (${row.id}).`);
+      console.log(`DRY RUN (pass --apply to write). Would ${args.unpaid ? "mark unpaid" : "mark paid"} ${row.code} (${row.id})${!args.unpaid && args.plan ? ` as ${args.plan}` : ""}.`);
       return;
     }
     if (args.unpaid) await manualBillingProvider.onPaymentFailedOrLapsed(row.id);
-    else await manualBillingProvider.onPaymentReceived(row.id);
+    else await manualBillingProvider.onPaymentReceived(row.id, { planCode: args.plan });
     const after = await loadCompanyPlan(row.id);
     console.log(`${args.unpaid ? "Marked unpaid" : "Marked paid"} ${row.code} (${row.id}). paidAt=${after.paidAt?.toISOString() ?? "null"}`);
   } finally {

@@ -2,7 +2,7 @@
 // trial expiry is read-only (views and exports still work) while status remains ACTIVE. Pilot expiry is read-only (views and exports still work) and Admins are sent to /choose-plan.
 // The setup sandbox for new companies stays writable. mark-paid never unsuspends.
 import { SINGLE_COMPANY_ID } from "@/lib/db/company-context";
-import { isPricedPlanCode, planByCode, selfServeTrialCodes, type PlanInterval, type PricedPlanCode } from "@/lib/plans/catalog";
+import { isMarkPaidPlanCode, isPricedPlanCode, planByCode, selfServeTrialCodes, type PlanInterval, type PricedPlanCode } from "@/lib/plans/catalog";
 
 export const TRIAL_DAYS = 30;
 export const GEOFIELDS_COMPANY_ID = SINGLE_COMPANY_ID;
@@ -148,14 +148,21 @@ export function extendTrial(row: CompanyPlanSnapshot, now: Date): CompanyPlanSna
   };
 }
 
-export function applyMarkPaid(row: CompanyPlanSnapshot, now: Date): CompanyPlanSnapshot {
+export function applyMarkPaid(row: CompanyPlanSnapshot, now: Date, planCode?: string | null): CompanyPlanSnapshot {
   if (row.status === "SUSPENDED" || row.status === "OFFBOARDING" || row.status === "DELETED") {
     return row; // never unsuspend or resurrect via mark-paid
+  }
+  const leavingPilot = row.planCode === "pilot";
+  if (leavingPilot) {
+    if (!planCode || planCode === "pilot" || !isMarkPaidPlanCode(planCode)) {
+      throw new PlanDomainError("Mark paid on a pilot company needs an explicit paid plan (starter, professional, or business).");
+    }
   }
   return {
     ...row,
     status: "ACTIVE",
     paidAt: now,
+    planCode: leavingPilot ? planCode : row.planCode,
     lockedAt: null,
     lockedReason: null
   };

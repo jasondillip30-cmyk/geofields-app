@@ -47,6 +47,15 @@ export function selfServeTrialCodes(): PricedPlanCode[] {
   return PLAN_CATALOG.filter((plan) => plan.selfServeTrial).map((plan) => plan.code as PricedPlanCode);
 }
 
+/** Paid plans a platform operator may assign when marking an ex-pilot company paid (not Enterprise, not Pilot). */
+export function markPaidPlanCodes(): PricedPlanCode[] {
+  return PLAN_CATALOG.filter((plan) => plan.code !== "pilot" && !plan.contactUs).map((plan) => plan.code as PricedPlanCode);
+}
+
+export function isMarkPaidPlanCode(value: string): value is PricedPlanCode {
+  return markPaidPlanCodes().includes(value as PricedPlanCode);
+}
+
 /** Annual prepay in USD (15% off 12 months), rounded to the nearest dollar. */
 export function annualPriceUsd(monthlyUsd: number): number {
   return Math.round(monthlyUsd * 12 * (1 - ANNUAL_PREPAY_DISCOUNT));
