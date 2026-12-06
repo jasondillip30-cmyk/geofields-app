@@ -6,7 +6,17 @@ import type { ProjectConsumablePoolItem } from "./drilling-reports-page-types";
 
 // Field usage requests (Jason, 2026-12-01 19:28 CST): while filling in the daily report, a Field
 // worker who sees an item running out can ask the store for more. Office still approves it.
-export function DrillingStockRequestPanel({ projectId, rigId }: { projectId: string; rigId: string }) {
+export function DrillingStockRequestPanel({
+  projectId,
+  rigId,
+  triggerLabel = "Running out of something? Request stock",
+  triggerClassName = "mt-3 text-xs font-semibold text-brand-700 underline"
+}: {
+  projectId: string;
+  rigId: string;
+  triggerLabel?: string;
+  triggerClassName?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<ProjectConsumablePoolItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -70,8 +80,8 @@ export function DrillingStockRequestPanel({ projectId, rigId }: { projectId: str
   if (!projectId || !rigId) return null;
   if (!open) {
     return (
-      <button type="button" onClick={() => void openPanel()} className="mt-3 text-xs font-semibold text-brand-700 underline">
-        Running out of something? Request stock
+      <button type="button" onClick={() => void openPanel()} className={triggerClassName}>
+        {triggerLabel}
       </button>
     );
   }

@@ -21,3 +21,8 @@ export function stepHoursText(text: string | null | undefined, delta: number, st
 /** Can the - / + button still move? Used to disable it at the ends. */
 export const canStepDown = (text: string | null | undefined) => parseHoursText(text) > 0;
 export const canStepUp = (text: string | null | undefined) => parseHoursText(text) < MAX_HOURS_PER_DAY;
+
+/** Metres drilled today: - and + move by one metre, never below 0 (no daily cap); a typed decimal keeps its fraction. */
+export function stepMetresText(text: string | null | undefined, delta: number): string {
+  return String(round2(Math.max(0, parseHoursText(text) + Math.sign(delta))));
+}

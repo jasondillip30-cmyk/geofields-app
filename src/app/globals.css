@@ -348,6 +348,7 @@ a {
 /* Mockup segmented pills and the avatar keep their drawn size on phones (the 44px rule above is for ordinary controls). */
 @media (max-width: 1023px) {
   .cl-seg > button,
+  .cl-round,
   .cl-avatar {
     min-height: 0;
   }

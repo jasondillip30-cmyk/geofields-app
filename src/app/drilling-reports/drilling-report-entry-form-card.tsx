@@ -8,15 +8,14 @@ import type {
 } from "@/lib/drilling-report-guided-inputs";
 import { DRILL_DELAY_REASON_OPTIONS } from "@/lib/drill-report-delay-reasons";
 import { formatCurrency, formatNumber } from "@/lib/utils";
-import { Card } from "@/components/ui/card";
-import { HoursStepper } from "@/components/ui/stepper";
+import { ClearIcon } from "@/components/clear/clear-icon";
+import { canStepDown, canStepUp, stepHoursText, stepMetresText } from "@/lib/plod-stepper";
 import { useRole } from "@/components/layout/role-provider";
 import { pageMoneyVisible } from "@/lib/cost-visibility-pages";
 import { DrillingStockRequestPanel } from "./drilling-stock-request-panel";
 import {
   InputField,
   ReadOnlyField,
-  SelectField,
   formatProjectStatus,
   parseDelayReasonCategoryForForm
 } from "./drilling-reports-page-utils";
@@ -122,18 +121,157 @@ export function DrillingReportEntryFormCard({
     return null;
   }
 
+
+  const holeOptions = [
+    ...(formMode === "edit" && form.selectedHoleNumber && !selectedHoleProgress ? [{ value: form.selectedHoleNumber, label: form.selectedHoleNumber }] : []),
+    ...formProjectHoleProgress.map((hole) => ({ value: hole.holeNumber, label: hole.holeNumber, hint: `${formatNumber(hole.currentDepth)} m` })),
+    { value: NEW_HOLE, label: `Start a new hole (${nextHoleNumberSuggestion})` }
+  ];
+  const holeValue = form.holeMode === "START_NEW" ? NEW_HOLE : form.selectedHoleNumber;
+  const holeDisplay = form.holeMode === "START_NEW" ? nextHoleNumberSuggestion || "New hole" : form.selectedHoleNumber || "Choose";
+  const rigDisplay = formProjectRigOptions.find((rig) => rig.id === form.rigId)?.rigCode || formProjectRigOptions[0]?.rigCode || "-";
+  const setHours = (key: "workHours" | "delayHours" | "standbyHours") => (value: string) => setForm((current) => ({ ...current, [key]: value }));
+
+  // Redesign A rework: the plod form exactly as the approved mockup draws it (geofields-team/redesign/round1/after/plod-phone.png and
+  // plod-desktop.png; build.py plod_form()). The page or dialog around it draws the back link, "Log today's plod" and the date line.
   return (
-    <Card
-      title={formMode === "edit" ? "Correct drilling report" : "New drilling report"}
-      subtitle={formMode === "edit" ? "Update the report and resubmit it for approval." : "Record drilling activity for the selected shift."}
-      action={
-        <Link href={spendingReportsHref} className="gf-btn-subtle">
-          View reports in Project Operations
-        </Link>
-      }
-    >
-      <form onSubmit={saveReport} className="px-1 py-1 [&_input:not([type=checkbox])]:min-h-11 [&_input]:text-base [&_select]:min-h-11 [&_select]:text-base [&_textarea]:text-base sm:[&_input]:text-sm sm:[&_select]:text-sm sm:[&_textarea]:text-sm">
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+    <form onSubmit={saveReport} data-testid="plod-form">
+      <div data-testid="plod-primary">
+        <div className="cl-seg mb-3 mt-4 flex w-full" role="radiogroup" aria-label="Shift">
+          {(["DAY", "NIGHT"] as const).map((shift) => (
+            <button
+              key={shift}
+              type="button"
+              role="radio"
+              aria-checked={form.shift === shift}
+              onClick={() => setForm((current) => ({ ...current, shift }))}
+              className="flex-1 text-center"
+              style={{ padding: 10 }}
+            >
+              {shift === "DAY" ? "Day" : "Night"}
+            </button>
+          ))}
+        </div>
+
+        {!isSingleProjectScope ? (
+          <div className="mb-2.5">
+            <ClearSelectCard
+              label="Project"
+              value={form.projectId}
+              display={formProject?.name || "Choose"}
+              onChange={(value) => {
+                setRequiresContinuityOverride(false);
+                onProjectChange(value);
+              }}
+              options={(reportableProjects.length > 0 ? reportableProjects : projects).map((project) => ({
+                value: project.id,
+                label: `${project.name} (${formatProjectStatus(project.status)})`
+              }))}
+            />
+          </div>
+        ) : null}
+
+        <div className="grid grid-cols-2 gap-2.5">
+          {formProjectRigOptions.length > 0 ? (
+            <ClearSelectCard
+              label="Rig"
+              value={form.rigId}
+              display={rigDisplay}
+              onChange={(value) => setForm((current) => ({ ...current, rigId: value }))}
+              options={formProjectRigOptions.map((rigOption) => ({ value: rigOption.id, label: rigOption.rigCode }))}
+            />
+          ) : (
+            <div className="rounded-[14px] bg-[#fff3dc] px-4 py-3 text-sm text-[#b26a00]">No rig on this project yet. Ask the office to assign one.</div>
+          )}
+          <ClearSelectCard
+            label="Hole"
+            value={holeValue}
+            display={holeProgressLoading ? "Loading..." : holeDisplay}
+            onChange={(value) =>
+              setForm((current) =>
+                value === NEW_HOLE
+                  ? { ...current, holeMode: "START_NEW", holeNumber: nextHoleNumberSuggestion }
+                  : { ...current, holeMode: "CONTINUE", selectedHoleNumber: value, holeNumber: value }
+              )
+            }
+            options={holeOptions}
+          />
+        </div>
+
+        <div className="my-3 rounded-[20px] bg-white p-5 shadow-card">
+          <label htmlFor="plod-metres" className="cl-cap block">
+            Metres drilled today
+          </label>
+          <div className="mt-2 flex items-center justify-between">
+            <button
+              type="button"
+              className="cl-round"
+              style={{ width: 48, height: 48 }}
+              aria-label="One metre less"
+              disabled={!canStepDown(form.metersDrilledToday)}
+              onClick={() => setForm((current) => ({ ...current, metersDrilledToday: stepMetresText(form.metersDrilledToday, -1) }))}
+            >
+              <ClearIcon name="minus" />
+            </button>
+            <div className="cl-num flex items-baseline justify-center text-[56px] font-semibold leading-none tracking-[-0.03em]">
+              <input
+                id="plod-metres"
+                type="number"
+                inputMode="decimal"
+                step="any"
+                min={0}
+                value={form.metersDrilledToday}
+                onChange={(event) => setForm((current) => ({ ...current, metersDrilledToday: event.target.value }))}
+                placeholder="0"
+                className="!min-h-0 border-0 !bg-transparent p-0 text-right text-[56px] !shadow-none font-semibold tracking-[-0.03em] outline-none [appearance:textfield] focus:ring-0 [&::-webkit-inner-spin-button]:appearance-none"
+                style={{ width: `${Math.max(1, (form.metersDrilledToday || "0").length) * 0.62 + 0.1}em` }}
+              />
+              <span className="text-2xl font-semibold text-clear-muted">&nbsp;m</span>
+            </div>
+            <button
+              type="button"
+              className="cl-round accent"
+              style={{ width: 48, height: 48 }}
+              aria-label="One metre more"
+              onClick={() => setForm((current) => ({ ...current, metersDrilledToday: stepMetresText(form.metersDrilledToday, 1) }))}
+            >
+              <ClearIcon name="plus" />
+            </button>
+          </div>
+          <p className="cl-sub mt-1.5 text-center" style={{ fontSize: 14 }}>
+            Depth {formatNumber(derivedFromMeter)} m → {formatNumber(derivedToMeter)} m
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <ClearHoursCard label="Work hours" value={form.workHours} onChange={setHours("workHours")} />
+          <ClearHoursCard label="Delay hours" value={form.delayHours} onChange={setHours("delayHours")} />
+          <ClearHoursCard label="Standby hours" value={form.standbyHours} onChange={setHours("standbyHours")} />
+          {/* TODO(setup-hours): add a "Setup hours" ClearHoursCard here (the mockup's fourth tile) once setupbill-v2 and plans have both landed (Frankie, 5 Dec 2026: deferred from Redesign A slice 1; setupHours is not in this tree). */}
+        </div>
+
+        {Number(form.delayHours || 0) > 0 ? (
+          <div className="mt-2.5">
+            <ClearSelectCard
+              label="Delay reason"
+              value={form.delayReasonCategory}
+              display={DRILL_DELAY_REASON_OPTIONS.find((option) => option.value === form.delayReasonCategory)?.label || "Choose a reason"}
+              onChange={(value) => setForm((current) => ({ ...current, delayReasonCategory: parseDelayReasonCategoryForForm(value) }))}
+              options={DRILL_DELAY_REASON_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+              required
+            />
+          </div>
+        ) : null}
+      </div>
+
+      <details className="group mt-3 rounded-[14px] bg-white" data-testid="plod-more-details">
+        <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3.5 [&::-webkit-details-marker]:hidden">
+          <span>
+            More details <span className="cl-sub" style={{ fontSize: 14 }}>crew, rig moves, consumables, comments</span>
+          </span>
+          <ClearIcon name="chev" className="shrink-0 text-[#aaa] transition-transform group-open:rotate-90" />
+        </summary>
+        <div className="grid gap-3 px-4 pb-4 [&_input:not([type=checkbox])]:min-h-11 [&_select]:min-h-11">
           {formMode === "create" ? (
             <label className="text-sm text-ink-700">
               <span className="mb-1 block">Shift start date</span>
@@ -147,205 +285,12 @@ export function DrillingReportEntryFormCard({
               />
               <span className="mt-1 block text-xs text-ink-600">For night shifts, use the date the shift began.</span>
             </label>
-          ) : <ReadOnlyField label="Shift start date" value={form.date} />}
-          <SelectField
-            label="Shift"
-            value={form.shift}
-            onChange={(value) => setForm((current) => ({
-              ...current, shift: value === "DAY" || value === "NIGHT" ? value : ""
-            }))}
-            options={[{ value: "DAY", label: "Day" }, { value: "NIGHT", label: "Night" }]}
-            required
-          />
-
-          {isSingleProjectScope ? (
-            <ReadOnlyField
-              label="Project (locked)"
-              value={
-                formProject
-                  ? `${formProject.name} (${formatProjectStatus(formProject.status)})`
-                  : "Selected project"
-              }
-            />
           ) : (
-            <SelectField
-              label="Project"
-              value={form.projectId}
-              onChange={(value) => {
-                setRequiresContinuityOverride(false);
-                onProjectChange(value);
-              }}
-              options={(reportableProjects.length > 0 ? reportableProjects : projects).map((project) => ({
-                value: project.id,
-                label: `${project.name} (${formatProjectStatus(project.status)})`
-              }))}
-              required
-            />
+            <ReadOnlyField label="Shift start date" value={form.date} />
           )}
-
-          {isSingleProjectScope ? (
-            <div className="rounded-lg border border-brand-200 bg-brand-50/70 px-3 py-2 text-sm text-brand-900 lg:col-span-2">
-              <p>
-                <span className="font-semibold">Client:</span> {formProject?.client.name || "-"}
-              </p>
-              <p>
-                <span className="font-semibold">Project rig(s):</span> {formProjectRigsLabel}
-              </p>
-            </div>
-          ) : (
-            <>
-              <ReadOnlyField label="Client" value={formProject?.client.name || "-"} />
-              <ReadOnlyField label="Project rig(s)" value={formProjectRigsLabel} />
-            </>
-          )}
-
-          {formProjectRigOptions.length > 1 ? (
-            <SelectField
-              label="Rig"
-              value={form.rigId}
-              onChange={(value) => setForm((current) => ({ ...current, rigId: value }))}
-              options={formProjectRigOptions.map((rigOption) => ({
-                value: rigOption.id,
-                label: rigOption.rigCode
-              }))}
-              required
-            />
-          ) : formProjectRigOptions.length === 1 ? (
-            <ReadOnlyField label="Rig" value={formProjectRigOptions[0]?.rigCode || "-"} />
-          ) : (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 lg:col-span-2">
-              This project has no assigned rig. Assign a rig to the project before saving reports.
-            </div>
-          )}
-        </div>
-
-        <div className="mt-4 space-y-4 rounded-card bg-clear-page p-4" data-testid="plod-primary">
-          <label className="block">
-            <span className="mb-1 block text-sm font-medium text-clear-text">Metres today</span>
-            <input
-              type="number"
-              inputMode="decimal"
-              step="any"
-              min={0}
-              value={form.metersDrilledToday}
-              onChange={(event) => setForm((current) => ({ ...current, metersDrilledToday: event.target.value }))}
-              className="h-16 w-full rounded-2xl border-0 bg-white px-4 text-center text-4xl font-semibold tabular-nums shadow-card focus:ring-2 focus:ring-link"
-              placeholder="0"
-            />
-            <span className="mt-1 block text-center text-xs text-clear-muted">
-              {formatNumber(derivedFromMeter)}m to {formatNumber(derivedToMeter)}m
-            </span>
-          </label>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <HoursStepper label="Work hours" value={form.workHours} onChange={(value) => setForm((current) => ({ ...current, workHours: value }))} />
-            <HoursStepper label="Delay hours" value={form.delayHours} onChange={(value) => setForm((current) => ({ ...current, delayHours: value }))} />
-            <HoursStepper label="Standby hours" value={form.standbyHours} onChange={(value) => setForm((current) => ({ ...current, standbyHours: value }))} />
-            {/* TODO(setup-hours): add a "Setup hours" HoursStepper here once setupbill-v2 and plans have both landed (Frankie, 5 Dec 2026: deferred from Redesign A slice 1; setupHours is not in this tree). */}
-          </div>
-
-
-              {Number(form.delayHours || 0) > 0 ? (
-                <SelectField
-                  label="Delay reason"
-                  value={form.delayReasonCategory}
-                  onChange={(value) =>
-                    setForm((current) => ({
-                      ...current,
-                      delayReasonCategory: parseDelayReasonCategoryForForm(value)
-                    }))
-                  }
-                  options={DRILL_DELAY_REASON_OPTIONS.map((option) => ({
-                    value: option.value,
-                    label: option.label
-                  }))}
-                  required
-                />
-              ) : null}
-        </div>
-
-        <details className="mt-4 rounded-card bg-white p-4 shadow-card" data-testid="plod-more-details">
-          <summary className="cursor-pointer text-base font-semibold text-clear-text">More details</summary>
-          <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-          <div className="lg:col-span-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-3">
-            <p className="text-sm font-semibold text-ink-900">Hole progression</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={formProjectHoleProgress.length === 0}
-                onClick={() =>
-                  setForm((current) => ({
-                    ...current,
-                    holeMode: "CONTINUE",
-                    selectedHoleNumber:
-                      current.selectedHoleNumber || formProjectHoleProgress[0]?.holeNumber || ""
-                  }))
-                }
-                className={`rounded-full border px-3 py-1 text-xs ${
-                  form.holeMode === "CONTINUE"
-                    ? "border-brand-500 bg-brand-50 text-brand-800"
-                    : "border-slate-200 bg-white text-slate-700"
-                } disabled:cursor-not-allowed disabled:opacity-60`}
-              >
-                Continue existing hole
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setForm((current) => ({
-                    ...current,
-                    holeMode: "START_NEW",
-                    holeNumber: nextHoleNumberSuggestion
-                  }))
-                }
-                className={`rounded-full border px-3 py-1 text-xs ${
-                  form.holeMode === "START_NEW"
-                    ? "border-brand-500 bg-brand-50 text-brand-800"
-                    : "border-slate-200 bg-white text-slate-700"
-                }`}
-              >
-                Start new hole
-              </button>
-            </div>
-
-            {form.holeMode === "CONTINUE" ? (
-              <div className="mt-3 grid gap-2 md:grid-cols-2">
-                <SelectField
-                  label="Hole"
-                  value={form.selectedHoleNumber}
-                  onChange={(value) =>
-                    setForm((current) => ({
-                      ...current,
-                      selectedHoleNumber: value,
-                      holeNumber: value
-                    }))
-                  }
-                  options={[
-                    ...(formMode === "edit" && form.selectedHoleNumber && !selectedHoleProgress
-                      ? [{ value: form.selectedHoleNumber, label: form.selectedHoleNumber }]
-                      : []),
-                    ...formProjectHoleProgress.map((hole) => ({
-                      value: hole.holeNumber,
-                      label: `${hole.holeNumber} (current depth ${formatNumber(hole.currentDepth)}m)`
-                    }))
-                  ]}
-                  required
-                />
-                <ReadOnlyField
-                  label="Current drilled depth"
-                  value={
-                    holeProgressLoading
-                      ? "Loading..."
-                      : selectedHoleProgress
-                        ? `${formatNumber(selectedHoleProgress.currentDepth)}m`
-                        : "No saved depth yet"
-                  }
-                />
-              </div>
-            ) : (
-              <ReadOnlyField label="New hole number" value={nextHoleNumberSuggestion} />
-            )}
-          </div>
-
+          {isSingleProjectScope && formProject ? (
+            <ReadOnlyField label="Project" value={`${formProject.name} · ${formProject.client.name || "-"} (${formatProjectStatus(formProject.status)}) · ${formProjectRigsLabel}`} />
+          ) : null}
           <div className="lg:col-span-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-3">
             <p className="text-sm font-semibold text-ink-900">More activity details</p>
             <p className="mt-1 text-xs text-slate-600">
@@ -637,7 +582,6 @@ export function DrillingReportEntryFormCard({
                 </div>
               )}
             </div>
-            <DrillingStockRequestPanel projectId={form.projectId} rigId={form.rigId} />
           </div>
 
           <label className="text-sm text-ink-700 lg:col-span-4">
@@ -649,25 +593,105 @@ export function DrillingReportEntryFormCard({
               rows={4}
             />
           </label>
-          </div>
-        </details>
-
-        {formError && (
-          <div role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            {formError}
-          </div>
-        )}
-
-        <div className="sticky bottom-0 -mx-1 mt-4 bg-white/95 px-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur sm:static sm:flex sm:justify-end sm:bg-transparent sm:backdrop-blur-none" data-testid="plod-submit-bar">
-          <button
-            type="submit"
-            disabled={formSaving}
-            className="gf-btn-primary min-h-12 w-full text-base sm:w-auto sm:px-8"
-          >
-            {formSaving ? "Submitting..." : "Submit for approval"}
-          </button>
+          <Link href={spendingReportsHref} className="cl-btn text justify-start">
+            View past reports
+          </Link>
         </div>
-      </form>
-    </Card>
+      </details>
+
+      <div className="mt-2.5 px-1 py-1">
+        <DrillingStockRequestPanel projectId={form.projectId} rigId={form.rigId} triggerLabel="Request stock" triggerClassName="cl-btn text" />
+      </div>
+
+      {formError && (
+        <div role="alert" className="mt-3 rounded-[14px] bg-[#ffe9e7] px-4 py-3 text-sm text-[#c4261c]">
+          {formError}
+        </div>
+      )}
+
+      <div
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-[#d2d2d7] bg-[#f5f5f7]/[.94] px-4 pb-[max(30px,env(safe-area-inset-bottom))] pt-3 backdrop-blur-xl lg:static lg:mt-[18px] lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
+        data-testid="plod-submit-bar"
+      >
+        <button type="submit" disabled={formSaving} className="cl-btn lg">
+          {formSaving ? "Submitting..." : formMode === "edit" ? "Resubmit for approval" : "Submit for approval"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+const NEW_HOLE = "__new_hole__";
+
+/** A mockup field card with a dropdown (build.py field()): caps label, the value, a grey chevron; the real select sits on top, invisible. */
+function ClearSelectCard({
+  label,
+  value,
+  display,
+  options,
+  onChange,
+  required
+}: {
+  label: string;
+  value: string;
+  display: string;
+  options: Array<{ value: string; label: string; hint?: string }>;
+  onChange: (value: string) => void;
+  required?: boolean;
+}) {
+  return (
+    <div className="relative flex items-center justify-between rounded-[14px] bg-white px-4 py-3">
+      <div className="min-w-0">
+        <div className="cl-cap" style={{ fontSize: 12 }}>
+          {label}
+        </div>
+        <div className="truncate text-[17px] font-medium">{display}</div>
+      </div>
+      <ClearIcon name="down" className="shrink-0 text-[#aaa]" />
+      <select
+        aria-label={label}
+        value={value}
+        required={required}
+        onChange={(event) => onChange(event.target.value)}
+        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+      >
+        {value === "" ? <option value="">Choose</option> : null}
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.hint ? `${option.label} (${option.hint})` : option.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** A mockup hours tile (build.py num()): caps label, then - / the value / + in half-hour steps (0..24). */
+function ClearHoursCard({ label, value, onChange }: { label: string; value: string; onChange: (next: string) => void }) {
+  return (
+    <div className="rounded-[14px] bg-white px-3.5 py-3">
+      <div className="cl-cap" style={{ fontSize: 12 }}>
+        {label}
+      </div>
+      <div className="mt-1.5 flex items-center justify-between">
+        <button type="button" className="cl-round" style={{ width: 30, height: 30 }} aria-label={`Decrease ${label}`} disabled={!canStepDown(value)} onClick={() => onChange(stepHoursText(value, -1))}>
+          <ClearIcon name="minus" size={16} />
+        </button>
+        <input
+          type="number"
+          inputMode="decimal"
+          step="any"
+          min={0}
+          aria-label={label}
+          value={value}
+          placeholder="0"
+          onChange={(event) => onChange(event.target.value)}
+          className="cl-num !min-h-0 h-8 w-16 min-w-0 border-0 !bg-transparent !shadow-none p-0 text-center text-[22px] font-semibold outline-none [appearance:textfield] focus:ring-0 [&::-webkit-inner-spin-button]:appearance-none"
+        />
+        <button type="button" className="cl-round" style={{ width: 30, height: 30 }} aria-label={`Increase ${label}`} disabled={!canStepUp(value)} onClick={() => onChange(stepHoursText(value, 1))}>
+          <ClearIcon name="plus" size={16} />
+        </button>
+      </div>
+    </div>
   );
 }
