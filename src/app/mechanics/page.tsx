@@ -143,7 +143,7 @@ export default function MechanicsPage() {
           ) : payload.data.length === 0 ? (
             <p className="gf-empty-state">No mechanic profiles available for the selected scope.</p>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <div className="gf-grid-3">
               {payload.data.map((entry) => (
                 <MechanicProfileCard key={entry.id} entry={entry} />
               ))}
