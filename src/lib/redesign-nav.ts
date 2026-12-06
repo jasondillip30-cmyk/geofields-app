@@ -1,5 +1,5 @@
 // Redesign A slice 1, section 3: navigation. Pure helpers (no React) so the role rules are tested without a browser.
-//  - Phone: a bottom tab bar. Field: Projects, Plod, Safety, More. Office: Approvals first. Manager and Admin: Projects, Approvals, Money,
+//  - Phone: a bottom tab bar. Field: Projects, Plod, Safety, More. Office, Manager and Admin (the mockup order): Projects, Approvals, Money,
 //    Safety, More. Globe and Logout live under More.
 //  - Laptop: a light grouped sidebar (Work, Money, Workshop, Company) with the workspace Scope picker at its top.
 // Tabs never grant anything: a tab shows only when the role already has the page's permission, and Money only when money is visible
@@ -39,7 +39,7 @@ const TAB: Record<string, TabSpec> = {
 
 const TAB_ORDER_BY_ROLE: Record<string, string[]> = {
   FIELD: ["projects", "plod", "safety"],
-  OFFICE: ["approvals", "projects", "money", "safety"],
+  OFFICE: ["projects", "approvals", "money", "safety"],
   MANAGER: ["projects", "approvals", "money", "safety"],
   ADMIN: ["projects", "approvals", "money", "safety"],
   MECHANIC: ["maintenance", "workshop", "safety"],

@@ -21,12 +21,12 @@ assert.equal(phoneTabsForRole("FIELD", { costsVisible: false })[1].href, "/plod"
 assert.equal(getPermissionForPath("/plod"), "drilling:submit", "the plod page needs drilling:submit");
 assert.equal(isTabActive(phoneTabsForRole("FIELD", { costsVisible: false })[1], "/plod"), true);
 assert.deepEqual(labels("FIELD", true), ["Projects", "Plod", "Safety"], "Field never gets Money or Approvals, even with the toggle ON");
-assert.deepEqual(labels("OFFICE", true), ["Approvals", "Projects", "Money", "Safety"], "Office: Approvals first");
+assert.deepEqual(labels("OFFICE", true), ["Projects", "Approvals", "Money", "Safety"], "Office follows the mockup order: Projects, Approvals, Money, Safety (More is the last tab)");
 assert.deepEqual(labels("MANAGER", true), ["Projects", "Approvals", "Money", "Safety"]);
 assert.deepEqual(labels("ADMIN", true), ["Projects", "Approvals", "Money", "Safety"]);
 // Money needs the cost toggle: with costs OFF the tab is gone, nothing takes its place.
 assert.deepEqual(labels("MANAGER", false), ["Projects", "Approvals", "Safety"]);
-assert.deepEqual(labels("OFFICE", false), ["Approvals", "Projects", "Safety"]);
+assert.deepEqual(labels("OFFICE", false), ["Projects", "Approvals", "Safety"]);
 assert.deepEqual(phoneTabsForRole("ADMIN", { costsVisible: undefined }).map((t) => t.key), ["projects", "approvals", "safety"], "costs unknown fails closed");
 assert.deepEqual(labels("MECHANIC", false), ["Maintenance", "Workshop", "Safety"]);
 assert.deepEqual(labels("STAFF", false).includes("Money"), false);

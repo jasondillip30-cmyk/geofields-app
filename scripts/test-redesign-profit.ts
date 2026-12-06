@@ -81,4 +81,6 @@ assert.match(page, /\/api\/budgets\/summary/, "budget health and the expense lin
 // Style guide: a failed load says so in one plain sentence with the next action, never a row of $0 figures.
 assert.match(page, /Profit could not be loaded just now\. Try again in a moment\./);
 assert.match(page, /loadFailed/);
+// The mockup wins over the guide: the phone "See all expenses" is the grey large button (profit-phone.png), not blue.
+assert.match(page, /className="cl-btn grey lg"[^>]*\n?[^>]*data-testid="see-all-expenses"|<Link href=\{expensesHref\} className="cl-btn grey lg"/, "phone See all expenses stays grey");
 console.log("redesign profit: ok");
