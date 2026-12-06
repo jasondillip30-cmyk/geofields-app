@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { requireAnyApiPermission, requireApiPermission } from "@/lib/auth/api-guard";
+import { omitResponseMoneyFields } from "@/lib/auth/response-money";
 import { canAccess } from "@/lib/auth/permissions";
 import { isBreakdownOpenStatus } from "@/lib/breakdown-lifecycle";
 import {
@@ -187,6 +188,9 @@ export async function POST(request: NextRequest) {
   if (!auth.ok) {
     return auth.response;
   }
+  // Field lacks inventory:view. The gate above currently 403s Field, but if it is ever widened
+  // the 201 body must still omit item.unitCost (Sentinel L12 Field part; equivalent of c9462d1).
+  const fieldRequester = !canAccess(auth.session.role, "inventory:view");
 
   const payload = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!payload) {
@@ -640,7 +644,10 @@ export async function POST(request: NextRequest) {
       actor: auditActorFromSession(auth.session)
     });
 
-    return NextResponse.json({ data: serializeUsageRequestForClient(created) }, { status: 201 });
+    // Field requesters lack inventory:view and must not see item.unitCost (Sentinel L12, Field part).
+    // Staff and Mechanic keep inventory costs (Jason, 2026-12-05).
+    const body = { data: serializeUsageRequestForClient(created) };
+    return NextResponse.json(fieldRequester ? omitResponseMoneyFields(body, auth.session.role) : body, { status: 201 });
   } catch (error) {
     return handleUsageRequestApiError(error, {
       operation: "create",
