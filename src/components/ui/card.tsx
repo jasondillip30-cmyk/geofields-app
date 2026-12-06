@@ -96,6 +96,8 @@ interface MetricCardProps {
   disabled?: boolean;
   ctaLabel?: string;
   ctaVariant?: "label" | "icon" | "none";
+  /** Layout-only extras for the tile (for example a phone-only hide). */
+  className?: string;
 }
 
 const toneClass: Record<NonNullable<MetricCardProps["tone"]>, string> = {
@@ -113,7 +115,8 @@ export function MetricCard({
   href,
   disabled = false,
   ctaLabel = "View details",
-  ctaVariant = "icon"
+  ctaVariant = "icon",
+  className
 }: MetricCardProps) {
   const interactive = Boolean(href) && !disabled;
   const content = (
@@ -137,7 +140,7 @@ export function MetricCard({
     return (
       <Link
         href={href}
-        className="gf-tile group relative block cursor-pointer transition-shadow duration-200 ease-out hover:shadow-[0_2px_4px_rgba(0,0,0,0.06),0_14px_32px_rgba(0,0,0,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-link"
+        className={cn("gf-tile group relative block cursor-pointer transition-shadow duration-200 ease-out hover:shadow-[0_2px_4px_rgba(0,0,0,0.06),0_14px_32px_rgba(0,0,0,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-link", className)}
       >
         {ctaVariant === "icon" && (
           <>
@@ -156,7 +159,7 @@ export function MetricCard({
   }
 
   return (
-    <div className={cn("gf-tile", href && "opacity-75")}>
+    <div className={cn("gf-tile", href && "opacity-75", className)}>
       {content}
     </div>
   );

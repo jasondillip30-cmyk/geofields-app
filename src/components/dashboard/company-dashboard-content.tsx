@@ -607,7 +607,7 @@ export function CompanyDashboard() {
               title="Drilling Profitability KPIs"
               description="Approved drilling and recognized expenses for the selected dates. Pending reports are not included in revenue."
             />
-            <div className="grid grid-cols-2 gap-2.5 xl:grid-cols-5">
+            <div className="grid grid-cols-2 gap-4 xl:grid-cols-5">
               <MetricCard
                 label="Metres drilled"
                 value={getScopedKpiValue(formatNumber(summary.snapshot?.totalMeters ?? 0), isFilteredEmpty)}
@@ -636,6 +636,7 @@ export function CompanyDashboard() {
                 change={getScopedKpiHelper(undefined, isFilteredEmpty)}
               />
               <MetricCard
+                className="max-sm:hidden"
                 label={hasScopeFilters ? "Margin (Scope)" : "Margin"}
                 value={financialKpis.hidden ? financialKpis.margin : getScopedKpiValue(financialKpis.margin, isFilteredEmpty)}
                 tone={financialKpis.hidden ? "neutral" : financialKpis.marginTone}
