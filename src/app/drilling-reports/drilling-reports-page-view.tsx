@@ -57,6 +57,8 @@ import { emitDrillingAnalyticsRefresh, persistDrillingReport } from "./drilling-
 export default function DrillingReportsPage() {
   const { filters } = useAnalyticsFilters();
   const { user } = useRole();
+  // Money on this page needs finance:view AND the cost toggle (redesign rule; stricter than main's finance:view only).
+  const canViewFinance = Boolean(user?.role && canAccessWithCosts(user.role, "finance:view", user.costsVisible));
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [rigs, setRigs] = useState<RigOption[]>([]);
   const [recentProjectIds, setRecentProjectIds] = useState<string[]>([]);
@@ -324,8 +326,8 @@ export default function DrillingReportsPage() {
     return rigCodes.join(" • ");
   }, [selectedProject]);
   const selectedProjectBillingSummary = useMemo(
-    () => buildProjectBillingSummary(selectedProject),
-    [selectedProject]
+    () => buildProjectBillingSummary(selectedProject, canViewFinance),
+    [canViewFinance, selectedProject]
   );
   const selectedReportDirectCostSummary = useMemo(
     () =>
@@ -846,7 +848,7 @@ export default function DrillingReportsPage() {
             canCreateReport={canCreateReport && selectedProject?.status === "ACTIVE"}
             onCreateReport={openCreateReportModal}
             selectedReport={selectedReport}
-            canViewFinance={Boolean(user?.role && canAccessWithCosts(user.role, "finance:view", user.costsVisible))}
+            canViewFinance={canViewFinance}
             selectedReportDirectCostSummary={selectedReportDirectCostSummary}
             selectedReportOperationalKpis={selectedReportOperationalKpis}
             buildInventoryMovementHref={(movementId) =>

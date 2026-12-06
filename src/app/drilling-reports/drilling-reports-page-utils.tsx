@@ -251,7 +251,8 @@ export function formatCrewSummary(report: {
   return report.operatorCrew || "-";
 }
 
-export function buildProjectBillingSummary(project: ProjectOption | null) {
+// showRates=false (no finance:view) never prints a rate; it falls back to the line count.
+export function buildProjectBillingSummary(project: ProjectOption | null, showRates = true) {
   if (!project) {
     return {
       label: "Billing setup",
@@ -262,6 +263,15 @@ export function buildProjectBillingSummary(project: ProjectOption | null) {
   const activeBillingItems = (project.billingRateItems || [])
     .filter((item) => item.isActive)
     .sort((left, right) => left.sortOrder - right.sortOrder);
+  if (!showRates) {
+    return {
+      label: "Billing setup",
+      value:
+        activeBillingItems.length > 0
+          ? `${activeBillingItems.length} line${activeBillingItems.length === 1 ? "" : "s"} configured`
+          : "-"
+    };
+  }
   const stagedMeterItems = activeBillingItems.filter(
     (item) =>
       isMeterUnitValue(item.unit) &&
