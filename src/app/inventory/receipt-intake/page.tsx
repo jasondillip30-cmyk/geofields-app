@@ -565,7 +565,7 @@ function InventoryReceiptIntakePageContent() {
 
   return (
     <AccessGate denyBehavior="redirect" anyOf={["inventory:view", "requisitions:view"]}>
-      <div className="gf-page-stack space-y-3 md:space-y-4">
+      <div className="gf-page-stack">
         {error && (
           <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
         )}

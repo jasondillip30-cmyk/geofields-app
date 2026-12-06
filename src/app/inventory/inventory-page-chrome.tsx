@@ -30,7 +30,7 @@ export function InventoryPageChrome({
   children
 }: InventoryPageChromeProps) {
   return (
-    <div className="gf-page-stack space-y-4 md:space-y-5">
+    <div className="gf-page-stack">
       {notice && (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
           {notice}
