@@ -31,9 +31,23 @@ export function isDerivedOperationalLine(itemCode: string, hours: OperationalHou
   const code = normalizeItemCode(itemCode);
   return (Object.keys(OPERATIONAL_FAMILIES) as OperationalKind[]).some((kind) => (OPERATIONAL_FAMILIES[kind].codes as readonly string[]).includes(code) && positiveHours(hours[FAMILY_HOURS_KEY[kind]]) > 0);
 }
-export const withoutDerivedOperationalLines = <T extends { itemCode: string }>(lines: readonly T[], hours: OperationalHours): T[] => lines.filter((line) => !isDerivedOperationalLine(line.itemCode, hours));
+/** Per-move line codes (RIG_MOVES is what the guided form calls the line). F-SS1: with a SETUP_HOURS rate in force these are not billed, exactly as on the summary path. */
+const PER_MOVE_CODES: readonly string[] = ["RIG_MOVE", "RIG_MOVES"];
+export const isPerMoveLine = (itemCode: string) => PER_MOVE_CODES.includes(normalizeItemCode(itemCode));
 
 type ActiveRate = Pick<ReportRateRow, "itemCode" | "effectiveFrom" | "effectiveTo"> & { unit: string; unitRate: number; isActive?: boolean };
+
+/** Is a set-up-hours rate (SETUP_HOURS, or the older PACK_MOVE_SET) in force on the report date? Any unit: a wrong-unit hour rate is a REVIEW, and the move still must not bill twice. */
+export function setupHoursRateInForce(rates: readonly ActiveRate[] | null | undefined, reportDate: Date | string, projectStart: Date | string): boolean {
+  const date = isoDay(reportDate), start = isoDay(projectStart);
+  const rateLines: RateLine[] = (rates ?? []).filter((r) => r.isActive !== false).map((r) => ({
+    itemCode: r.itemCode, unit: r.unit, unitRate: r.unitRate,
+    effectiveFrom: r.effectiveFrom ? isoDay(r.effectiveFrom) : null, effectiveTo: r.effectiveTo ? isoDay(r.effectiveTo) : null
+  }));
+  const codes: readonly string[] = OPERATIONAL_FAMILIES.setup.codes;
+  return ratesInForce(rateLines, date, start).some((r) => codes.includes(normalizeItemCode(r.itemCode)));
+}
+export const withoutDerivedOperationalLines = <T extends { itemCode: string }>(lines: readonly T[], hours: OperationalHours): T[] => lines.filter((line) => !isDerivedOperationalLine(line.itemCode, hours));
 
 /** The lines the report's hours produce and the codes that need review. `lines` has only hours with a rate in force; `review` is every code with hours but no rate in force on the date. */
 export function deriveOperationalLines(input: {
@@ -79,7 +93,9 @@ export function priceReportWithOperationalHours(input: {
   contractRatePerM: number;
   hours: OperationalHours;
 }): OperationalPricing {
-  const others = withoutDerivedOperationalLines(input.lines ?? [], input.hours);
+  // F-SS1 (Scout): a crew can fill both "rig moves" and "set-up hours" for the same move. With a SETUP_HOURS rate in force the per-move line is not billed (the summary path's rule), so nothing bills twice.
+  const hoursRule = setupHoursRateInForce(input.rates as readonly ActiveRate[] | null | undefined, input.reportDate, input.projectStart);
+  const others = withoutDerivedOperationalLines(input.lines ?? [], input.hours).filter((line) => !(hoursRule && isPerMoveLine(line.itemCode)));
   const op = deriveOperationalLines({ reportDate: input.reportDate, projectStart: input.projectStart, rates: input.rates as readonly ActiveRate[] | null | undefined, hours: input.hours });
   const lines = [...others, ...op.lines];
   const base = { reportDate: input.reportDate, projectStart: input.projectStart, rates: input.rates, metres: input.metres, contractRatePerM: input.contractRatePerM };

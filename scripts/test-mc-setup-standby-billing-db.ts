@@ -246,6 +246,22 @@ async function main() {
     assert.ok([201, 400].includes(badMoney.status), `a client-sent amount is ignored or refused (${badMoney.status})`);
     if (badMoney.status === 201) assert.equal((await row(badMoney.body!.data.id)).billableAmount, 55, "the amount is always computed by the server (2026-03-15: 1 h x 55)");
 
+    // ---- F-SS1 (Scout): rig moves AND set-up hours on one report bill twice. With a SETUP_HOURS rate in force the per-move line is not billed ----
+    await card(COMPANY_A, project.id, { itemCode: "RIG_MOVE", unit: "move", unitRate: 500, sortOrder: 40 });
+    const dbl = await create({ totalMetersDrilled: 10, fromMeter: 0, toMeter: 10, rigMoves: 1, setupHours: 2, billableLines: [M(10), { itemCode: "RIG_MOVE", unit: "move", quantity: 1 }] });
+    const dblRow = await row(dbl);
+    assert.equal(dblRow.billableAmount, 1110, "10 m x 100 + 2 h x 55 in force on 2026-03-15; the per-move line is not billed (was 1610)");
+    assert.deepEqual(linesOf(dblRow), [["METER_DRILLED", "meter", 10], ["SETUP_HOURS", "hour", 2]], "the stored lines have no RIG_MOVE");
+    assert.equal(dblRow.rigMoves, 1, "the move itself is still recorded on the report");
+    const dblPatch = await patch(dbl, body({ holeNumber: dblRow.holeNumber, totalMetersDrilled: 10, fromMeter: 0, toMeter: 10, rigMoves: 1, setupHours: 1 }));
+    assert.equal(dblPatch.status, 200, JSON.stringify(dblPatch.body).slice(0, 300));
+    assert.equal((await row(dbl)).billableAmount, 1055, "PATCH without lines keeps the rule: 10 m + 1 h x 55");
+    const projectMv = await mkProject(COMPANY_A, client.id, rig.id, "SB Pit MV (per-move rate only)");
+    await card(COMPANY_A, projectMv.id, { itemCode: "METER_DRILLED", unit: "meter", unitRate: 100, sortOrder: 10 });
+    await card(COMPANY_A, projectMv.id, { itemCode: "RIG_MOVE", unit: "move", unitRate: 500, sortOrder: 40 });
+    const onlyMove = await create({ projectId: projectMv.id, totalMetersDrilled: 10, fromMeter: 0, toMeter: 10, rigMoves: 1, billableLines: [M(10), { itemCode: "RIG_MOVE", unit: "move", quantity: 1 }] });
+    assert.equal((await row(onlyMove)).billableAmount, 1500, "a project with a per-move rate and no SETUP_HOURS rate keeps billing moves: 10 m + 1 move");
+
     // ---- composite FK / tenant gates unchanged (no table, no tenant column, no FK was added) ----
     const gates = (await evaluateGates(base)).gates;
     const g1 = gates.find((g) => g.gate.startsWith("G1"))!;

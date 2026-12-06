@@ -31,6 +31,25 @@ assert.deepEqual(p.lines.map((l) => l.itemCode), ["PACK_MOVE_SET", "STANDBY"]);
 p = price({ rates: [rate({ itemCode: "STANDBY", unitRate: 31 }), rate({ itemCode: "PACK_MOVE_SET", unitRate: 45 }), rate({ itemCode: "STANDBY_HOURS", unitRate: 30.25 }), rate({ itemCode: "SETUP_HOURS", unitRate: 50 })] });
 assert.deepEqual([p.amount, p.lines.map((l) => l.itemCode)], ["190.75", ["SETUP_HOURS", "STANDBY_HOURS"]], "canonical names win, no double billing");
 
+// ---- F-SS1 (Scout 75c73e0): rig moves AND set-up hours on one report bill twice -> with a SETUP_HOURS rate in force the per-move line is not billed ----
+{
+  const meter = rate({ itemCode: "METER_DRILLED", unit: "meter", unitRate: 100 });
+  const perMove = rate({ itemCode: "RIG_MOVE", unit: "move", unitRate: 500 });
+  const lines = [{ itemCode: "METER_DRILLED", unit: "meter", quantity: 10 }, { itemCode: "RIG_MOVE", unit: "move", quantity: 1 }];
+  const both = priceReportWithOperationalHours({ reportDate: "2026-03-15", projectStart: "2020-01-01", lines, rates: [meter, perMove, rate({ unitRate: 60 })], metres: 10, contractRatePerM: 0, hours: { setupHours: 2 } });
+  assert.equal(both.amount, "1120.00", "10 m x 100 + 2 h x 60; the per-move line (1 x 500) is NOT billed on top (was 1620.00)");
+  assert.deepEqual(both.lines.map((l) => l.itemCode), ["METER_DRILLED", "SETUP_HOURS"], "the stored lines drop the per-move line too");
+  assert.equal(priceReportWithOperationalHours({ reportDate: "2026-03-15", projectStart: "2020-01-01", lines: [...lines.slice(0, 1), { itemCode: "RIG_MOVES", unit: "move", quantity: 1 }], rates: [meter, perMove, rate({ unitRate: 60 })], metres: 10, contractRatePerM: 0, hours: { setupHours: 2 } }).amount, "1120.00", "the guided form's RIG_MOVES spelling is the same line");
+  assert.equal(priceReportWithOperationalHours({ reportDate: "2026-03-15", projectStart: "2020-01-01", lines, rates: [meter, perMove, rate({ itemCode: "PACK_MOVE_SET", unitRate: 60 })], metres: 10, contractRatePerM: 0, hours: { setupHours: 2 } }).amount, "1120.00", "an older PACK_MOVE_SET hour rate counts as the hours rate");
+  // a project that has ONLY a per-move rate keeps billing moves; the rule needs the hours rate IN FORCE on the report date
+  assert.equal(priceReportWithOperationalHours({ reportDate: "2026-03-15", projectStart: "2020-01-01", lines, rates: [meter, perMove], metres: 10, contractRatePerM: 0, hours: { setupHours: 0 } }).amount, "1500.00", "per-move rate only: 10 m + 1 move still bills");
+  assert.equal(priceReportWithOperationalHours({ reportDate: "2026-03-15", projectStart: "2020-01-01", lines, rates: [meter, perMove, rate({ unitRate: 60, effectiveFrom: "2026-04-01" })], metres: 10, contractRatePerM: 0, hours: { setupHours: 2 } }).amount, "1500.00", "a SETUP_HOURS rate that starts after the report date is not in force: the per-move line keeps billing (hours: no rate, REVIEW)");
+  assert.deepEqual(priceReportWithOperationalHours({ reportDate: "2026-03-15", projectStart: "2020-01-01", lines, rates: [meter, perMove, rate({ unitRate: 60, effectiveFrom: "2026-04-01" })], metres: 10, contractRatePerM: 0, hours: { setupHours: 2 } }).noRate, ["SETUP_HOURS"]);
+  // a stored report re-priced with PATCH-without-lines logic: the stored RIG_MOVE line is filtered the same way
+  assert.equal(priceReportWithOperationalHours({ reportDate: "2026-03-15", projectStart: "2020-01-01", lines, rates: [meter, perMove, rate({ unitRate: 60 })], metres: 10, contractRatePerM: 0, hours: { setupHours: 1 } }).amount, "1060.00", "1 h x 60 + 10 m x 100");
+}
+
+
 // ---- missing rate goes to REVIEW: listed, adds nothing, never priced from another date or the contract rate ----
 p = price({ rates: [rate()] }); // no STANDBY_HOURS line at all
 assert.deepEqual([p.amount, p.noRate], ["100.00", ["STANDBY_HOURS"]], "standby has no rate: REVIEW, the setup line still prices");
