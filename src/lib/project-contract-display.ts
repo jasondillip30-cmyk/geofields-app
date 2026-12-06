@@ -24,7 +24,7 @@ export function formatProjectContractRateDisplay(input: ProjectContractDisplayIn
   }
 
   if (input.contractType === "PER_METER") {
-    return `${formatCurrency(safeNumber(input.contractRatePerM))} / meter`;
+    return `${formatCurrency(safeNumber(input.contractRatePerM))} / metre`;
   }
 
   if (input.contractType === "DAY_RATE") {

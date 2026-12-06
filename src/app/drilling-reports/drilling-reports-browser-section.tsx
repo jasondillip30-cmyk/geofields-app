@@ -260,7 +260,7 @@ export function DrillingReportsBrowserSection({
                       value={formatCurrency(selectedReportOperationalKpis.consumablesCostUsed)}
                     />}
                     {canViewFinance && <DetailRow
-                      label="Consumables cost per meter"
+                      label="Consumables cost per metre"
                       value={
                         selectedReportOperationalKpis.consumablesCostPerMeter === null
                           ? "—"

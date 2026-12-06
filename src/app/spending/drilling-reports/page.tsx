@@ -402,7 +402,7 @@ export default function SpendingDrillingReportsPage() {
                                 style={{
                                   height: `${scaledBarHeight(bucket.totalMeters, periodMaxMeters)}px`
                                 }}
-                                title={`Meters: ${formatNumber(bucket.totalMeters)}`}
+                                title={`Metres: ${formatNumber(bucket.totalMeters)}`}
                               />
                             </div>
                             <p
@@ -420,7 +420,7 @@ export default function SpendingDrillingReportsPage() {
                     <div className="flex items-center gap-4 text-xs text-slate-500">
                       <span className="inline-flex items-center gap-1">
                         <span className="h-2.5 w-2.5 rounded bg-brand-500/45" />
-                        Meters drilled
+                        Metres drilled
                       </span>
                     </div>
                   </>
@@ -491,7 +491,7 @@ export default function SpendingDrillingReportsPage() {
                       <DetailRow label="Area" value={selectedReport.areaLocation} />
                       <DetailRow label="Start depth" value={formatNumber(selectedReport.fromMeter)} />
                       <DetailRow label="End depth" value={formatNumber(selectedReport.toMeter)} />
-                      <DetailRow label="Meters drilled today" value={formatNumber(selectedReport.totalMetersDrilled)} />
+                      <DetailRow label="Metres drilled today" value={formatNumber(selectedReport.totalMetersDrilled)} />
                       <DetailRow label="Work hours" value={formatNumber(selectedReport.workHours)} />
                       <DetailRow label="Rig moves" value={formatNumber(selectedReport.rigMoves)} />
                       <DetailRow label="Pack / move / set-up hours" value={formatNumber(Number(selectedReport.setupHours ?? 0))} />
@@ -539,7 +539,7 @@ export default function SpendingDrillingReportsPage() {
                           Operational KPIs
                         </p>
                         <div className="mt-2 grid gap-1">
-                          <DetailRow label="Meters drilled" value={formatNumber(reportOperationalKpi.metersDrilled)} />
+                          <DetailRow label="Metres drilled" value={formatNumber(reportOperationalKpi.metersDrilled)} />
                           <DetailRow label="Work hours" value={formatNumber(reportOperationalKpi.workHours)} />
                           <DetailRow
                             label="Metres per hour"
@@ -556,7 +556,7 @@ export default function SpendingDrillingReportsPage() {
                                 value={formatCurrency(reportOperationalKpi.consumablesCostUsed)}
                               />
                               <DetailRow
-                                label="Consumables cost per meter"
+                                label="Consumables cost per metre"
                                 value={
                                   reportOperationalKpi.consumablesCostPerMeter === null
                                     ? "—"

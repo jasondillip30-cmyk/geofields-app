@@ -73,7 +73,7 @@ export function ProjectBudgetHealthCard({ health, projectId, categories }: {
           </div>
         )}
         {health.paceEstimate !== null && <p className="text-sm text-ink-700">
-          <strong>At the current cost per meter:</strong> about {money(health.paceEstimate)} at the meter target. This is a straight-line estimate, not a forecast.
+          <strong>At the current cost per metre:</strong> about {money(health.paceEstimate)} at the metre target. This is a straight-line estimate, not a forecast.
         </p>}
         <p className="text-xs text-ink-600">This check excludes unposted commitments, unrecorded costs, and the timing of mobilization. Progress uses the meter target in Project Setup.</p>
       </div>

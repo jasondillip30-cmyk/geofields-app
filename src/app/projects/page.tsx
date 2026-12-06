@@ -552,7 +552,7 @@ export default function ProjectsPage() {
 
 function formatProjectType(value: ContractType) {
   if (value === "PER_METER") {
-    return "Per meter";
+    return "Per metre";
   }
   if (value === "DAY_RATE") {
     return "Day rate";

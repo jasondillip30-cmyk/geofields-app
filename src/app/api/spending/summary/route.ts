@@ -424,7 +424,7 @@ function buildRevenueRateCard(
       rows: [
         {
           id: "per-meter",
-          label: "Per meter rate",
+          label: "Per metre rate",
           rangeLabel: null,
           rate: roundCurrency(safeNumber(project.contractRatePerM)),
           rateSuffix: "/ m"

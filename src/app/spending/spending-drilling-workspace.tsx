@@ -152,7 +152,7 @@ export function SpendingDrillingWorkspace({
                           style={{
                             height: `${scaledBarHeight(bucket.totalMeters, periodMaxMeters)}px`
                           }}
-                          title={`Meters: ${formatNumber(bucket.totalMeters)}`}
+                          title={`Metres: ${formatNumber(bucket.totalMeters)}`}
                         />
                       </div>
                       <p
@@ -170,7 +170,7 @@ export function SpendingDrillingWorkspace({
               <div className="flex items-center gap-4 text-xs text-slate-500">
                 <span className="inline-flex items-center gap-1">
                   <span className="h-2.5 w-2.5 rounded bg-brand-500/45" />
-                  Meters drilled
+                  Metres drilled
                 </span>
               </div>
             </>
@@ -241,7 +241,7 @@ export function SpendingDrillingWorkspace({
 
         <div className="space-y-4">
           {showFinanceMetrics ? (
-            <Card title="Total cost per meter">
+            <Card title="Total cost per metre">
               <p className="text-2xl font-semibold tracking-tight text-ink-900">
                 {drillingSummary.summary.totalCostPerMeter === null
                   ? "—"

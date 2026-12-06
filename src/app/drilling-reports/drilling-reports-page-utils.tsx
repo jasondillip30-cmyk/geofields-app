@@ -302,7 +302,7 @@ export function buildProjectBillingSummary(project: ProjectOption | null, showRa
   if (singleMeterItems.length === 1) {
     return {
       label: "Contract rate",
-      value: `${formatCurrency(singleMeterItems[0].unitRate)} / meter`
+      value: `${formatCurrency(singleMeterItems[0].unitRate)} / metre`
     };
   }
 
@@ -315,7 +315,7 @@ export function buildProjectBillingSummary(project: ProjectOption | null, showRa
 
   return {
     label: "Contract rate",
-    value: `${formatCurrency(project.contractRatePerM)} / meter`
+    value: `${formatCurrency(project.contractRatePerM)} / metre`
   };
 }
 

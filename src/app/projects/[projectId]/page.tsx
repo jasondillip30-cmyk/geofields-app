@@ -115,8 +115,8 @@ async function ProjectWorkspacePage({
   const recent = recentReportRows(overviewReports);
   const holes = holeDepths(overviewReports);
   const rigs = [project.assignedRig?.rigCode, project.backupRig?.rigCode].filter((code): code is string => Boolean(code));
-  // Mockup tile text: "$790/m" rather than the setup page's "$790.00 / meter".
-  const rateLabel = money.visible ? formatProjectContractRateDisplay(project).replace(" / meter", "/m").replace(" / day", "/day") : null;
+  // Mockup tile text: "$790/m" rather than the setup page's "$790.00 / metre".
+  const rateLabel = money.visible ? formatProjectContractRateDisplay(project).replace(" / metre", "/m").replace(" / meter", "/m").replace(" / day", "/day") : null;
 
   const recordPhone = canRecordDrilling ? (
     <ProjectRecordDrilling projectId={project.id} reportsHref={drillingReportsHref} variant="phone" />
@@ -262,7 +262,7 @@ async function ProjectWorkspacePage({
 
 function formatProjectType(value: ContractType) {
   if (value === "PER_METER") {
-    return "Per meter";
+    return "Per metre";
   }
   if (value === "DAY_RATE") {
     return "Day rate";

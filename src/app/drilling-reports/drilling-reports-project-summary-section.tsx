@@ -119,7 +119,7 @@ export function DrillingReportsProjectSummarySection(
                   tone="warn"
                 />
                 <MetricCard
-                  label="Consumables cost per meter"
+                  label="Consumables cost per metre"
                   value={
                     selectedProjectOperationalKpis.consumablesCostPerMeter === null
                       ? "—"

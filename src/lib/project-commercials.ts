@@ -191,7 +191,7 @@ export function buildProjectCommercialRevenueSnapshot(options: {
 }
 
 export const PROJECT_CONTRACT_TYPE_LABEL: Record<ProjectContractType, string> = {
-  [ProjectContractType.PER_METER]: "Per meter drilled",
+  [ProjectContractType.PER_METER]: "Per metre drilled",
   [ProjectContractType.DAY_RATE]: "Per day / day rate",
   [ProjectContractType.LUMP_SUM]: "Lump sum"
 };
