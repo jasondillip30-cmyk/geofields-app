@@ -3,6 +3,8 @@
 import type { ComponentProps, Dispatch, SetStateAction } from "react";
 
 import { AccessGate } from "@/components/layout/access-gate";
+import { useRole } from "@/components/layout/role-provider";
+import { canResolveBreakdown } from "@/lib/auth/breakdown-access";
 import { Card } from "@/components/ui/card";
 import { ListPager, type ListPagerProps } from "@/components/ui/list-pager";
 import { DataTable } from "@/components/ui/table";
@@ -144,6 +146,7 @@ export function BreakdownsPageView({
   goToBreakdownMaintenance,
   resolveBreakdown
 }: BreakdownsPageViewProps) {
+  const { role } = useRole();
   return (
     <AccessGate denyBehavior="redirect" permission="breakdowns:view">
       <div className="gf-page-stack">
@@ -536,6 +539,7 @@ export function BreakdownsPageView({
           error={detailError}
           onClose={closeBreakdownDetail}
           onOpenMaintenance={goToBreakdownMaintenance}
+          canResolve={canResolveBreakdown(role)}
           onResolve={(record) => {
             void resolveBreakdown(record);
           }}

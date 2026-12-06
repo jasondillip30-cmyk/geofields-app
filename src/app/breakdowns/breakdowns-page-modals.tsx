@@ -63,6 +63,7 @@ interface BreakdownsRecordDetailModalProps {
   onClose: () => void;
   onOpenMaintenance: (record: BreakdownRecord) => void;
   onResolve: (record: BreakdownRecord) => void;
+  canResolve?: boolean;
 }
 
 export function BreakdownsRigDetailModal(props: BreakdownsRigDetailModalProps) {
@@ -245,6 +246,7 @@ export function BreakdownsRecordDetailModal(props: BreakdownsRecordDetailModalPr
                 ? "Open linked maintenance"
                 : "Create maintenance case"}
             </button>
+            {props.canResolve ? (
             <AccessGate permission={BREAKDOWN_RESOLVE_PERMISSION}>
               <button
                 type="button"
@@ -255,6 +257,7 @@ export function BreakdownsRecordDetailModal(props: BreakdownsRecordDetailModalPr
                 {props.resolvingId === selectedRecord.id ? "Resolving..." : "Mark breakdown resolved"}
               </button>
             </AccessGate>
+            ) : null}
           </div>
           {!props.selectedRecordIsOpen && (
             <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">

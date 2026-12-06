@@ -2,6 +2,7 @@ import { ProjectStatus, RigStatus } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { canResolveBreakdown } from "@/lib/auth/breakdown-access";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { isBreakdownOpenStatus, normalizeBreakdownStatus } from "@/lib/breakdown-lifecycle";
 import { prisma } from "@/lib/prisma";
@@ -52,6 +53,9 @@ async function handlePATCH(request: NextRequest, context: RouteParams) {
   const auth = await requireApiPermission(request, "breakdowns:submit");
   if (!auth.ok) {
     return auth.response;
+  }
+  if (!canResolveBreakdown(auth.session.role)) {
+    return NextResponse.json({ message: "You cannot close a breakdown." }, { status: 403 });
   }
 
   const params = await context.params;

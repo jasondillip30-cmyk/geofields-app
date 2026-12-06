@@ -116,7 +116,9 @@ const permissionMap: Record<UserRole, Permission[]> = {
     "rigs:view",
     "mechanics:view",
     "inventory:view",
-    "requisitions:view"
+    "requisitions:view",
+    "breakdowns:view",
+    "breakdowns:submit"
   ],
   FIELD: [
     "drilling:submit",
