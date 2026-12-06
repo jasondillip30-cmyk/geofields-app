@@ -937,7 +937,7 @@ function InventoryPageContent() {
         )}
 
         {showIssuesLockedNotice && (
-          <section className="rounded-xl border border-slate-200 bg-white px-4 py-4">
+          <section className="gf-card">
             <p className="text-sm font-semibold text-ink-900">Inventory issues are hidden in locked project mode.</p>
             <p className="mt-1 text-sm text-slate-700">
               Switch to All projects mode to manage warehouse issues.

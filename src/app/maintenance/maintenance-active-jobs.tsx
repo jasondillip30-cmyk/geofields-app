@@ -19,7 +19,7 @@ export function MaintenanceActiveJobs({ rows, loading, onOpenCase }: {
       maintenanceRowSortValue(a) - maintenanceRowSortValue(b));
 
   return (
-    <section aria-labelledby="maintenance-active-heading" className="rounded-xl border border-slate-200 bg-white px-4 py-3.5 md:px-5">
+    <section aria-labelledby="maintenance-active-heading" className="gf-card">
       <div className="flex items-baseline gap-2.5 border-b border-slate-200 pb-2.5">
         <h2 id="maintenance-active-heading" className="text-lg font-semibold text-ink-900">Active jobs</h2>
         {!loading && <span className="text-sm tabular-nums text-slate-600" aria-label={`${jobs.length} active jobs`}>{jobs.length}</span>}
