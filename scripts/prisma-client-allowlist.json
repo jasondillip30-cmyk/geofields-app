@@ -115,6 +115,7 @@
     "scripts/test-mc-create-company-isolation-sweep.ts": "multi-company test (create-company isolation sweep): base client seeds company A data and the new company's client, reads Company / User / Client / Rig / Project / Expense / InventoryItem / AuditLog; ENABLE_COMPANY_SIGNUP is set ON in-process only",
     "scripts/test-mc-invite-mail-names.ts": "multi-company test (S2 invite mail names): base client seeds a company with a hostile name and a membership, reads the company row so createInvite can send a stub invite",
     "scripts/test-mc-plans.ts": "multi-company test (plans/trial/pilot): base client seeds companies and memberships, updates Company plan/trial/status fields, and reads InvoiceRequest",
-    "scripts/mark-company-paid.ts": "operator CLI: base client looks up a company before the BillingProvider mark-paid/unpaid hook; assertLocalDb first"
+    "scripts/mark-company-paid.ts": "operator CLI: base client looks up a company before the BillingProvider mark-paid/unpaid hook; assertLocalDb first",
+    "scripts/test-mc-redesign-field-money.ts": "multi-company test (Redesign A field money): base client seeds one company's members, a project, rate lines and a drilling report, to probe Field-reachable API JSON for omitted money keys"
   }
 }

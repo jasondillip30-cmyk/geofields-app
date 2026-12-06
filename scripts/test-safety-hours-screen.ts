@@ -67,7 +67,8 @@ assert.equal(hoursNav?.label, "Hours and rates");
 assert.equal(hoursNav?.permission, "safety:report");
 assert.equal(incidentsNav?.permission, "safety:report");
 assert.ok(iconMap["Hours and rates"], "sidebar icon sits with the safety item");
-const core = navGroups.find((group) => group.title === "Core Workflow")?.labels ?? [];
+// Redesign A renamed the sidebar groups; the intent (Hours and rates directly after Safety Incidents) is unchanged.
+const core = navGroups.find((group) => group.labels.includes("Safety Incidents"))?.labels ?? [];
 assert.equal(core[core.indexOf("Safety Incidents") + 1], "Hours and rates", "nav entry is next to Safety Incidents");
 
 for (const [mode, labels] of Object.entries(MODE_VISIBLE_NAV_LABELS)) {
