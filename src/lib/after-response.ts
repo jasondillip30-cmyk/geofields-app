@@ -14,6 +14,11 @@ export function holdAfterResponseForTests(hold = true) {
   if (!hold) held.length = 0;
 }
 
+/** Tests only: how many after-response tasks are queued and not yet started. */
+export function heldAfterResponseCountForTests(): number {
+  return held.length;
+}
+
 export function runAfterResponse(label: string, task: () => Promise<unknown>) {
   const guarded = async () => {
     try {
