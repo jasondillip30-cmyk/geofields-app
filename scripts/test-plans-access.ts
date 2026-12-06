@@ -125,6 +125,10 @@ assert.equal(choosePlanAdminRedirect({ role: "ADMIN", accessKind: "choose_plan",
 assert.equal(choosePlanAdminRedirect({ role: "ADMIN", accessKind: "choose_plan", pathname: "/platform/invoices", isPlatformAdmin: true }), null);
 assert.equal(choosePlanAdminRedirect({ role: "ADMIN", accessKind: "choose_plan", pathname: "/platform/invoices", isPlatformAdmin: false }), "/choose-plan");
 assert.equal(choosePlanAdminRedirect({ role: "ADMIN", accessKind: "choose_plan", pathname: "/platform/invoices" }), "/choose-plan", "a non-allowlisted user is still redirected");
+// Protocol-relative or odd paths starting with // must fail closed (Sentinel).
+assert.equal(choosePlanAdminRedirect({ role: "ADMIN", accessKind: "choose_plan", pathname: "//evil.example/phish" }), "/choose-plan");
+assert.equal(choosePlanAdminRedirect({ role: "ADMIN", accessKind: "choose_plan", pathname: "//choose-plan" }), "/choose-plan");
+assert.equal(choosePlanAdminRedirect({ role: "ADMIN", accessKind: "choose_plan", pathname: "//account/security" }), "/choose-plan");
 
 // F-PL4: mark-paid on an expired pilot (GeoFields path after 2027-01-31T23:59:59+03:00) clears choose_plan.
 const afterGeoPilot = new Date("2027-01-31T21:00:00.000Z"); // 2027-01-31T23:59:59+03:00 + 1s
