@@ -169,7 +169,7 @@ async function recordIncident(text) {
 }
 const genericOnly = (secret) => {
   assert.equal(el("capture").hidden, true, "no capture after sign-out/lock");
-  assert.match(queueText(), /unsent work/i, "generic notice");
+  assert.match(queueText(), /unsent work|unsent reports are saved on this phone/i, "generic notice");
   assert.doesNotMatch(queueText(), new RegExp(secret + "|No saved reports|waiting to send"));
   assert.equal(el("queue").children.length, 0);
 };

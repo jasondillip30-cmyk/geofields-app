@@ -305,7 +305,7 @@ assert.equal(el("report").hidden, true);
 assert.equal(workKeys("report").length, 1);
 await launch();
 assert.equal(el("capture").hidden, true);
-assert.match(queueText(), /unsent work from another user/i);
+assert.match(queueText(), /unsent work from another user|unsent reports are saved on this phone/i);
 online = true;
 await prepare();
 assert.equal(posts.length, 0);
@@ -315,13 +315,13 @@ assert.ok(!el("queue").children.length);
 assert.equal(el("offline-safety-send").hidden, true);
 await el("lock").emit("click");
 assert.ok(!rows.has("setup:B"));
-assert.match(queueText(), /unsent work from another user/i);
+assert.match(queueText(), /unsent work from another user|unsent reports are saved on this phone/i);
 
 // Cleared hint, cold start, and explicit Lock all preserve the generic queue.
 hints.clear();
 await launch();
 assert.doesNotMatch(queueText(), /No saved reports|A-private/);
-assert.match(queueText(), /unsent work/i);
+assert.match(queueText(), /unsent work|unsent reports are saved on this phone/i);
 actor = "A";
 forceReview = true;
 await prepare();
@@ -384,7 +384,7 @@ await launch();
 assert.equal(el("capture").hidden, true);
 assert.ok(!rows.has("setup:A"));
 assert.equal(hints.size, 0);
-assert.match(queueText(), /unsent work from another user/i);
+assert.match(queueText(), /unsent work from another user|unsent reports are saved on this phone/i);
 assert.doesNotMatch(queueText(), /No saved reports|A-private/);
 
 console.log("Offline seal passed: AES-GCM, owner isolation, legacy wire payload, retention, shift defaults, persistence, autosave, quota, and locked queue.");

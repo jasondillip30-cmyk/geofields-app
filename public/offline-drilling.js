@@ -47,6 +47,9 @@ const accountChanged = "Another account is signed in on this phone. Saved report
 const signIn = "Sign in online with the same account to send your saved reports.";
 const syncFailed = "Sync could not be confirmed. Your reports are still saved. Try again when connected.";
 const heldMessage = "Unsent work from another user is held on this phone.";
+// Locked or unverified: we cannot tell whose work it is, so never say "another user" (Scout F-OS4).
+const lockedMessage = "Unsent reports are saved on this phone. Connect and sign in to see and send them.";
+const storageFullSync = "Offline storage is full, so this phone could not record the send result. Your reports are safe. Free space on the phone, then tap Sync again.";
 
 function clearAccess() {
   queueDraw++;
@@ -298,7 +301,7 @@ async function drawQueue() {
   const review = rows.filter((row) => row.status === "review").length;
   const sent = rows.filter((row) => row.status === "sent").length;
   byId("queue-summary").textContent = [
-    waiting && waiting + " waiting to send", review && review + " need review", sent && sent + " sent", work.held && heldMessage
+    waiting && waiting + " waiting to send", review && review + " need review", sent && sent + " sent", work.access === "locked" ? work.hasPending && lockedMessage : work.held && heldMessage
   ].filter(Boolean).join(" / ");
   byId("sync").hidden = waiting === 0;
   byId("sync").disabled = busy || navigator.onLine === false || waiting === 0;
@@ -509,28 +512,33 @@ async function sync() {
     const waiting = [...work.rows.values()].filter((row) => row.status === "waiting").sort((a, b) => a.savedAt.localeCompare(b.savedAt));
     const rows = await Promise.all(waiting.map((row) => reportForSync(row, setup)));
     const confirmedVault = vault;
+    let storageError = null;
+    const local = (write) => async (...args) => {
+      try { return await write(...args); } catch (error) { if (error?.name === "QuotaExceededError") storageError = error; throw error; }
+    };
     const { stopped } = await syncQueue({
       owner, rows, fetch: (...args) => {
         if (ownedBy() !== owner) throw new Error(signIn);
         return fetch(...args);
       },
-      onSent: async (row, result) => {
+      onSent: local(async (row, result) => {
         await writeWork(queueKey(owner, row.id), { id: row.id, ownerId: owner, companyId: row.companyId ?? null,
           savedAt: row.savedAt, projectName: row.projectName, status: "sent", syncedAt: new Date().toISOString(),
           replayed: result.replayed === true, payload: {
             date: row.payload.date, shift: row.payload.shift, holeNumber: row.payload.holeNumber, projectId: row.payload.projectId, toMeter: row.payload.toMeter
           } }, { confirmedVault, current: (previous) => sameVersion(previous, work.versions.get(queueKey(owner, row.id))) });
         message(result.replayed ? "GeoFields already received this report. No duplicate was created." : "Report submitted for approval.");
-      },
-      onReview: (row, error) => writeWork(queueKey(owner, row.id), { ...row, status: "review", error },
-        { confirmedVault, current: (previous) => sameVersion(previous, work.versions.get(queueKey(owner, row.id))), storedAt: Date.parse(row.savedAt) }),
+      }),
+      onReview: local((row, error) => writeWork(queueKey(owner, row.id), { ...row, status: "review", error },
+        { confirmedVault, current: (previous) => sameVersion(previous, work.versions.get(queueKey(owner, row.id))), storedAt: Date.parse(row.savedAt) })),
       onMismatch: async () => {
         clearAccess();
         await sealOfflineData();
         message(accountChanged);
       }
     });
-    if (stopped === "signed-out") await lockForSession({ state: stopped });
+    if (storageError) message(storageFullSync);
+    else if (stopped === "signed-out") await lockForSession({ state: stopped });
     else if (stopped === "unreachable" || stopped === "error") message(syncFailed);
     else if (stopped === "review") message("A saved report needs review. No data was discarded.");
     else if (stopped === "mismatch" && ownedBy()) message("A saved report belongs to a different account.");

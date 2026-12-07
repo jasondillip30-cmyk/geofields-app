@@ -171,7 +171,7 @@ async function recordIncident(text) {
 }
 const genericOnly = (secret) => {
   assert.equal(el("capture").hidden, true, "no capture after sign-out/lock");
-  assert.match(queueText(), /unsent work/i, "generic notice");
+  assert.match(queueText(), /unsent work|unsent reports are saved on this phone/i, "generic notice");
   assert.doesNotMatch(queueText(), new RegExp(secret + "|No saved reports|waiting to send"));
   assert.equal(el("queue").children.length, 0);
 };
@@ -222,6 +222,7 @@ await el("cancel-edit").emit("click");
 await tick();
 await launch();
 await prepare();
+online = false;                                   // keep it unsent
 await recordPlod("os4");
 await el("lock").emit("click");
 await tick();
@@ -243,6 +244,7 @@ online = false;
 await recordPlod("os5");
 online = true;
 quotaFull = true;
+el("message").textContent = "";
 await el("sync").emit("click");
 await until(() => el("message").textContent.length > 0, "sync message");
 quotaFull = false;

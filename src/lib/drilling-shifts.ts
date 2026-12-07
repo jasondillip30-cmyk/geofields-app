@@ -17,7 +17,9 @@ export type ShiftReport = {
 };
 
 export function parseDrillingShift(value: unknown): { value: DrillingShift | undefined; error?: never } | { value?: never; error: string } {
-  if (value === undefined || value === "DAY" || value === "NIGHT") return { value };
+  // Explicit null (legacy offline rows) means "not recorded", like a missing field. "" and other values are refused.
+  if (value === undefined || value === null) return { value: undefined };
+  if (value === "DAY" || value === "NIGHT") return { value };
   return { error: "Select Day or Night for the drilling shift." };
 }
 

@@ -58,7 +58,7 @@ export async function checkSession(fetchImpl = fetch) {
 }
 
 export async function syncQueue({ owner, rows, fetch, onSent, onReview, onMismatch }) {
-  let sent = 0;
+  let sent = 0, reviewed = 0;
   try {
     for (const row of rows) {
       const session = await checkSession(fetch);
@@ -78,11 +78,12 @@ export async function syncQueue({ owner, rows, fetch, onSent, onReview, onMismat
         await onSent(row, result);
         sent++;
       } else if ([400, 404, 409, 422].includes(response.status)) {
+        // One bad row goes to review; the rows behind it still send (each after its own session check).
         await onReview(row, result?.message || "Review this report online.");
-        return { sent, stopped: "review" };
+        reviewed++;
       } else return { sent, stopped: "error" };
     }
-    return { sent, stopped: null };
+    return { sent, stopped: reviewed ? "review" : null };
   } catch { return { sent, stopped: "error" }; }
 }
 
