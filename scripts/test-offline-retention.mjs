@@ -308,4 +308,32 @@ assert.match(el("save-status").textContent, /storage is full/i, "cap: visible me
 assert.ok(rows.size >= countBefore, "cap: nothing evicted");
 assert.ok(rows.has(keptKey), "cap: kept rows survive");
 
-console.log("Offline retention (F-OS3) passed: no silent delete, server-anchored 30-day warning, confirmed owner-only discard, B isolation, legacy expiry.");
+
+// 10. D-107: an expired session WITH signal locks until the owner signs in online (current behaviour, regression).
+actor = "A";
+online = true;
+await launch();
+await prepare();
+online = false;
+await recordPlod("d107-hole");
+const d107Pending = reportKeys("A").filter((k) => rows.get(k).status !== "sent").length;
+online = true;
+actor = null;                               // the server says: no session (expired)
+await launch();
+assert.equal(el("capture").hidden, true, "D-107: expired session with signal locks capture");
+assert.ok(!workKeys("setup").length, "D-107: setup sealed away");
+assert.equal(reportKeys("A").filter((k) => rows.get(k).status !== "sent").length, d107Pending, "D-107: unsent work kept sealed");
+assert.doesNotMatch(queueText(), /d107-hole|from another user/i, "D-107: generic notice only");
+await recordPlod("d107-intruder");
+assert.equal(reportKeys("A").filter((k) => rows.get(k).status !== "sent").length, d107Pending, "D-107: no capture until sign-in");
+actor = "A";
+await launch();
+await prepare();
+await until(() => reportKeys("A").every((k) => rows.get(k).status !== "waiting"), "D-107: after signing in online the work sends");
+
+// 11. Scout minor: Lock is not hidden inside the collapsed Field setup.
+const setupBlock = html.slice(html.indexOf('<details id="setup-options"'), html.indexOf("</details>", html.indexOf('<details id="setup-options"')));
+assert.ok(!setupBlock.includes('id="lock"'), "Lock button sits outside the collapsible Field setup");
+assert.ok(html.includes('id="lock"'));
+
+console.log("Offline retention (F-OS3) passed: no silent delete, server-anchored 30-day warning, confirmed owner-only discard, B isolation, legacy expiry, re-seal, P4, caps, D-107, Lock placement.");
