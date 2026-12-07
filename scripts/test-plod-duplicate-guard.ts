@@ -173,6 +173,18 @@ async function main() {
   assert.equal(await prisma.offlineDrillingSubmission.count(), 0);
   assert.equal((await send(userA, offlinePayload(userA))).status, 201, "the same plod goes through once the lock is free");
 
+  // 13. The 3 s lock wait must not leak into the rest of the transaction or the pooled session: after the lock is taken the setting is back.
+  const [{ s: sessionBefore }] = await prisma.$queryRaw<Array<{ s: string }>>`SELECT current_setting('lock_timeout') AS s`;
+  const inTx = await prisma.$transaction(async (tx) => {
+    await lockPlodKey(tx, key10!);
+    const [{ s }] = await tx.$queryRaw<Array<{ s: string }>>`SELECT current_setting('lock_timeout') AS s`;
+    return s;
+  });
+  const [{ s: sessionAfter }] = await prisma.$queryRaw<Array<{ s: string }>>`SELECT current_setting('lock_timeout') AS s`;
+  console.log(`[13] lock_timeout before=${sessionBefore} inside tx after lock=${inTx} after commit=${sessionAfter}`);
+  assert.equal(inTx, sessionBefore);
+  assert.equal(sessionAfter, sessionBefore);
+
   // 11. Editing a plod into another plod's key is refused (409), also when two edits race; editing a plod without changing its key is fine.
   await reset();
   const target = await send(userA, offlinePayload(userA, { holeNumber: "QA-01" }));

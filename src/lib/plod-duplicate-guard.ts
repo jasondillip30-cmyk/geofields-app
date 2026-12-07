@@ -37,15 +37,21 @@ export class PlodLockBusyError extends Error {
   }
 }
 
-/** Waits for the key's lock until the transaction ends. Bounded, so a stuck holder gives a retryable 503 instead of hanging a connection. */
+/**
+ * Waits for the key's lock until the transaction ends. The wait is bounded (lock_timeout), so a stuck holder gives a retryable 503
+ * instead of pinning a connection. The previous lock_timeout is put back once we hold the lock, so later statements in the same
+ * transaction (for example the project row lock) behave exactly as before.
+ */
 export async function lockPlodKey(tx: Prisma.TransactionClient, key: PlodKey) {
-  await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${PLOD_LOCK_TIMEOUT_MS}ms'`);
+  const [{ previous }] = await tx.$queryRaw<Array<{ previous: string }>>`SELECT current_setting('lock_timeout') AS previous`;
+  await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${PLOD_LOCK_TIMEOUT_MS}ms`}, true)`;
   try {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('gf:plod:' || ${key.projectId} || '|' || lower(btrim(${key.holeNumber})) || '|' || ${key.day} || '|' || ${key.shift}, 0))`;
   } catch (error) {
     if (isLockTimeout(error)) throw new PlodLockBusyError();
     throw error;
   }
+  await tx.$queryRaw`SELECT set_config('lock_timeout', ${previous}, true)`;
 }
 
 function isLockTimeout(error: unknown) {
