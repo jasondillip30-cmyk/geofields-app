@@ -36,7 +36,7 @@ New work: `gev-<number>-short-name` branches; commits carry the GEV id. Backups 
 - **Multi-company:** one personal account, per-company memberships, tenant isolation enforced server-side, no RLS yet (compensating controls reviewed by Sentinel). Project filtering is not multi-company security (`ROADMAP.md` §7).
 - **Money:** USD is the functional currency. Bank of Tanzania daily mean on the transaction date, receipt rate overrides, originals kept (D-053). Money fields are omitted for roles that cannot see them, never shown as zero.
 - **Pay privacy** is a fixed server-side rule (D-031).
-- **Imports:** dry-run, Admin sign-off, audited replace; `imports:approve` is a per-person grant with fresh 2FA (GEV-29, GEV-30).
+- **Imports:** dry-run, Admin sign-off, audited replace; masters may be created from the file only when staged and approved (D-118). `imports:approve` is a per-person grant with fresh 2FA; Jason approved it for himself and his dad via a one-time audited script he approves when it runs (D-121, GEV-30). Original files are kept 30 days after post or cancel (Admin and `imports:approve` only), then deleted; staged rejected or stale rows 14 days (D-116).
 - **Contract migrations** run as a separate post-deploy step (`prisma/contract-migrations/`, `npm run db:migrate:contract`), never inside `prisma migrate deploy`. Applying `100500` before the new app is live breaks the old app's writes.
 - **Plod duplicates:** advisory-lock guard per project, hole, day and shift; partial unique index on non-null shift (`20261206230000_drillreport_unique_plod_key`, GEV-8).
 - **Feature flags** keep finished work dark: for example `ENABLE_HOLE_DETAILS`. Turning a flag on for users needs Jason's OK.
