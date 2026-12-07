@@ -362,7 +362,7 @@ export async function PATCH(
       return next;
     });
   } catch (error) {
-    if (error instanceof PlodKeyTaken) {
+    if (error instanceof PlodKeyTaken || (movesPlodKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) {
       return NextResponse.json({ message: DUPLICATE_PLOD_MESSAGE }, { status: 409 });
     }
     if (error instanceof PlodLockBusyError) {

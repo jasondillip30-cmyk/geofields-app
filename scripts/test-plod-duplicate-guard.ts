@@ -196,6 +196,39 @@ async function main() {
   const keys = await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM "DrillReport" GROUP BY lower(btrim("holeNumber")), "date"::date, shift HAVING count(*) > 1`;
   assert.equal(keys.length, 0, "no duplicate group after the edits");
 
+  // 12. Backstop: a writer that does not take the app lock (a script, another release) commits the same key between our check and our
+  // insert. The unique index (migration *_drillreport_unique_plod_key) refuses our insert; the route must answer as for any duplicate.
+  const [{ n: indexed }] = await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM pg_indexes WHERE indexname = 'DrillReport_plod_key_unique'`;
+  if (Number(indexed) === 1) {
+    const slowWriter = async (holeNumber: string, whileWaiting: () => Promise<unknown>) => {
+      let done: () => void = () => {};
+      const gate = new Promise<void>((resolve) => { done = resolve; });
+      let inserted: () => void = () => {};
+      const ready = new Promise<void>((resolve) => { inserted = resolve; });
+      const writer = prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`INSERT INTO "DrillReport"(id,date,shift,"clientId","projectId","rigId","holeNumber","areaLocation","fromMeter","toMeter","totalMetersDrilled","workHours","updatedAt")
+          VALUES (${"slow-" + holeNumber}, '2026-11-12', 'NIGHT', ${client.id}, ${project.id}, ${rig.id}, ${holeNumber}, 'A', 0, 12, 12, 2, now())`;
+        inserted(); await gate;
+      }, { timeout: 20000 });
+      await ready;
+      const pending = whileWaiting();
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      done(); await writer;
+      return pending;
+    };
+    await reset();
+    const backstopPost = await slowWriter("QA-60", () => send(userA, offlinePayload(userA, { holeNumber: "QA-60" }))) as { status: number; body: { replayed?: boolean; reportId?: string } };
+    console.log(`[12a] POST loses to an unlocked writer: status=${backstopPost.status} replayed=${backstopPost.body?.replayed} rows=${await rows()}`);
+    assert.equal(await rows(), 1);
+    assert.equal(backstopPost.status, 409, "the unlocked writer has no submitter, so this is a refusal the phone keeps for review");
+    await reset();
+    const mover = await send(userA, offlinePayload(userA, { holeNumber: "QA-61" }));
+    const backstopPatch = await slowWriter("QA-62", () => edit(mover.body.reportId, { holeNumber: "QA-62" })) as { status: number };
+    console.log(`[12b] PATCH loses to an unlocked writer: status=${backstopPatch.status} rows=${await rows()}`);
+    assert.equal(backstopPatch.status, 409);
+    assert.equal(await rows(), 2);
+  } else console.log("[12] skipped: the unique index is not installed on this DB");
+
   await reset();
   console.log("Plod duplicate guard passed.");
 }

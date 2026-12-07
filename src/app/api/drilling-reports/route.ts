@@ -1,4 +1,4 @@
-import type { EntryApprovalStatus } from "@prisma/client";
+import { Prisma, type EntryApprovalStatus } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
@@ -438,6 +438,11 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     if (error instanceof PlodAlreadyLogged) return answerDuplicatePlod(error.existing);
+    if (plodKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      // Backstop: the unique index refused the insert because a writer outside this lock committed the same plod first.
+      const existing = await findPlodByKey(prisma, plodKey);
+      if (existing) return answerDuplicatePlod(existing);
+    }
     if (error instanceof PlodLockBusyError) {
       return NextResponse.json(
         { message: "Another device is sending this report right now. Try again in a moment." },
