@@ -110,7 +110,6 @@ export function overviewOperationsStripItems({
       label: "Breakdowns",
       value: value(breakdownRigCount),
       href: buildHref("/rigs", { status: "BREAKDOWN" }),
-      tone: hasBreakdowns ? "danger" : "good",
       note: getScopedKpiHelper(hasBreakdowns ? "needs a fix" : undefined, isFilteredEmpty),
       noteTone: hasBreakdowns && !isFilteredEmpty ? "danger" : undefined
     },
