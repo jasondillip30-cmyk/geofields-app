@@ -228,10 +228,14 @@ export function classifyApprovedSpendRows({
     }
 
     const legacyBreakdownMarker = requisitionContext?.liveProjectSpendType === "BREAKDOWN";
-    const hasStockLinkage =
+    const hasStockInEvidence =
       requisitionContext?.type === "INVENTORY_STOCK_UP" ||
       movementRows.some((movementRow) => movementRow.movementType === "IN") ||
       receiptContext?.receiptTag === "STOCK";
+    const hasNonInMovement = movementRows.some((movementRow) => movementRow.movementType !== "IN");
+    // All movements share one Expense.amount, and project-expense-policy deduplicates by expenseId.
+    // Mixed IN/OUT spend cannot be split, so keep the issued cost on its project, maintenance or breakdown.
+    const isPureStockIn = hasStockInEvidence && !hasNonInMovement;
     const hasProjectLink =
       Boolean(expense.projectId) ||
       Boolean(requisitionContext?.projectId) ||
@@ -269,7 +273,7 @@ export function classifyApprovedSpendRows({
     // Bore C3: buying stock in is stock replenishment even when the IN carries a maintenance or
     // breakdown link. The cost reaches the project, rig, maintenance or breakdown only when the
     // stock is issued (the OUT), otherwise the same parts are counted twice.
-    if (hasStockLinkage) {
+    if (isPureStockIn) {
       purposeBucket = "STOCK_REPLENISHMENT";
       sourceType = "STOCK_LINKAGE";
       traceability = "Stock replenishment linkage detected from inventory/requisition path.";

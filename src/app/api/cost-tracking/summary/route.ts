@@ -16,6 +16,7 @@ import {
   resolveTrendGranularity,
   roundCurrency
 } from "@/lib/cost-tracking";
+import { buildMaintenanceBreakdownLinkedTotals } from "@/lib/cost-tracking-maintenance-breakdown";
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
 import { buildRecognizedSpendContext } from "@/lib/recognized-spend-context";
@@ -41,15 +42,6 @@ interface ProjectAccumulator {
   maintenanceLinkedCost: number;
   inventoryPurchaseCost: number;
   expenseOnlyCost: number;
-}
-
-interface MaintenanceBreakdownAccumulator {
-  key: string;
-  type: "MAINTENANCE" | "BREAKDOWN";
-  id: string;
-  totalLinkedCost: number;
-  linkedPurchaseCount: number;
-  rigId: string | null;
 }
 
 interface TrendAccumulator {
@@ -143,7 +135,7 @@ export async function GET(request: NextRequest) {
 
   const rigMap = new Map<string, RigAccumulator>();
   const projectMap = new Map<string, ProjectAccumulator>();
-  const maintenanceBreakdownMap = new Map<string, MaintenanceBreakdownAccumulator>();
+  const maintenanceBreakdownMap = buildMaintenanceBreakdownLinkedTotals(classifiedRows);
   const trendMap = new Map<string, TrendAccumulator>();
 
   const trendGranularity = resolveTrendGranularity({
@@ -196,40 +188,6 @@ export async function GET(request: NextRequest) {
       projectEntry.expenseOnlyCost += row.amount;
     }
     projectMap.set(projectKey, projectEntry);
-
-    if (row.breakdownReportId) {
-      const key = `breakdown:${row.breakdownReportId}`;
-      const existing = maintenanceBreakdownMap.get(key) || {
-        key,
-        type: "BREAKDOWN" as const,
-        id: row.breakdownReportId,
-        totalLinkedCost: 0,
-        linkedPurchaseCount: 0,
-        rigId: row.linkedRigId || null
-      };
-      existing.totalLinkedCost += row.amount;
-      existing.linkedPurchaseCount += 1;
-      if (!existing.rigId && row.linkedRigId) {
-        existing.rigId = row.linkedRigId;
-      }
-      maintenanceBreakdownMap.set(key, existing);
-    } else if (row.maintenanceRequestId) {
-      const key = `maintenance:${row.maintenanceRequestId}`;
-      const existing = maintenanceBreakdownMap.get(key) || {
-        key,
-        type: "MAINTENANCE" as const,
-        id: row.maintenanceRequestId,
-        totalLinkedCost: 0,
-        linkedPurchaseCount: 0,
-        rigId: row.linkedRigId || null
-      };
-      existing.totalLinkedCost += row.amount;
-      existing.linkedPurchaseCount += 1;
-      if (!existing.rigId && row.linkedRigId) {
-        existing.rigId = row.linkedRigId;
-      }
-      maintenanceBreakdownMap.set(key, existing);
-    }
 
     const parsedDate = new Date(row.date);
     if (!Number.isNaN(parsedDate.getTime())) {
