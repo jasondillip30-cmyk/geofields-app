@@ -13,14 +13,16 @@ async function main() {
   assert.doesNotMatch(page, /Rig focus|<select\b|\bMetricCard\b/);
   assert.match(page, /rigStatusSegments\(rigs\)/, "segment counts use the list before status filtering");
   assert.match(page, /rigStatusTitle\(rigs.length, isScoped\)/);
-  assert.match(page, /interactive=\{!isSingleProjectScope\}/);
+  assert.doesNotMatch(page, /interactive=\{!isSingleProjectScope\}/, "the status bar stays interactive while a project is locked");
+  assert.match(page, /filterRigsByStatus\(/, "project-locked lists use the same status filter");
+  assert.doesNotMatch(page, /if \(isSingleProjectScope\) \{\s*return rigs;/, "project-locked lists are no longer unfiltered");
   assert.match(page, /setStatusFilter\(\(current\) => nextStatusFilter\(current, key\)\)/);
   assert.match(page, /searchParams.get\("status"\)/);
   assert.match(page, /statusFilter === "NEEDS_ATTENTION"[\s\S]*?onClick=\{\(\) => setStatusFilter\("ALL"\)\}[\s\S]*?Showing rigs that need attention \(\{visibleRigs.length\}\)\. Show all rigs/);
   assert.match(page, /title="Rig Registry"/);
   assert.match(page, /Create rig/);
 
-  const { rigStatusSegments, nextStatusFilter, rigStatusTitle } = await import("../src/app/rigs/rig-status-bar");
+  const { rigStatusSegments, nextStatusFilter, rigStatusTitle, filterRigsByStatus } = await import("../src/app/rigs/rig-status-bar");
   const rigs = [
     { name: "Test Rig A", status: "ACTIVE" },
     { name: "Test Rig B", status: "ACTIVE" },
@@ -50,6 +52,15 @@ async function main() {
   const filteredRigs = rigs.filter(({ status }) => status === activeKey);
   assert.equal(filteredRigs.length, 3);
   assert.deepEqual(rigStatusSegments(rigs), segments);
+
+  const locked = [
+    { status: "ACTIVE", condition: "Good", conditionScore: 80 },
+    { status: "IDLE", condition: "Good", conditionScore: 80 },
+    { status: "MAINTENANCE", condition: "Fair", conditionScore: 60 },
+  ];
+  assert.equal(filterRigsByStatus(locked, "ALL").length, 3, "ALL keeps every project-locked rig");
+  assert.deepEqual(filterRigsByStatus(locked, "ACTIVE").map((rig) => rig.status), ["ACTIVE"], "?status=ACTIVE filters a project-locked list");
+  assert.equal(filterRigsByStatus(locked, "BREAKDOWN").length, 0);
 
   const markup = renderToStaticMarkup(React.createElement(StatusBar, { title: "6 rigs", segments, activeKey, interactive: true }));
   assert.match(markup, /data-status-key="ACTIVE"[^>]*aria-pressed="true"/);

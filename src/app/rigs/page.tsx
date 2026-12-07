@@ -20,7 +20,7 @@ import { buildScopedHref } from "@/lib/drilldown";
 import { cn, formatCurrency } from "@/lib/utils";
 
 import { parseRigProfitPayload, rigProfileMoneyRows } from "./rig-money";
-import { nextStatusFilter, rigStatusSegments, rigStatusTitle } from "./rig-status-bar";
+import { filterRigsByStatus, nextStatusFilter, rigStatusSegments, rigStatusTitle } from "./rig-status-bar";
 
 interface RigRecord {
   id: string;
@@ -60,24 +60,7 @@ export default function RigsPage() {
   const canManageRigs = role ? canAccess(role, "rigs:manage") : false;
   const statusSegments = useMemo(() => rigStatusSegments(rigs), [rigs]);
 
-  const visibleRigs = useMemo(() => {
-    if (isSingleProjectScope) {
-      return rigs;
-    }
-    if (statusFilter === "ALL") {
-      return rigs;
-    }
-    if (statusFilter === "NEEDS_ATTENTION") {
-      return rigs.filter(
-        (rig) =>
-          rig.status === "BREAKDOWN" ||
-          rig.status === "MAINTENANCE" ||
-          ["POOR", "CRITICAL"].includes(rig.condition.toUpperCase()) ||
-          rig.conditionScore < 45
-      );
-    }
-    return rigs.filter((rig) => rig.status === statusFilter);
-  }, [isSingleProjectScope, rigs, statusFilter]);
+  const visibleRigs = useMemo(() => filterRigsByStatus(rigs, statusFilter), [rigs, statusFilter]);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -459,13 +442,13 @@ export default function RigsPage() {
 
         <StatusBar
           title={rigStatusTitle(rigs.length, isScoped)}
-          hint={isSingleProjectScope ? undefined : "Tap a status to filter"}
+          hint="Tap a status to filter"
           segments={statusSegments}
           activeKey={statusSegments.some(({ key }) => key === statusFilter) ? statusFilter : null}
           onSelect={(key) => setStatusFilter((current) => nextStatusFilter(current, key))}
-          interactive={!isSingleProjectScope}
+          interactive
         />
-        {!isSingleProjectScope && statusFilter === "NEEDS_ATTENTION" && (
+        {statusFilter === "NEEDS_ATTENTION" && (
           <button
             type="button"
             className="min-h-11 self-start text-left text-[13px] text-clear-muted underline underline-offset-2 hover:text-clear-text"
@@ -494,16 +477,20 @@ export default function RigsPage() {
             ) : visibleRigs.length === 0 ? (
               <div className="space-y-3">
                 <p className="text-sm text-ink-700">
-                  No assigned or backup rig is linked to this project yet. Add rigs in project setup to continue.
+                  {rigs.length === 0
+                    ? "No assigned or backup rig is linked to this project yet. Add rigs in project setup to continue."
+                    : "No rigs match this status."}
                 </p>
-                <AccessGate permission="projects:manage">
-                  <Link
-                    href={`/projects/setup?editProjectId=${scopeProjectId}`}
-                    className="inline-flex rounded-md border border-brand-200 bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-800 hover:bg-brand-100"
-                  >
-                    Edit project setup
-                  </Link>
-                </AccessGate>
+                {rigs.length === 0 ? (
+                  <AccessGate permission="projects:manage">
+                    <Link
+                      href={`/projects/setup?editProjectId=${scopeProjectId}`}
+                      className="inline-flex rounded-md border border-brand-200 bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-800 hover:bg-brand-100"
+                    >
+                      Edit project setup
+                    </Link>
+                  </AccessGate>
+                ) : null}
               </div>
             ) : (
               <div className="grid gap-4 lg:grid-cols-2">
