@@ -1,6 +1,6 @@
 import { DRILL_DELAY_REASON_OPTIONS, type DrillDelayReasonCategory } from "@/lib/drill-report-delay-reasons";
 import { formatCurrency, formatNumber } from "@/lib/utils";
-import { drillingWorkDate } from "@/lib/drilling-shifts";
+import { suggestedShiftStart } from "@/lib/drilling-shifts";
 
 import type {
   DrillReportFormState,
@@ -102,9 +102,10 @@ export function ReadOnlyField({ label, value }: { label: string; value: string }
 }
 
 export function createEmptyForm(projectId = "", rigId = ""): DrillReportFormState {
+  const start = suggestedShiftStart();
   return {
-    date: drillingWorkDate(),
-    shift: "",
+    date: start.date,
+    shift: start.shift,
     projectId,
     rigId,
     holeMode: "CONTINUE",

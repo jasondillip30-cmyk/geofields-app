@@ -1,4 +1,4 @@
-import type { EntryApprovalStatus } from "@prisma/client";
+import { Prisma, type EntryApprovalStatus } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
@@ -28,8 +28,22 @@ import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
 import { canSyncOfflineDrilling, offlineBillingSelect, offlineBillingVersion, offlineDigest } from "@/lib/offline-drilling-server";
 import { buildGuidedBillableLineInputs } from "@/lib/drilling-report-guided-inputs";
 import { parseDrillingShift } from "@/lib/drilling-shifts";
+import {
+  claimIdenticalResend, DUPLICATE_PLOD_MESSAGE, findPlodByKey, isPlodEngineBusyError, lockPlodHole, plodKeyOf, PlodLockBusyError, runPlodTransaction
+} from "@/lib/plod-duplicate-guard";
 
 class OfflineSubmissionAlreadySaved extends Error {}
+/** Outcome of meeting an existing plod with the same key: replayOf is set only when it is provably this account's identical resend. */
+class DuplicatePlod {
+  constructor(readonly replayOf: string | null) {}
+}
+class HoleContinuityChanged extends Error {}
+function plodBusy() {
+  return NextResponse.json(
+    { message: "Another device is sending this report right now. Try again in a moment." },
+    { status: 503, headers: { "Retry-After": "2" } }
+  );
+}
 
 const reportInclude = {
   client: { select: { id: true, name: true } },
@@ -135,7 +149,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json(omitResponseMoneyFields({ data: reportsWithEffectiveBillable, stats }, auth.session.role));
 }
 
-export async function POST(request: NextRequest) {
+async function postDrillingReport(request: NextRequest) {
   const auth = await requireApiPermission(request, "drilling:submit");
   if (!auth.ok) {
     return auth.response;
@@ -149,9 +163,14 @@ export async function POST(request: NextRequest) {
     if (!offlineScope) return null;
     const saved = await prisma.offlineDrillingSubmission.findUnique({ where: { userId_key: offlineScope } });
     if (!saved) return null;
-    return saved.payloadHash === offlineHash
+    if (saved.payloadHash !== offlineHash) {
+      return NextResponse.json({ message: "This offline submission was already used for a different report." }, { status: 409 });
+    }
+    // The receipt has no foreign key: if its report is gone, "received" would make the phone drop data the server no longer has.
+    const report = await prisma.drillReport.findUnique({ where: { id: saved.reportId }, select: { id: true } });
+    return report
       ? NextResponse.json({ reportId: saved.reportId, replayed: true })
-      : NextResponse.json({ message: "This offline submission was already used for a different report." }, { status: 409 });
+      : NextResponse.json({ message: "This report is no longer on the server. Review it before sending it again." }, { status: 409 });
   }
   if (offlineKey !== null) {
     if (!offlineScope || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(offlineKey) ||
@@ -293,12 +312,47 @@ export async function POST(request: NextRequest) {
     }
     billingLines = guided.lines;
   }
+  // OP-1: one plod per project + hole + day + shift. This read answers the ordinary (sequential) repeat before the continuity
+  // check; the same checks run again under the hole lock inside the transaction, which is what stops two simultaneous sends.
+  const plodKey = plodKeyOf({ projectId, holeNumber, date, shift: shift.value });
+  const plodHole = holeNumber ? { projectId, holeNumber } : null;
+  async function findDuplicatePlod(tx: Prisma.TransactionClient) {
+    const existing = plodKey ? await findPlodByKey(tx, plodKey) : null;
+    if (!existing) return null;
+    const replay = offlineScope ? await claimIdenticalResend(tx, existing.id, offlineScope, offlineHash) : false;
+    return new DuplicatePlod(replay ? existing.id : null);
+  }
+  function answerDuplicatePlod(duplicate: DuplicatePlod) {
+    // Not provably the same capture (other figures or notes, another account, a rejected plod): the phone keeps it for review.
+    return duplicate.replayOf
+      ? NextResponse.json({ reportId: duplicate.replayOf, replayed: true })
+      : NextResponse.json({ message: DUPLICATE_PLOD_MESSAGE }, { status: 409 });
+  }
+  /** Decide and bind under the hole lock, in one transaction, so the answer cannot go stale before it is sent. */
+  async function answerExistingPlod() {
+    if (!plodKey || !(await findPlodByKey(prisma, plodKey))) return null;
+    try {
+      const duplicate = await runPlodTransaction(prisma, plodKey, async (tx) => {
+        await lockPlodHole(tx, plodKey);
+        return findDuplicatePlod(tx);
+      });
+      return duplicate ? answerDuplicatePlod(duplicate) : null;
+    } catch (error) {
+      if (error instanceof PlodLockBusyError || isPlodEngineBusyError(error)) return plodBusy();
+      throw error;
+    }
+  }
+  const early = await answerExistingPlod();
+  if (early) return early;
   const continuity = await evaluateDrillReportHoleContinuity(prisma, {
     projectId,
     holeNumber,
     fromMeter
   });
   if (continuity.overrideRequired && !holeContinuityOverrideReason) {
+    // A simultaneous send of the same plod may have just been saved; that is a duplicate, not a broken hole.
+    const racing = await answerExistingPlod();
+    if (racing) return racing;
     const replay = await replayOfflineSubmission();
     if (replay) return replay;
     return NextResponse.json(
@@ -338,7 +392,19 @@ export async function POST(request: NextRequest) {
   const reportDate = new Date(date);
   let created: Awaited<ReturnType<typeof prisma.drillReport.findUniqueOrThrow>>;
   try {
-    created = await prisma.$transaction(async (tx) => {
+    const saved = await runPlodTransaction(prisma, plodHole, async (tx) => {
+      let continuityAtSave = continuity;
+      if (plodHole) {
+        // Serialises writes to this hole; a second send waits here, then sees the first one's row.
+        await lockPlodHole(tx, plodHole);
+        const duplicate = await findDuplicatePlod(tx);
+        if (duplicate) return duplicate;
+        // Another shift may have been saved on this hole since the check above; re-check depth so metres are not billed twice.
+        continuityAtSave = await evaluateDrillReportHoleContinuity(tx, { projectId, holeNumber, fromMeter });
+        if (continuityAtSave.overrideRequired && !holeContinuityOverrideReason) {
+          throw new HoleContinuityChanged(continuityAtSave.message || "Add a short reason to continue with a different starting depth.");
+        }
+      }
       await assertActiveProjectForDrilling(tx, projectId);
       const pendingConsumables = await stageDrillReportConsumables(tx, projectId, consumablesUsedResult.lines);
       const insertedBase = await tx.drillReport.create({
@@ -364,7 +430,7 @@ export async function POST(request: NextRequest) {
         delayHours,
         delayReasonCategory: delayReasonValidation.delayReasonCategory,
         delayReasonNote: delayReasonValidation.delayReasonNote,
-        holeContinuityOverrideReason: continuity.isBroken ? holeContinuityOverrideReason : null,
+        holeContinuityOverrideReason: continuityAtSave.isBroken ? holeContinuityOverrideReason : null,
         comments: typeof body?.comments === "string" ? body.comments.trim() : null,
         leadOperatorName,
         assistantCount,
@@ -401,7 +467,16 @@ export async function POST(request: NextRequest) {
 
       return inserted;
     });
+    if (saved instanceof DuplicatePlod) return answerDuplicatePlod(saved);
+    created = saved;
   } catch (error) {
+    if (plodKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      // Backstop: the unique index refused the insert because a writer outside this lock committed the same plod first.
+      const answer = await answerExistingPlod();
+      if (answer) return answer;
+    }
+    if (error instanceof PlodLockBusyError || isPlodEngineBusyError(error)) return plodBusy();
+    if (error instanceof HoleContinuityChanged) return NextResponse.json({ message: error.message }, { status: 400 });
     if (error instanceof OfflineSubmissionAlreadySaved) {
       const replay = await replayOfflineSubmission();
       if (replay) return replay;
@@ -432,6 +507,15 @@ export async function POST(request: NextRequest) {
     ),
     { status: 201 }
   );
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    return await postDrillingReport(request);
+  } catch (error) {
+    if (isPlodEngineBusyError(error)) return plodBusy();
+    throw error;
+  }
 }
 
 function toNumber(value: unknown) {

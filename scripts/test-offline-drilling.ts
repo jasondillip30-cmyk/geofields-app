@@ -12,7 +12,7 @@ async function main() {
   assert.equal(process.env.GEOFIELDS_OFFLINE_TEST, "1");
   assert.equal(url.protocol, "postgresql:");
   assert.equal(url.hostname, "127.0.0.1");
-  assert.ok(["55448", "55449", "55450"].includes(url.port));
+  assert.ok(["55448", "55449", "55450", "55720"].includes(url.port));
   assert.equal(url.pathname, "/geofields_offline_test");
   assert.equal(url.search, "");
   const [db] = await prisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
