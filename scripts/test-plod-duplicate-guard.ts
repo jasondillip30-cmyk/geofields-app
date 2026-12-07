@@ -7,6 +7,7 @@ import { GET } from "../src/app/api/offline-drilling/route";
 import { POST } from "../src/app/api/drilling-reports/route";
 import { signSessionToken } from "../src/lib/auth/session";
 import { prisma } from "../src/lib/prisma";
+import { lockPlodKey, plodKeyOf } from "../src/lib/plod-duplicate-guard";
 
 type Actor = { id: string; role: string; email: string; fullName: string };
 
@@ -53,8 +54,8 @@ async function main() {
     date: "2026-11-12", shift: "NIGHT", holeNumber: "QA-01", areaLocation: "QA", fromMeter: 0, toMeter: 12,
     workHours: 2, standbyHours: 0, rigMoves: 0, delayHours: 0, totalMetersDrilled: 0, ...over
   });
-  const send = async (actor: Actor, body: object, key: string | undefined = randomUUID()) => {
-    const response = await POST(await request(actor, body, key));
+  const send = async (actor: Actor, body: object, key: string | null = randomUUID()) => {
+    const response = await POST(await request(actor, body, key ?? undefined));
     const text = await response.text();
     return { status: response.status, body: text ? JSON.parse(text) : null };
   };
@@ -119,7 +120,7 @@ async function main() {
   // 6. Online (no Idempotency-Key, Office role): a second submit of the same plod is refused with a plain message.
   await reset();
   const online = { projectId: project.id, rigId: rig.id, date: "2026-11-12", shift: "DAY", holeNumber: "QA-02", areaLocation: "QA", fromMeter: 0, toMeter: 5, workHours: 2, totalMetersDrilled: 5 };
-  const onlineResults = await Promise.all(Array.from({ length: 6 }, () => send(office, online, undefined)));
+  const onlineResults = await Promise.all(Array.from({ length: 6 }, () => send(office, online, null)));
   console.log(`[6] online x6: rows=${await rows()} statuses=${statuses(onlineResults)}`);
   assert.equal(await rows(), 1);
   assert.equal(statuses(onlineResults), "201,409,409,409,409,409");
@@ -131,7 +132,7 @@ async function main() {
   assert.equal(statuses(results), "201,201,201,201");
   assert.equal(await rows(), 4);
   const legacy = { ...online, holeNumber: "QA-LEGACY", shift: undefined };
-  assert.deepEqual((await Promise.all([send(office, legacy, undefined), send(office, legacy, undefined)])).map((r) => r.status), [201, 201]);
+  assert.deepEqual((await Promise.all([send(office, legacy, null), send(office, legacy, null)])).map((r) => r.status), [201, 201]);
   console.log("[7] different shift/date/hole not blocked; legacy no-shift reports not blocked");
 
   // 8. Many different plods at once do not block each other.
@@ -140,6 +141,36 @@ async function main() {
   assert.equal(statuses(results), Array(12).fill(201).join(","));
   assert.equal(await rows(), 12);
   console.log("[8] 12 distinct plods concurrently: 12 rows");
+
+  // 9. A plod rejected by the office is edited, not re-sent: the phone is told 409 (kept for review), never "received".
+  await reset();
+  const first = await send(userA, offlinePayload(userA));
+  assert.equal(first.status, 201);
+  await prisma.drillReport.update({ where: { id: first.body.reportId }, data: { approvalStatus: "REJECTED" } });
+  assert.equal((await send(userA, offlinePayload(userA))).status, 409);
+  assert.equal(await rows(), 1);
+  console.log("[9] re-send of an office-rejected plod: 409, 1 row");
+
+  // 10. If another transaction holds the plod's lock too long, the send gets a retryable 503 (phone keeps it waiting) and nothing is written.
+  await reset();
+  const key10 = plodKeyOf({ projectId: project.id, holeNumber: "QA-01", date: "2026-11-12", shift: "NIGHT" });
+  assert.ok(key10);
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let locked: () => void = () => {};
+  const lockTaken = new Promise<void>((resolve) => { locked = resolve; });
+  const holder = prisma.$transaction(async (tx) => { await lockPlodKey(tx, key10!); locked(); await held; }, { timeout: 20000 });
+  await lockTaken;
+  const t0 = Date.now();
+  const blocked = await send(userA, offlinePayload(userA));
+  const waited = Date.now() - t0;
+  release(); await holder;
+  console.log(`[10] lock held by another transaction: status=${blocked.status} after ${waited} ms, rows=${await rows()}`);
+  assert.equal(blocked.status, 503);
+  assert.ok(waited >= 2500 && waited < 6000, `bounded wait (${waited} ms)`);
+  assert.equal(await rows(), 0);
+  assert.equal(await prisma.offlineDrillingSubmission.count(), 0);
+  assert.equal((await send(userA, offlinePayload(userA))).status, 201, "the same plod goes through once the lock is free");
 
   await reset();
   console.log("Plod duplicate guard passed.");
