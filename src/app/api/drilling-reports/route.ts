@@ -149,7 +149,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json(omitResponseMoneyFields({ data: reportsWithEffectiveBillable, stats }, auth.session.role));
 }
 
-export async function POST(request: NextRequest) {
+async function postDrillingReport(request: NextRequest) {
   const auth = await requireApiPermission(request, "drilling:submit");
   if (!auth.ok) {
     return auth.response;
@@ -507,6 +507,15 @@ export async function POST(request: NextRequest) {
     ),
     { status: 201 }
   );
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    return await postDrillingReport(request);
+  } catch (error) {
+    if (isPlodEngineBusyError(error)) return plodBusy();
+    throw error;
+  }
 }
 
 function toNumber(value: unknown) {

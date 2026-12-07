@@ -8,6 +8,7 @@ import { POST } from "../src/app/api/drilling-reports/route";
 import { PATCH } from "../src/app/api/drilling-reports/[reportId]/route";
 import { signSessionToken } from "../src/lib/auth/session";
 import { prisma } from "../src/lib/prisma";
+import { Prisma } from "@prisma/client";
 import { lockPlodHole, plodKeyOf } from "../src/lib/plod-duplicate-guard";
 
 type Actor = { id: string; role: string; email: string; fullName: string };
@@ -333,6 +334,53 @@ async function main() {
   assert.ok(waiters19.every((r) => r.status === 503), "waiters on the stuck hole are retryable 503");
   assert.equal(await rows("QA-STUCK"), 0);
   assert.equal(await rows("QA-FREE"), 1);
+
+  // 20 (Sentinel P4). A P2024 thrown from a pre-transaction query (canSyncOfflineDrilling's user.findUnique on POST,
+  // or the report lookup on PATCH) must be a retryable 503 with Retry-After, not an uncaught 500.
+  await reset();
+  const poolBusy = () => new Prisma.PrismaClientKnownRequestError(
+    "Timed out fetching a new connection from the connection pool.",
+    { code: "P2024", clientVersion: "test" }
+  );
+  async function withThrownFindUnique(
+    delegate: { findUnique: (...args: never[]) => Promise<unknown> },
+    run: () => Promise<{ status: number; retryAfter: string | null }>
+  ) {
+    const original = delegate.findUnique;
+    delegate.findUnique = (async () => { throw poolBusy(); }) as typeof original;
+    try {
+      return await run();
+    } finally {
+      delegate.findUnique = original;
+    }
+  }
+  const catchPoolError = async (work: () => Promise<Response>) => {
+    try {
+      const response = await work();
+      return { status: response.status, retryAfter: response.headers.get("Retry-After") };
+    } catch (error) {
+      return { status: 500, retryAfter: null, message: error instanceof Error ? error.message : String(error) };
+    }
+  };
+  const postP2024 = await withThrownFindUnique(prisma.user, () =>
+    catchPoolError(async () => POST(await request(userA, offlinePayload(userA), randomUUID())))
+  );
+  console.log(`[20] pre-transaction P2024 on POST: status=${postP2024.status} retryAfter=${postP2024.retryAfter}`);
+  assert.equal(postP2024.status, 503, "POST must map a pre-transaction P2024 to 503, not 500");
+  assert.equal(postP2024.retryAfter, "2");
+  const savedForPatch = await send(userA, offlinePayload(userA, { holeNumber: "QA-P4" }));
+  assert.equal(savedForPatch.status, 201);
+  const patchP2024 = await withThrownFindUnique(prisma.drillReport, () =>
+    catchPoolError(async () => {
+      const { offlineOwnerId: _o, offlineBillingVersion: _b, ...base } = offlinePayload(userA, { holeNumber: "QA-P4", totalMetersDrilled: 12, billableLines: [] });
+      return PATCH(new NextRequest("http://localhost/api/drilling-reports/" + savedForPatch.body.reportId, {
+        method: "PATCH", headers: { cookie: "gf_session=" + (await token(userA)), "Content-Type": "application/json" }, body: JSON.stringify(base)
+      }), { params: Promise.resolve({ reportId: savedForPatch.body.reportId }) });
+    })
+  );
+  console.log(`[20] pre-transaction P2024 on PATCH: status=${patchP2024.status} retryAfter=${patchP2024.retryAfter}`);
+  assert.equal(patchP2024.status, 503, "PATCH must map a pre-transaction P2024 to 503, not 500");
+  assert.equal(patchP2024.retryAfter, "2");
 
   // 14. A day plod and a night plod on the same hole and day are two legitimate reports (rigs bill per shift). Null-shift
   // reports from old or offline clients are still accepted, and two of them on the same hole and day are not blocked

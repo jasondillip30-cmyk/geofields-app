@@ -94,7 +94,7 @@ const reportInclude = {
 class PlodKeyTaken extends Error {}
 class HoleContinuityChanged extends Error {}
 
-export async function PATCH(
+async function patchDrillingReport(
   request: NextRequest,
   { params }: { params: Promise<{ reportId: string }> }
 ) {
@@ -389,6 +389,23 @@ export async function PATCH(
   }
 
   return NextResponse.json(omitResponseMoneyFields({ data: updated }, auth.session.role));
+}
+
+export async function PATCH(
+  request: NextRequest,
+  context: { params: Promise<{ reportId: string }> }
+) {
+  try {
+    return await patchDrillingReport(request, context);
+  } catch (error) {
+    if (isPlodEngineBusyError(error)) {
+      return NextResponse.json(
+        { message: "Another device is saving this report right now. Try again in a moment." },
+        { status: 503, headers: { "Retry-After": "2" } }
+      );
+    }
+    throw error;
+  }
 }
 
 function toNumber(value: unknown) {
