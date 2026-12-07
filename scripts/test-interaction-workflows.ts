@@ -551,9 +551,11 @@ async function testRigsProjectLockedProfileMode(page: Page, baseUrl: string, fix
     !(await page.locator("#rig-registry-section").first().isVisible().catch(() => false)),
     "Locked project mode should not show the rig registry table."
   );
+  const scopedStatusBar = page.getByTestId("status-bar");
+  await scopedStatusBar.waitFor({ state: "visible" });
   assert(
-    !(await page.getByText("Rig focus").first().isVisible().catch(() => false)),
-    "Locked project mode should not show status filter controls."
+    (await scopedStatusBar.getByRole("button").count()) === 0,
+    "Locked project mode should show a static status legend."
   );
   assert(
     !(await page.getByRole("link", { name: "Create rig" }).first().isVisible().catch(() => false)),
@@ -593,7 +595,7 @@ async function testRigsProjectLockedProfileMode(page: Page, baseUrl: string, fix
   });
   await waitForHydratedApp(page);
   await page.getByText("Rig Registry").first().waitFor({ state: "visible" });
-  await page.getByText("Rig focus").first().waitFor({ state: "visible" });
+  await page.getByTestId("status-bar").getByRole("button", { name: /^Active \d+$/ }).waitFor({ state: "visible" });
 }
 
 async function testWorkspaceLaunchRoundTrip(page: Page, baseUrl: string, fixtures: InteractionFixtures) {

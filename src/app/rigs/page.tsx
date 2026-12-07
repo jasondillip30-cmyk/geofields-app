@@ -10,12 +10,15 @@ import { FilterScopeBanner, hasActiveScopeFilters } from "@/components/layout/fi
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
 import { scrollToFocusElement, useCopilotFocusTarget } from "@/components/layout/copilot-focus-target";
 import { useRole } from "@/components/layout/role-provider";
-import { Card, MetricCard } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
+import { StatusBar } from "@/components/ui/stat-strip";
 import { DataTable } from "@/components/ui/table";
 import type { CopilotPageContext } from "@/lib/ai/contextual-copilot";
 import { canAccess } from "@/lib/auth/permissions";
 import { buildScopedHref } from "@/lib/drilldown";
 import { cn, formatCurrency } from "@/lib/utils";
+
+import { nextStatusFilter, rigStatusSegments, rigStatusTitle } from "./rig-status-bar";
 
 interface RigRecord {
   id: string;
@@ -64,6 +67,7 @@ export default function RigsPage() {
   const scopeProjectId = filters.projectId !== "all" ? filters.projectId : "";
   const isSingleProjectScope = scopeProjectId.length > 0;
   const canManageRigs = role ? canAccess(role, "rigs:manage") : false;
+  const statusSegments = useMemo(() => rigStatusSegments(rigs), [rigs]);
 
   const visibleRigs = useMemo(() => {
     if (isSingleProjectScope) {
@@ -478,6 +482,24 @@ export default function RigsPage() {
       <div className="gf-page-stack">
         <FilterScopeBanner filters={filters} rigLabel={selectedRigLabel} />
 
+        <StatusBar
+          title={rigStatusTitle(rigs.length, isScoped)}
+          hint={isSingleProjectScope ? undefined : "Tap a status to filter"}
+          segments={statusSegments}
+          activeKey={statusSegments.some(({ key }) => key === statusFilter) ? statusFilter : null}
+          onSelect={(key) => setStatusFilter((current) => nextStatusFilter(current, key))}
+          interactive={!isSingleProjectScope}
+        />
+        {!isSingleProjectScope && statusFilter === "NEEDS_ATTENTION" && (
+          <button
+            type="button"
+            className="min-h-11 self-start text-left text-[13px] text-clear-muted underline underline-offset-2 hover:text-clear-text"
+            onClick={() => setStatusFilter("ALL")}
+          >
+            Showing rigs that need attention ({visibleRigs.length}). Show all rigs
+          </button>
+        )}
+
         {isSingleProjectScope ? (
           <Card
             title="Rig profiles"
@@ -555,54 +577,6 @@ export default function RigsPage() {
           </Card>
         ) : (
           <>
-            <section className="grid grid-cols-2 gap-4 md:grid-cols-5">
-              <MetricCard
-                className="col-span-2 md:col-span-1"
-                label={
-                  statusFilter === "ALL"
-                    ? isScoped
-                      ? "Rigs in Scope"
-                      : "Total Rigs"
-                    : statusFilter === "NEEDS_ATTENTION"
-                      ? "Rigs Needing Attention"
-                    : `Rigs (${statusFilter})`
-                }
-                value={String(visibleRigs.length)}
-              />
-              <MetricCard
-                label="Active"
-                value={String(visibleRigs.filter((rig) => rig.status === "ACTIVE").length)}
-                tone="good"
-              />
-              <MetricCard label="Idle" value={String(visibleRigs.filter((rig) => rig.status === "IDLE").length)} />
-              <MetricCard
-                label="Maintenance"
-                value={String(visibleRigs.filter((rig) => rig.status === "MAINTENANCE").length)}
-                tone="warn"
-              />
-              <MetricCard
-                label="Breakdown"
-                value={String(visibleRigs.filter((rig) => rig.status === "BREAKDOWN").length)}
-                tone="danger"
-              />
-            </section>
-
-            <section className="flex flex-wrap items-center gap-2">
-              <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Rig focus</label>
-              <select
-                value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value)}
-                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-ink-700"
-              >
-                <option value="ALL">All rigs</option>
-                <option value="ACTIVE">Active</option>
-                <option value="IDLE">Idle</option>
-                <option value="MAINTENANCE">Maintenance</option>
-                <option value="BREAKDOWN">Breakdown</option>
-                <option value="NEEDS_ATTENTION">Needs attention</option>
-              </select>
-            </section>
-
             <AccessGate permission="rigs:manage">
               <section className="flex justify-end">
                 <Link

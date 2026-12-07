@@ -115,6 +115,7 @@ async function main() {
   assert.equal(operations[3].note, "1 idle");
   assert.equal(operations[5].note, "needs a fix");
   assert.equal(operations[5].noteTone, "danger");
+  assert.equal(operations[5].tone, undefined);
   const emptyOperations = overviewOperationsStripItems({ ...scope, snapshot, breakdownRigCount: 0, isFilteredEmpty: true });
   assert.ok(emptyOperations.every(({ value, note }) => value === "—" && note === "No data for current filters"));
   assert.equal(emptyOperations[5].noteTone, undefined);
