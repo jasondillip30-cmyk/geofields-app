@@ -40,6 +40,7 @@ Jason: "If we're done with it and it's safe to, I guess, publish it, then we can
 
 - Codex writes the code (D-020, D-088). Forge runs `codex exec` in its own worktree, then reviews, tests and commits.
 - Hand-coding is allowed only while Codex is out or has failed. The commit or report names the reason and model. Hand-coding *before* a Codex run is not covered and is Jason's call. Exception, this once only (D-109): commits `d729496` and `5d15307` were accepted; the Codex rule still stands. The import-route commits (P-10(b)) stay open.
+- P-10(b) closed (7 Dec 2026 1:50 PM CST, D-140): Frankie's ruling under the standing rule; Jason may override. The 13 import-route commits `3cd993c`..`89c1e5c` are within the standing Codex rule (D-020, D-088), same basis as D-135, not a one-time exception like D-109. Codex was out (logged limit 8:48–11:17 PM CST on 6 Dec), the hand-coding was disclosed, and Scout and Sentinel reviewed the work. Correction: `3cd993c` was Codex-written (gpt-6.2-astra/high) with a 2-line hand fix, so 12 of the 13 were hand-coded. This approves no push, deploy, flag or migration; Sentinel's release BLOCKED stands. Canonical record: Linear Decision Register, D-140.
 - Cheapest model that does the job: `gpt-6-luna` low for lookups, `gpt-6.2-sol` medium for normal coding, `gpt-6.2-astra` high only for hard or risky work (D-023).
 - Only Forge edits app code. Scout, Sentinel and Bore use Codex read-only.
 - Ask Codex and read the docs before asking Jason anything.
