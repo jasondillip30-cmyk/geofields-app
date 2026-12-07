@@ -395,7 +395,7 @@ async function testRequisitionStatusActions(page: Page, baseUrl: string, fixture
     waitUntil: "domcontentloaded"
   });
   await waitForHydratedApp(page);
-  await page.getByRole("button", { name: "Purchase Requisitions" }).first().waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Purchase orders" }).first().waitFor({ state: "visible" });
 
   const row = page
     .locator("tr:visible, article:visible")
@@ -554,8 +554,8 @@ async function testRigsProjectLockedProfileMode(page: Page, baseUrl: string, fix
   const scopedStatusBar = page.getByTestId("status-bar");
   await scopedStatusBar.waitFor({ state: "visible" });
   assert(
-    (await scopedStatusBar.getByRole("button").count()) === 0,
-    "Locked project mode should show a static status legend."
+    (await scopedStatusBar.getByRole("button", { name: /^Active \d+$/ }).count()) === 1,
+    "Locked project mode should let the status bar filter the list."
   );
   assert(
     !(await page.getByRole("link", { name: "Create rig" }).first().isVisible().catch(() => false)),
