@@ -1,6 +1,6 @@
 import { checkSession, storageMessage } from "./offline-seal.mjs";
 
-export function mountOfflineSafety({ owner, ready, list, save, remove, linkedContext }) {
+export function mountOfflineSafety({ owner, company, ready, list, save, remove, linkedContext, lockForSession }) {
   const get = (id) => document.getElementById(id);
   const form = get("offline-safety-form");
   const panel = get("offline-safety-panel");
@@ -8,7 +8,6 @@ export function mountOfflineSafety({ owner, ready, list, save, remove, linkedCon
   const pending = get("offline-safety-pending");
   const status = (text) => { get("offline-safety-status").textContent = text; };
   const prefix = (id) => "safety-pending:" + id + ":";
-  const rowsFor = (id) => list(prefix(id));
   const signIn = "Sign in online with the account that saved the reports. Unsynced reports are still on this phone.";
   let busy = false;
 
@@ -33,7 +32,7 @@ export function mountOfflineSafety({ owner, ready, list, save, remove, linkedCon
     }
     drawContext();
     try {
-      const rows = await rowsFor(account);
+      const rows = await list(prefix(account));
       if (account !== owner() || !ready()) return;
       if (!rows) {
         pending.textContent = "Connect and sign in to view saved incidents.";
@@ -95,18 +94,25 @@ export function mountOfflineSafety({ owner, ready, list, save, remove, linkedCon
     busy = true;
     send.disabled = true;
     try {
-      const reports = await rowsFor(account);
+      const reports = await list(prefix(account), true);
       if (!reports) throw new Error(signIn);
       if (!reports.length) return;
       for (const report of reports) {
         if (owner() !== account || !ready()) return;
         const session = await checkSession();
-        if (session.user?.id !== account || owner() !== account || report.offlineOwnerId !== account) throw new Error(signIn);
+        if (owner() !== account || report.offlineOwnerId !== account) throw new Error(signIn);
+        if (session.user?.id !== account || (session.user.companyId ?? null) !== company()) {
+          if (session.state !== "unreachable") await lockForSession(session);
+          throw new Error(signIn);
+        }
         const response = await fetch("/api/safety-incidents", {
           method: "POST", credentials: "same-origin", signal: AbortSignal.timeout(15000),
           headers: { "Content-Type": "application/json" }, body: JSON.stringify(report)
         });
-        if (response.status === 401 || response.status === 403) throw new Error(signIn);
+        if (response.status === 401 || response.status === 403) {
+          if (owner() === account) await lockForSession({ state: "signed-out" });
+          throw new Error(signIn);
+        }
         if (!response.ok) throw new Error("A report could not be sent. It is still on this phone. Contact your safety reviewer for help.");
         await remove(prefix(account) + report.submissionKey);
       }

@@ -156,7 +156,9 @@ export async function maintainStore(db, seal = false, now = Date.now(), factory 
         // Keep a pre-upgrade row recoverable until its owner can provision a key.
         // Still scrub its business fields and complete the setup wipe below.
         needsOwner = true;
-        replacements.set(k, { ...await cleanRow(k, row), storedAt });
+        const clean = await cleanRow(k, row);
+        delete clean.termsCheck;
+        replacements.set(k, { ...clean, storedAt });
       }
     }
   }
@@ -272,8 +274,9 @@ export function getValue(db, key, candidate) {
   });
 }
 
-// A non-extractable same-origin key protects against casual inspection. Someone
-// with DevTools on an unlocked browser can invoke it. A PIN-derived key is post-pilot.
+// Anyone holding a still-signed-in phone offline can view and record as its owner
+// until sign-out or Lock. DevTools can invoke the same-origin non-extractable key.
+// A PIN-derived key is post-pilot.
 async function ownerKeyFor(owner, factory) {
   const db = await openStore(factory, DB_NAME + "-keys");
   try {
@@ -294,25 +297,65 @@ async function encryptRow(key, k, row, storedAt) {
   return envelope;
 }
 
-export async function openOwnerVault(expected, fetchImpl = fetch, factory = globalThis.indexedDB) {
+export async function openSessionVault(expected, fetchImpl = fetch, factory = globalThis.indexedDB) {
   const session = await checkSession(fetchImpl);
-  if (!expected || session.user?.id !== expected) return null;
-  const user = session.user;
-  const key = await ownerKeyFor(user.id, factory);
+  const vault = expected && session.user?.id === expected
+    ? ownerVault(session.user, await ownerKeyFor(expected, factory), fetchImpl) : null;
+  return { session, vault };
+}
+
+export async function openOwnerVault(expected, fetchImpl = fetch, factory = globalThis.indexedDB) {
+  return (await openSessionVault(expected, fetchImpl, factory)).vault;
+}
+
+export async function openOwnerVaultOffline(owner, db, factory = globalThis.indexedDB) {
+  if (!owner || localStorage.getItem(OWNER_KEY) !== owner) return null;
+  const setup = await getValue(db, "setup:" + owner);
+  if (setup?.ownerId !== owner) return null;
+  const keys = await openStore(factory, DB_NAME + "-keys");
+  try {
+    const key = await getValue(keys, owner);
+    if (!(key instanceof CryptoKey) || key.algorithm.name !== "AES-GCM" || key.extractable ||
+        localStorage.getItem(OWNER_KEY) !== owner) return null;
+    return { setup, vault: ownerVault({ id: owner, companyId: setup.companyId ?? null }, key, fetch, db) };
+  } finally { keys.close(); }
+}
+
+function ownerVault(user, key, fetchImpl, offlineDb) {
+  async function prepared(db) {
+    if (localStorage.getItem(OWNER_KEY) !== user.id) return false;
+    const setup = await getValue(db, "setup:" + user.id);
+    return setup?.ownerId === user.id && (setup.companyId ?? null) === (user.companyId ?? null) &&
+      localStorage.getItem(OWNER_KEY) === user.id;
+  }
+
+  // Both opening paths use the live session as soon as it is reachable. Only
+  // a prepared device can authorize local work while the session is unreachable.
+  async function authorize(db = offlineDb) {
+    const session = db && globalThis.navigator?.onLine === false ? { state: "unreachable" } : await checkSession(fetchImpl);
+    const allowed = session.state === "unreachable" ? Boolean(db && await prepared(db)) :
+      session.user?.id === user.id && (session.user.companyId ?? null) === (user.companyId ?? null);
+    // After reconnect, ordinary reads require the live session again. The page
+    // supplies its prepared store explicitly for subsequent losses of signal.
+    if (allowed && session.state === "user") offlineDb = undefined;
+    return { session, allowed };
+  }
+
   function assertOwner(k, row) {
     if (keyOwner(k) !== user.id || rowOwner(row, k) !== user.id ||
         (row.offlineOwnerId != null && row.offlineOwnerId !== user.id) ||
         (row.companyId != null && row.companyId !== user.companyId)) throw new Error("Saved work belongs to another owner.");
   }
   return {
-    user,
+    user, authorize,
     async encrypt(k, row, storedAt = Date.now()) {
       assertOwner(k, row);
+      if (offlineDb && !await prepared(offlineDb)) throw new Error("Offline access is locked.");
       return encryptRow(key, k, row, storedAt);
     },
-    async read(entries) {
-      const live = await checkSession(fetchImpl);
-      if (live.user?.id !== user.id || (live.user.companyId ?? null) !== (user.companyId ?? null)) return { session: live };
+    async read(entries, db) {
+      const { session, allowed } = await authorize(db);
+      if (!allowed) return { session };
       const rows = new Map();
       for (const [k, value] of entries) {
         if (keyOwner(k) !== user.id || k.startsWith("setup:")) continue;
@@ -322,7 +365,7 @@ export async function openOwnerVault(expected, fetchImpl = fetch, factory = glob
         assertOwner(k, row);
         rows.set(k, row);
       }
-      return { session: live, rows };
+      return { session, rows };
     }
   };
 }

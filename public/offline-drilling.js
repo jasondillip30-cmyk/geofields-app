@@ -3,8 +3,8 @@
 import { mountShiftLog } from "./offline-drilling-shift-ui.mjs";
 import { mountOfflineSafety } from "./offline-safety.mjs";
 
-import { OWNER_KEY, sealOfflineData, syncQueue, tagRow, checkSession, openStore, withEntries,
-  keyOwner, getValue, isPending, openOwnerVault, maintainStore, checkCapacity, storageMessage, suggestedShiftStart, reportForSync } from "./offline-seal.mjs";
+import { OWNER_KEY, sealOfflineData, syncQueue, tagRow, openStore, withEntries,
+  keyOwner, getValue, isPending, openSessionVault, openOwnerVaultOffline, maintainStore, checkCapacity, storageMessage, suggestedShiftStart, reportForSync } from "./offline-seal.mjs";
 
 const ownerKey = OWNER_KEY;
 const reportForm = document.querySelector("#report");
@@ -63,24 +63,20 @@ function clearAccess() {
 
 async function lockForSession(session) {
   clearAccess();
-  await sealOfflineData();
+  const result = await sealOfflineData();
   await drawQueue();
   message(session.state === "user" ? accountChanged : signIn);
+  return result;
 }
 
 async function requireWrite(owner) {
   const active = vault;
   if (!owner || ownedBy() !== owner) throw new Error(signIn);
-  // A tab prepared online may keep capturing through loss of signal. Logout
-  // revokes it via the owner hint and the setup record checked at commit.
-  if (navigator.onLine !== false) {
-    const live = await checkSession();
-    if (active !== vault || owner !== ownedBy()) throw new Error(signIn);
-    if (live.state !== "unreachable" && (live.user?.id !== owner ||
-        (live.user?.companyId ?? null) !== (active.user.companyId ?? null))) {
-      await lockForSession(live);
-      throw new Error(signIn);
-    }
+  const { session, allowed } = await active.authorize(await storage);
+  if (active !== vault || owner !== ownedBy()) throw new Error(signIn);
+  if (!allowed) {
+    if (session.state !== "unreachable") await lockForSession(session);
+    throw new Error(signIn);
   }
   return active;
 }
@@ -92,7 +88,9 @@ async function writeWork(key, row, { draft, add = false, current = null, storedA
   const sealed = await active.encrypt(key, row, storedAt);
   const db = await storage;
   await withEntries(db, "readwrite", (rows, store) => {
-    if (active !== vault || owner !== ownedBy() || rows.get("setup:" + owner)?.ownerId !== owner) throw new Error(signIn);
+    const kit = rows.get("setup:" + owner);
+    if (active !== vault || owner !== ownedBy() || kit?.ownerId !== owner ||
+        (kit.companyId ?? null) !== (setup.companyId ?? null)) throw new Error(signIn);
     if (current && !current(rows.get(key))) throw new Error("The saved report changed. Reopen it before editing.");
     const previous = rows.get(draftKey(owner));
     if (draft && (previous ? previous.id !== draft.id || (previous.revision ?? 0) !== draft.revision : draft.revision !== 0)) {
@@ -106,25 +104,24 @@ async function writeWork(key, row, { draft, add = false, current = null, storedA
   });
 }
 
-// Only inspect owner-specific contents after a fresh session check. With no
-// session the queue can still report the presence of work directly from IDB.
+// A locked device can report the presence of pending work from its envelopes.
 async function readWork(prefix = "") {
   const active = vault;
   const owner = ownedBy();
   await expireWork();
   const all = await withEntries(await storage, "readonly", (rows) => [...rows]);
   const pending = all.filter(([key, value]) => isPending(key, value));
-  const opaque = { rows: new Map(), held: pending.length > 0, hasPending: pending.length > 0 };
-  if (!owner || owner !== ownedBy() || active !== vault || navigator.onLine === false) return opaque;
+  const opaque = { rows: new Map(), access: "locked", held: pending.length > 0, hasPending: pending.length > 0 };
+  if (!owner || owner !== ownedBy() || active !== vault) return opaque;
   const own = all.filter(([key]) => keyOwner(key) === owner &&
     (prefix ? key.startsWith(prefix) : key.startsWith("draft:") || key.startsWith("report:")));
-  const result = await active.read(own);
+  const result = await active.read(own, await storage);
   if (active !== vault || owner !== ownedBy()) return opaque;
   if (!result.rows) {
     if (result.session.state !== "unreachable") await lockForSession(result.session);
     return opaque;
   }
-  return { rows: result.rows, versions: new Map(own), verified: true, hasPending: pending.length > 0,
+  return { rows: result.rows, versions: new Map(own), access: result.session.state === "user" ? "online" : "offline", hasPending: pending.length > 0,
     held: pending.some(([key]) => keyOwner(key) !== owner) };
 }
 
@@ -187,10 +184,13 @@ const shiftUi = mountShiftLog({
 const safetyUi = mountOfflineSafety({
   owner: ownedBy,
   ready: () => shellReady && Boolean(setup && setup.ownerId === ownedBy()),
-  list: async (prefix) => {
+  list: async (prefix, forSend) => {
     const work = await readWork(prefix);
-    return work.verified ? [...work.rows.values()] : null;
+    if (work.access === "locked" || (forSend && work.access !== "online")) return null;
+    return [...work.rows.values()];
   },
+  company: () => vault?.user.companyId ?? null,
+  lockForSession,
   save: (key, row) => writeWork(key, row, { add: true }),
   remove: async (key) => withEntries(await storage, "readwrite", (_, store) => {
     if (ownedBy() === keyOwner(key)) store.delete(key);
@@ -298,7 +298,7 @@ async function drawQueue() {
   const review = rows.filter((row) => row.status === "review").length;
   const sent = rows.filter((row) => row.status === "sent").length;
   byId("queue-summary").textContent = [
-    waiting && waiting + " waiting to send", review && review + " need review", sent && sent + " sent", work.held && (work.verified || !owner ? heldMessage : "Unsent work is held on this phone. Sign in online to view it.")
+    waiting && waiting + " waiting to send", review && review + " need review", sent && sent + " sent", work.held && heldMessage
   ].filter(Boolean).join(" / ");
   byId("sync").hidden = waiting === 0;
   byId("sync").disabled = busy || navigator.onLine === false || waiting === 0;
@@ -443,6 +443,15 @@ async function prepare() {
   byId("lock").disabled = true;
   try {
     if (navigator.onLine === false) throw new Error("You are offline. Connect to prepare field setup.");
+    if (ownedBy()) {
+      const { session, allowed } = await vault.authorize(await storage);
+      if (session.state === "unreachable") throw new Error("Connect to refresh field setup.");
+      if (!allowed) {
+        const result = await lockForSession(session);
+        if (result.error) throw new Error("Could not clear the previous field setup. Retry when storage is available.");
+        if (!session.user) throw new Error(signIn);
+      }
+    }
     const live = await liveSetup().catch(() => { throw new Error("Field setup could not be loaded. Try again when connected."); });
     if (!live) {
       await lockForSession({ state: "signed-out" });
@@ -456,8 +465,9 @@ async function prepare() {
     const db = await storage;
     const cached = await load("setup:" + live.ownerId);
     const persistent = cached?.persistent ?? await Promise.resolve().then(() => navigator.storage?.persist?.()).catch(() => false) ?? false;
-    const active = await openOwnerVault(live.ownerId);
-    if (!active) { await lockForSession({ state: "signed-out" }); throw new Error(signIn); }
+    const { session, vault: active } = await openSessionVault(live.ownerId);
+    if (session.state === "unreachable") throw new Error("Connect to refresh field setup.");
+    if (!active) { await lockForSession(session); throw new Error(signIn); }
     if (live.companyId != null && live.companyId !== active.user.companyId) {
       await lockForSession({ state: "user" });
       throw new Error("The field setup belongs to a different company.");
@@ -492,7 +502,7 @@ async function sync() {
   byId("lock").disabled = true;
   try {
     const work = await readWork("report:");
-    if (!work.verified || ownedBy() !== owner) {
+    if (work.access !== "online" || ownedBy() !== owner) {
       if (ownedBy() === owner) message(syncFailed);
       return;
     }
@@ -738,17 +748,24 @@ async function start() {
   try {
     await expireWork();
     const hint = ownerHint();
-    const session = navigator.onLine === false ? { state: "unreachable" } : await checkSession();
-    if (!hint || (session.state !== "unreachable" && session.user?.id !== hint)) {
+    const db = await storage;
+    const cached = hint && await getValue(db, "setup:" + hint);
+    const { session, vault: active } = navigator.onLine === false ? { session: { state: "unreachable" } }
+      : await openSessionVault(hint && cached?.ownerId === hint ? hint : null);
+    if (hint && ownerHint() === hint && session.state !== "unreachable" && (session.user?.id !== hint ||
+        (cached?.companyId != null && cached.companyId !== session.user?.companyId))) {
       await sealOfflineData();
-      if (hint && session.state === "user") message(accountChanged);
-    } else if (session.state === "user") {
-      const cached = await load("setup:" + session.user.id);
-      if (cached?.ownerId === session.user.id && (cached.companyId == null || cached.companyId === session.user.companyId) && ownerHint() === hint) {
-        vault = await openOwnerVault(session.user.id);
-        if (vault && ownedBy() === hint) { setup = cached; await migrateOwnerWork(); }
-        else { clearAccess(); await sealOfflineData(); }
+      message(session.user ? accountChanged : signIn);
+    } else if (session.state === "unreachable") {
+      const local = await openOwnerVaultOffline(hint, db);
+      if (local && ownerHint() === hint) {
+        vault = local.vault;
+        setup = local.setup;
       }
+    } else if (active && ownerHint() === hint) {
+      vault = active;
+      setup = cached;
+      await migrateOwnerWork();
     }
     if ("serviceWorker" in navigator) {
       const cached = await caches.match("/offline-drilling.html");
