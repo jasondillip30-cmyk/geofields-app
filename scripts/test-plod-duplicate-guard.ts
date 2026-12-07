@@ -1,0 +1,148 @@
+// OP-1 (Scout SIQT-41): concurrent syncs of the same plod (project + hole + date + shift) must leave exactly ONE DrillReport row,
+// and the other senders must get a clear, non-lossy answer. Disposable DB on the :55720 throwaway cluster only, synthetic data.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
+import { GET } from "../src/app/api/offline-drilling/route";
+import { POST } from "../src/app/api/drilling-reports/route";
+import { signSessionToken } from "../src/lib/auth/session";
+import { prisma } from "../src/lib/prisma";
+
+type Actor = { id: string; role: string; email: string; fullName: string };
+
+async function main() {
+  const url = new URL(process.env.DATABASE_URL || "http://invalid");
+  assert.equal(process.env.GEOFIELDS_PLOD_DUP_TEST, "1");
+  assert.equal(url.protocol, "postgresql:");
+  assert.equal(url.hostname, "127.0.0.1");
+  assert.equal(url.port, "55720", "Only the throwaway cluster on :55720 may be used.");
+  assert.equal(url.pathname, "/geofields_plod_dup_test");
+  assert.equal(url.search, "");
+  const [db] = await prisma.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
+  assert.equal(db.name, "geofields_plod_dup_test");
+  assert.equal(await prisma.user.count(), 0, "Use an empty disposable database.");
+
+  const mk = (n: string, role: "FIELD" | "OFFICE" = "FIELD") => prisma.user.create({ data: { fullName: `Dup QA ${n}`, email: `dup-${n}@example.invalid`, role, passwordHash: "not-a-login" } });
+  const [userA, userB, office] = [await mk("a"), await mk("b"), await mk("office", "OFFICE")];
+  const client = await prisma.client.create({ data: { name: "Synthetic client" } });
+  const rig = await prisma.rig.create({ data: { rigCode: "DUP-01", serialNumber: "DUP-01", model: "QA", status: "ACTIVE" } });
+  const project = await prisma.project.create({ data: {
+    name: "Dup QA Project", clientId: client.id, assignedRigId: rig.id, location: "QA", startDate: new Date("2025-01-01"), status: "ACTIVE"
+  } });
+  await prisma.projectBillingRateItem.create({ data: { projectId: project.id, itemCode: "METERS", label: "Drilling", unit: "meter", unitRate: 120 } });
+
+  const tokens = new Map<string, string>();
+  async function token(actor: Actor) {
+    const cached = tokens.get(actor.id);
+    if (cached) return cached;
+    const value = await signSessionToken({ userId: actor.id, role: actor.role as never, email: actor.email, name: actor.fullName });
+    tokens.set(actor.id, value);
+    return value;
+  }
+  async function request(actor: Actor, body?: object, key?: string) {
+    return new NextRequest("http://localhost/api/" + (body ? "drilling-reports" : "offline-drilling"), {
+      method: body ? "POST" : "GET",
+      headers: { cookie: "gf_session=" + (await token(actor)), "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {})
+    });
+  }
+  const kit = await (await GET(await request(userA))).json();
+  const billingVersion = kit.projects[0].billingVersion as string;
+  const offlinePayload = (actor: Actor, over: Record<string, unknown> = {}) => ({
+    offlineOwnerId: actor.id, offlineBillingVersion: billingVersion, projectId: project.id, rigId: rig.id,
+    date: "2026-11-12", shift: "NIGHT", holeNumber: "QA-01", areaLocation: "QA", fromMeter: 0, toMeter: 12,
+    workHours: 2, standbyHours: 0, rigMoves: 0, delayHours: 0, totalMetersDrilled: 0, ...over
+  });
+  const send = async (actor: Actor, body: object, key: string | undefined = randomUUID()) => {
+    const response = await POST(await request(actor, body, key));
+    const text = await response.text();
+    return { status: response.status, body: text ? JSON.parse(text) : null };
+  };
+  const rows = (holeNumber?: string) => prisma.drillReport.count({ where: { projectId: project.id, ...(holeNumber ? { holeNumber } : {}) } });
+  const statuses = (results: Array<{ status: number }>) => results.map((r) => r.status).sort().join(",");
+  const reset = async () => { await prisma.offlineDrillingSubmission.deleteMany(); await prisma.auditLog.deleteMany(); await prisma.drillReport.deleteMany(); };
+
+  // 1. One user, two devices: 8 concurrent syncs of the same plod, each with its own Idempotency-Key.
+  await reset();
+  let results = await Promise.all(Array.from({ length: 8 }, () => send(userA, offlinePayload(userA))));
+  console.log(`[1] same user, 8 keys, same plod: rows=${await rows()} statuses=${statuses(results)}`);
+  assert.equal(await rows(), 1, "exactly one DrillReport row");
+  assert.equal(statuses(results), "200,200,200,200,200,200,200,201", "one create, the rest are already-synced successes");
+  const ids = new Set(results.map((r) => r.body.reportId));
+  assert.equal(ids.size, 1, "every sender is told the same report id");
+  assert.equal(results.filter((r) => r.body.replayed === true).length, 7);
+  assert.equal(await prisma.auditLog.count(), 1, "one audit entry");
+  assert.equal(await prisma.offlineDrillingSubmission.count(), 8, "every device key is bound to the one report, so a lost-response retry replays");
+  assert.equal((await prisma.drillReport.findFirstOrThrow()).totalMetersDrilled, 12);
+
+  // 2. Two users, same plod: exactly one row; the other user keeps their copy (409 -> review), the id of A's report is not disclosed to B.
+  await reset();
+  results = await Promise.all(Array.from({ length: 8 }, (_, i) => send(i % 2 ? userB : userA, offlinePayload(i % 2 ? userB : userA))));
+  const byB = results.filter((_, i) => i % 2);
+  console.log(`[2] two users, same plod: rows=${await rows()} statuses=${statuses(results)}`);
+  assert.equal(await rows(), 1);
+  const winner = (await prisma.drillReport.findFirstOrThrow()).submittedById;
+  for (const [i, r] of results.entries()) {
+    const actor = i % 2 ? userB : userA;
+    if (actor.id === winner) assert.ok([200, 201].includes(r.status), `winner's own sends succeed (${r.status})`);
+    else { assert.equal(r.status, 409); assert.match(r.body.message, /already/i); assert.equal(r.body.existingReportId, undefined); }
+  }
+  assert.ok(byB.length === 4);
+
+  // 3. Same plod, different figures, concurrently: one row; the rest get 409 so the phone keeps them for review (never silently dropped).
+  await reset();
+  results = await Promise.all(Array.from({ length: 8 }, (_, i) => send(userA, offlinePayload(userA, { toMeter: 10 + i }))));
+  console.log(`[3] same user, different figures: rows=${await rows()} statuses=${statuses(results)}`);
+  assert.equal(await rows(), 1);
+  assert.equal(statuses(results), "201,409,409,409,409,409,409,409");
+
+  // 4. Same key x8 still works as before.
+  await reset();
+  const sameKey = randomUUID();
+  results = await Promise.all(Array.from({ length: 8 }, () => send(userA, offlinePayload(userA), sameKey)));
+  console.log(`[4] same key x8: rows=${await rows()} statuses=${statuses(results)}`);
+  assert.equal(await rows(), 1);
+  assert.equal(statuses(results), "200,200,200,200,200,200,200,201");
+  assert.equal(await prisma.offlineDrillingSubmission.count(), 1);
+
+  // 5. Sequential: identical -> success replay; changed figures -> 409; hole spelling (case/outer spaces) is the same hole.
+  await reset();
+  assert.equal((await send(userA, offlinePayload(userA))).status, 201);
+  const again = await send(userA, offlinePayload(userA));
+  assert.equal(again.status, 200); assert.equal(again.body.replayed, true);
+  assert.equal((await send(userA, offlinePayload(userA, { toMeter: 20 }))).status, 409);
+  assert.equal((await send(userA, offlinePayload(userA, { holeNumber: "  qa-01 " }))).status, 200);
+  assert.equal((await send(userA, offlinePayload(userA, { holeNumber: " Qa-01", toMeter: 30 }))).status, 409);
+  assert.equal(await rows(), 1);
+  console.log("[5] sequential duplicates: identical -> 200 replayed, changed -> 409, case/space variants match: 1 row");
+
+  // 6. Online (no Idempotency-Key, Office role): a second submit of the same plod is refused with a plain message.
+  await reset();
+  const online = { projectId: project.id, rigId: rig.id, date: "2026-11-12", shift: "DAY", holeNumber: "QA-02", areaLocation: "QA", fromMeter: 0, toMeter: 5, workHours: 2, totalMetersDrilled: 5 };
+  const onlineResults = await Promise.all(Array.from({ length: 6 }, () => send(office, online, undefined)));
+  console.log(`[6] online x6: rows=${await rows()} statuses=${statuses(onlineResults)}`);
+  assert.equal(await rows(), 1);
+  assert.equal(statuses(onlineResults), "201,409,409,409,409,409");
+
+  // 7. Different shift, date or hole is a different plod; no shift means no key (legacy online reports are not blocked here).
+  await reset();
+  const variants = [offlinePayload(userA), offlinePayload(userA, { shift: "DAY" }), offlinePayload(userA, { date: "2026-11-13" }), offlinePayload(userA, { holeNumber: "QA-09" })];
+  results = await Promise.all(variants.map((v) => send(userA, v)));
+  assert.equal(statuses(results), "201,201,201,201");
+  assert.equal(await rows(), 4);
+  const legacy = { ...online, holeNumber: "QA-LEGACY", shift: undefined };
+  assert.deepEqual((await Promise.all([send(office, legacy, undefined), send(office, legacy, undefined)])).map((r) => r.status), [201, 201]);
+  console.log("[7] different shift/date/hole not blocked; legacy no-shift reports not blocked");
+
+  // 8. Many different plods at once do not block each other.
+  await reset();
+  results = await Promise.all(Array.from({ length: 12 }, (_, i) => send(userA, offlinePayload(userA, { holeNumber: `QA-${100 + i}` }))));
+  assert.equal(statuses(results), Array(12).fill(201).join(","));
+  assert.equal(await rows(), 12);
+  console.log("[8] 12 distinct plods concurrently: 12 rows");
+
+  await reset();
+  console.log("Plod duplicate guard passed.");
+}
+
+main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());
