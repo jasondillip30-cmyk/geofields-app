@@ -1,4 +1,6 @@
-export function mountOfflineSafety({ owner, ready, database, linkedContext }) {
+import { checkSession, storageMessage } from "./offline-seal.mjs";
+
+export function mountOfflineSafety({ owner, company, ready, list, save, remove, linkedContext, lockForSession }) {
   const get = (id) => document.getElementById(id);
   const form = get("offline-safety-form");
   const panel = get("offline-safety-panel");
@@ -6,8 +8,7 @@ export function mountOfflineSafety({ owner, ready, database, linkedContext }) {
   const pending = get("offline-safety-pending");
   const status = (text) => { get("offline-safety-status").textContent = text; };
   const prefix = (id) => "safety-pending:" + id + ":";
-  const rowsFor = (id) => database("readonly", (store) =>
-    store.getAll(IDBKeyRange.bound(prefix(id), prefix(id) + "\uffff")));
+  const signIn = "Sign in online with the account that saved the reports. Unsynced reports are still on this phone.";
   let busy = false;
 
   function drawContext() {
@@ -31,8 +32,13 @@ export function mountOfflineSafety({ owner, ready, database, linkedContext }) {
     }
     drawContext();
     try {
-      const rows = await rowsFor(account);
+      const rows = await list(prefix(account));
       if (account !== owner() || !ready()) return;
+      if (!rows) {
+        pending.textContent = "Connect and sign in to view saved incidents.";
+        send.hidden = true;
+        return;
+      }
       pending.textContent = rows.length ? rows.length + " incident report(s) saved here, not sent. No one has been notified." : "";
       send.hidden = !rows.length;
       send.disabled = busy || navigator.onLine === false;
@@ -63,18 +69,18 @@ export function mountOfflineSafety({ owner, ready, database, linkedContext }) {
     const button = form.querySelector("[type=submit]");
     button.disabled = true;
     try {
-      await database("readwrite", (store) => store.add({
+      await save(prefix(account) + submissionKey, {
         submissionKey, offlineOwnerId: account, kind: fields.kind, occurredAt: new Date(fields.occurredAt).toISOString(),
         injuryObserved: fields.injuryObserved === "yes" ? true : fields.injuryObserved === "no" ? false : null,
         description, location, immediateResponse: fields.immediateResponse.trim(),
         projectId: context?.projectId ?? null, rigId: context?.rigId ?? null, shift: context?.shift ?? null
-      }, prefix(account) + submissionKey));
+      });
       if (account === owner() && ready()) {
         form.reset();
         panel.open = false;
         status("Saved on this phone only. Send when connected.");
       }
-    } catch { status("Could not save this incident. Keep the form open and try again."); }
+    } catch (error) { status(storageMessage(error)); }
     finally {
       busy = false;
       button.disabled = false;
@@ -88,18 +94,30 @@ export function mountOfflineSafety({ owner, ready, database, linkedContext }) {
     busy = true;
     send.disabled = true;
     try {
-      for (const report of await rowsFor(account)) {
+      const reports = await list(prefix(account), true);
+      if (!reports) throw new Error(signIn);
+      if (!reports.length) return;
+      for (const report of reports) {
         if (owner() !== account || !ready()) return;
+        const session = await checkSession();
+        if (owner() !== account || report.offlineOwnerId !== account) throw new Error(signIn);
+        if (session.user?.id !== account || (session.user.companyId ?? null) !== company()) {
+          if (session.state !== "unreachable") await lockForSession(session);
+          throw new Error(signIn);
+        }
         const response = await fetch("/api/safety-incidents", {
           method: "POST", credentials: "same-origin", signal: AbortSignal.timeout(15000),
           headers: { "Content-Type": "application/json" }, body: JSON.stringify(report)
         });
-        if (response.status === 401 || response.status === 403) throw new Error("Sign in online with the account that saved the reports. Unsynced reports are still on this phone.");
+        if (response.status === 401 || response.status === 403) {
+          if (owner() === account) await lockForSession({ state: "signed-out" });
+          throw new Error(signIn);
+        }
         if (!response.ok) throw new Error("A report could not be sent. It is still on this phone. Contact your safety reviewer for help.");
-        await database("readwrite", (store) => store.delete(prefix(account) + report.submissionKey));
+        await remove(prefix(account) + report.submissionKey);
       }
       status("Incident reports recorded in GeoFields. This did not send an emergency alert.");
-    } catch (error) { status(error.message || "Could not confirm sending. Retry when connected."); }
+    } catch (error) { status(error instanceof TypeError || error.name === "TimeoutError" ? "Sending could not be confirmed. Your incident is still saved. Retry when connected." : error.message); }
     finally {
       busy = false;
       await render();
