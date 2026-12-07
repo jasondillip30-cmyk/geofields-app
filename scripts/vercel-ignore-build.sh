@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 # Vercel "Ignored Build Step" (GEV-74).
 # Exit 0 = skip this build. Exit 1 = build.
-# Skips only when EVERY file changed since the previously deployed commit is under docs/ or is a *.md file.
+# These exit codes are inverted from usual Unix convention: Vercel cancels
+# the deployment on 0 and continues the build on 1 (or a crash).
+# Skips only when EVERY file changed since the previously deployed commit is
+# under docs/, or is a *.md file outside app/, src/ and public/.
 # Fail-safe: any error, missing data or doubt means build.
+# Never use HEAD^ as the base: Vercel deploys only the tip of a multi-commit
+# push. Compare only to VERCEL_GIT_PREVIOUS_SHA, and build when it is missing
+# or not in the clone (preview and production alike), including a depth-10 clone.
 set -Eeuo pipefail
 
 build() { echo "vercel-ignore-build: BUILD ($1)"; exit 1; }
@@ -14,16 +20,10 @@ git rev-parse --git-dir >/dev/null 2>&1 || build "not a git checkout"
 head_sha="$(git rev-parse --verify HEAD 2>/dev/null)" || build "no HEAD commit"
 
 prev="${VERCEL_GIT_PREVIOUS_SHA:-}"
-if [ -n "$prev" ] && git cat-file -e "${prev}^{commit}" 2>/dev/null; then
-  base="$prev"
-  base_label="previous deployed commit"
-else
-  # No usable previous deployment. HEAD^ only covers the last commit of a push,
-  # so a production build never relies on it.
-  [ "${VERCEL_ENV:-}" != "production" ] || build "production deploy without a usable previous sha"
-  base="$(git rev-parse --verify "HEAD^" 2>/dev/null)" || build "no previous commit to compare"
-  base_label="HEAD^ fallback"
-fi
+[ -n "$prev" ] || build "no previous deployed sha"
+git cat-file -e "${prev}^{commit}" 2>/dev/null || build "previous sha not in this clone"
+base="$prev"
+base_label="previous deployed commit"
 
 list="$(mktemp)"
 trap 'rm -f "$list"' EXIT
@@ -33,6 +33,10 @@ git diff --name-only -z --no-renames "$base" "$head_sha" > "$list" 2>/dev/null |
 
 while IFS= read -r -d '' file; do
   case "$file" in
+    # Markdown under app/, src/ or public/ is treated as code. A later MDX page
+    # or a file served from public/ would otherwise stay stale until the next
+    # non-markdown build.
+    app/*|src/*|public/*) build "non-docs change: $file" ;;
     docs/*|*.md) ;;
     *) build "non-docs change: $file" ;;
   esac

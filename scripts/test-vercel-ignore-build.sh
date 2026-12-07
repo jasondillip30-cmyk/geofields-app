@@ -18,9 +18,9 @@ run() { # name expected_exit [env assignments...]
 
 echo b >> docs/knowledge/x.md; echo c >> README.md; commit "docs only" >/dev/null
 run "docs-only, previous sha"            0 VERCEL_GIT_PREVIOUS_SHA="$BASE"
-run "docs-only, no previous sha (preview)" 0 -u VERCEL_GIT_PREVIOUS_SHA
+run "docs-only, no previous sha (preview)" 1 -u VERCEL_GIT_PREVIOUS_SHA
 run "docs-only, no previous sha (production)" 1 -u VERCEL_GIT_PREVIOUS_SHA VERCEL_ENV=production
-run "docs-only, bogus previous sha (preview)" 0 VERCEL_GIT_PREVIOUS_SHA=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+run "docs-only, bogus previous sha (preview)" 1 VERCEL_GIT_PREVIOUS_SHA=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
 run "docs-only, bogus previous sha (production)" 1 VERCEL_GIT_PREVIOUS_SHA=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef VERCEL_ENV=production
 
 echo b >> src/app.ts; commit "code only" >/dev/null
@@ -31,20 +31,35 @@ echo d >> docs/a.md; echo e >> package.json; commit "mixed" >/dev/null
 run "mixed docs + config, previous sha"  1 VERCEL_GIT_PREVIOUS_SHA="$BASE"
 run "mixed, no previous sha"             1 -u VERCEL_GIT_PREVIOUS_SHA
 
-# Two commits in one push: code first, docs last. HEAD^ would wrongly look docs-only; previous sha must not.
+# Two commits in one push: code first, docs last. HEAD^ would wrongly look docs-only.
+# The script must not use HEAD^; missing previous sha always builds.
 P="$(git rev-parse HEAD)"; echo f >> src/app.ts; commit "code" >/dev/null; echo g >> docs/a.md; commit "docs last" >/dev/null
 run "push of code+docs commits, previous sha" 1 VERCEL_GIT_PREVIOUS_SHA="$P"
-run "same push, fallback HEAD^ (known limit, preview only)" 0 -u VERCEL_GIT_PREVIOUS_SHA
-run "same push, fallback never used in production" 1 -u VERCEL_GIT_PREVIOUS_SHA VERCEL_ENV=production
+run "same push, missing previous sha (preview)" 1 -u VERCEL_GIT_PREVIOUS_SHA
+run "same push, missing previous sha (production)" 1 -u VERCEL_GIT_PREVIOUS_SHA VERCEL_ENV=production
 
 # Moving code into docs/ must still build (rename shows old path).
 P="$(git rev-parse HEAD)"; git mv src/app.ts docs/app.md && commit "rename" >/dev/null
 run "rename src -> docs, previous sha"   1 VERCEL_GIT_PREVIOUS_SHA="$P"
 
+# Markdown under app/, src/ or public/ is treated as code.
+P="$(git rev-parse HEAD)"
+mkdir -p src public app
+echo hi > src/note.md; echo hi > public/notes.md; echo hi > app/page.md
+commit "md in app trees" >/dev/null
+run "src/public/app markdown, previous sha" 1 VERCEL_GIT_PREVIOUS_SHA="$P"
+
+# Root README.md and docs/ still skip.
+P="$(git rev-parse HEAD)"
+echo z >> README.md
+echo z >> docs/a.md
+commit "root and docs md" >/dev/null
+run "root README and docs md, previous sha" 0 VERCEL_GIT_PREVIOUS_SHA="$P"
+
 # Nothing changed (redeploy of the same commit).
 run "empty diff (same sha)"              1 VERCEL_GIT_PREVIOUS_SHA="$(git rev-parse HEAD)"
 
-# Single-commit repo: no HEAD^.
+# Single-commit repo: no previous sha, so build (no HEAD^ fallback).
 r="$(mktemp -d)"; ( cd "$r" && git init -q . && git config user.email t@example.invalid && git config user.name t && echo a > a.md && git add -A && git commit -q -m one )
 ( cd "$r" && env -u VERCEL_GIT_PREVIOUS_SHA bash "$SCRIPT" >/tmp/ignore.out 2>&1; got=$?; if [ $got = 1 ]; then echo "ok   first commit, nothing to compare -> exit 1 ($(cat /tmp/ignore.out))"; else echo "FAIL first commit -> $got"; exit 9; fi ) || fail=$((fail+1)); [ $fail -eq 0 ] && pass=$((pass+1))
 
