@@ -328,6 +328,11 @@ export async function POST(request: NextRequest) {
     fromMeter
   });
   if (continuity.overrideRequired && !holeContinuityOverrideReason) {
+    // A simultaneous send of the same plod may have just been saved; that is a duplicate, not a broken hole.
+    if (plodKey) {
+      const racing = await findPlodByKey(prisma, plodKey);
+      if (racing) return answerDuplicatePlod(racing);
+    }
     const replay = await replayOfflineSubmission();
     if (replay) return replay;
     return NextResponse.json(

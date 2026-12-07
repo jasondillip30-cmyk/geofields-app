@@ -21,9 +21,36 @@ export function parseDrillingShift(value: unknown): { value: DrillingShift | und
   return { error: "Select Day or Night for the drilling shift." };
 }
 
+
+const SITE_TIME_ZONE = "Africa/Dar_es_Salaam";
+const DAY_SHIFT_START_HOUR = 6;
+const NIGHT_SHIFT_START_HOUR = 18;
+
+function siteDateParts(now: Date) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: SITE_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23"
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value;
+  return { date: `${get("year")}-${get("month")}-${get("day")}`, hour: Number(get("hour")) };
+}
+
+/** Day is 06:00–18:00 at the site (Africa/Dar es Salaam). Night uses the date the shift began, so 01:00 is still last evening's night shift. */
+export function suggestedShiftStart(now = new Date()): { date: string; shift: DrillingShift } {
+  const { date, hour } = siteDateParts(now);
+  if (hour >= DAY_SHIFT_START_HOUR && hour < NIGHT_SHIFT_START_HOUR) {
+    return { date, shift: "DAY" };
+  }
+  if (hour >= NIGHT_SHIFT_START_HOUR) {
+    return { date, shift: "NIGHT" };
+  }
+  const started = new Date(`${date}T00:00:00Z`);
+  started.setUTCDate(started.getUTCDate() - 1);
+  return { date: started.toISOString().slice(0, 10), shift: "NIGHT" };
+}
+
 export function drillingWorkDate(now = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Africa/Dar_es_Salaam", year: "numeric", month: "2-digit", day: "2-digit"
+    timeZone: SITE_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit"
   }).formatToParts(now);
   const get = (type: string) => parts.find((part) => part.type === type)?.value;
   return `${get("year")}-${get("month")}-${get("day")}`;

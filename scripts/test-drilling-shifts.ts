@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { drillingWorkDate, groupShiftReports, parseDrillingShift, recentShiftWeekStart, shiftCellKey, shiftWeek, type ShiftReport } from "../src/lib/drilling-shifts";
+import { drillingWorkDate, groupShiftReports, parseDrillingShift, recentShiftWeekStart, suggestedShiftStart, shiftCellKey, shiftWeek, type ShiftReport } from "../src/lib/drilling-shifts";
 
 assert.deepEqual(parseDrillingShift(undefined), { value: undefined });
 assert.deepEqual(parseDrillingShift("DAY"), { value: "DAY" });
@@ -26,4 +26,9 @@ const { cells, unclassified } = groupShiftReports([
 assert.equal(cells.size, 3);
 assert.deepEqual(cells.get(shiftCellKey("rig-1", "2026-11-12", "NIGHT"))?.map(({ id }) => id), ["1", "2"]);
 assert.deepEqual(unclassified.map(({ id }) => id), ["4"]);
+assert.deepEqual(suggestedShiftStart(new Date("2026-11-12T03:00:00Z")), { date: "2026-11-12", shift: "DAY" });  // 06:00 site
+assert.deepEqual(suggestedShiftStart(new Date("2026-11-12T02:59:00Z")), { date: "2026-11-11", shift: "NIGHT" }); // 05:59 site, night that began the previous evening
+assert.deepEqual(suggestedShiftStart(new Date("2026-11-12T14:59:00Z")), { date: "2026-11-12", shift: "DAY" });  // 17:59 site
+assert.deepEqual(suggestedShiftStart(new Date("2026-11-12T15:00:00Z")), { date: "2026-11-12", shift: "NIGHT" }); // 18:00 site
+assert.deepEqual(suggestedShiftStart(new Date("2026-11-12T22:00:00Z")), { date: "2026-11-12", shift: "NIGHT" }); // 01:00 next calendar day at the site
 console.log("Drilling shift validation, site date, and grid grouping passed.");

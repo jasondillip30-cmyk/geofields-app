@@ -241,6 +241,24 @@ async function main() {
     assert.equal(await rows(), 2);
   } else console.log("[12] skipped: the unique index is not installed on this DB");
 
+
+  // 14. A day plod and a night plod on the same hole and day are two legitimate reports (rigs bill per shift). Null-shift
+  // reports from old or offline clients are still accepted, and two of them on the same hole and day are not blocked
+  // (the key only covers a set shift; the 26 existing prod rows stay as they are).
+  await reset();
+  const day = await send(office, { ...online, holeNumber: "QA-SHIFT", shift: "DAY", fromMeter: 0, toMeter: 5, totalMetersDrilled: 5 }, null);
+  // The night shift continues the hole; a 400 here would be a continuity problem, a 409 would mean the key wrongly treated day and night as one plod.
+  const night = await send(office, { ...online, holeNumber: "QA-SHIFT", shift: "NIGHT", fromMeter: 5, toMeter: 12, totalMetersDrilled: 7 }, null);
+  assert.deepEqual([day.status, night.status], [201, 201], night.body?.message ?? "day then night");
+  assert.equal(await prisma.drillReport.count({ where: { holeNumber: "QA-SHIFT" } }), 2);
+  const noShift = { ...online, holeNumber: "QA-NULL", fromMeter: 0, toMeter: 5, totalMetersDrilled: 5 };
+  delete (noShift as { shift?: string }).shift;
+  const firstNull = await send(office, noShift, null);
+  const secondNull = await send(office, { ...noShift, fromMeter: 5, toMeter: 12, totalMetersDrilled: 7 }, null);
+  assert.deepEqual([firstNull.status, secondNull.status], [201, 201], "queued or legacy posts without a shift are not rejected");
+  assert.equal(await prisma.drillReport.count({ where: { holeNumber: "QA-NULL", shift: null } }), 2);
+  console.log("[14] day + night on the same hole and day both save; null-shift posts from old clients still accepted");
+
   await reset();
   console.log("Plod duplicate guard passed.");
 }

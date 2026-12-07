@@ -152,15 +152,18 @@ export function DrillingReportEntryFormCard({
               <span className="mt-1 block text-xs text-ink-600">For night shifts, use the date the shift began.</span>
             </label>
           ) : <ReadOnlyField label="Shift start date" value={form.date} />}
-          <SelectField
-            label="Shift"
-            value={form.shift}
-            onChange={(value) => setForm((current) => ({
-              ...current, shift: value === "DAY" || value === "NIGHT" ? value : ""
-            }))}
-            options={[{ value: "DAY", label: "Day" }, { value: "NIGHT", label: "Night" }]}
-            required
-          />
+          <div>
+            <SelectField
+              label="Shift"
+              value={form.shift}
+              onChange={(value) => setForm((current) => ({
+                ...current, shift: value === "DAY" || value === "NIGHT" ? value : ""
+              }))}
+              options={[{ value: "DAY", label: "Day" }, { value: "NIGHT", label: "Night" }]}
+              required
+            />
+            <span className="mt-1 block text-xs text-ink-600">Day is 6:00am–6:00pm at the site. Night uses the date the shift began.</span>
+          </div>
 
           {isSingleProjectScope ? (
             <ReadOnlyField
