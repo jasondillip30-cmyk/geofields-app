@@ -148,7 +148,7 @@ a {
   }
 
   .gf-strip-value {
-    @apply text-[length:var(--gf-strip-value-size)] font-semibold leading-tight tabular-nums text-ink-900 [overflow-wrap:anywhere] md:whitespace-nowrap;
+    @apply whitespace-nowrap text-[length:var(--gf-strip-value-size)] font-semibold leading-tight tabular-nums text-ink-900;
   }
 
   .gf-strip-value-danger {
@@ -176,7 +176,8 @@ a {
   }
 
   .gf-strip-chip {
-    @apply rounded-full bg-[#e6f7eb] px-2 py-0.5 text-xs font-medium text-[#1f8a3b] [overflow-wrap:anywhere];
+    /* Keep the chip at 12px through the global mobile text-xs override. */
+    @apply max-w-full whitespace-nowrap rounded-full bg-[#e6f7eb] px-1.5 py-0.5 text-xs/4 font-medium text-[#1f8a3b] md:px-2;
   }
 
   @screen md {
@@ -186,8 +187,17 @@ a {
   }
 
   @media not all and (min-width: theme("screens.md")) {
+    .gf-strip-grid {
+      --gf-strip-value-size: 22px;
+    }
+
     .gf-strip-three-cols {
+      --gf-strip-value-size: 18px;
       @apply grid-cols-3;
+    }
+
+    .gf-strip-three-cols .gf-strip-cell:not(.gf-strip-hero) {
+      @apply px-2.5;
     }
 
     .gf-strip-list .gf-strip-cell:not(.gf-strip-hero) {
@@ -199,7 +209,7 @@ a {
     }
 
     .gf-strip-list .gf-strip-cell:not(.gf-strip-hero) .gf-strip-value {
-      @apply whitespace-nowrap text-base leading-tight;
+      @apply text-base leading-tight;
     }
 
     .gf-strip-list .gf-strip-cell:not(.gf-strip-hero) .gf-strip-note {
