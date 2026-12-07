@@ -14,6 +14,7 @@ import { Card, MetricCard } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/table";
 import type { CopilotPageContext } from "@/lib/ai/contextual-copilot";
 import { canAccess } from "@/lib/auth/permissions";
+import { rigProfileMoneyRows } from "./rig-money";
 import { buildScopedHref } from "@/lib/drilldown";
 import { cn, formatCurrency } from "@/lib/utils";
 
@@ -59,11 +60,13 @@ export default function RigsPage() {
   const [revenueByRig, setRevenueByRig] = useState<RevenueRigBucket[]>([]);
   const [expensesByRig, setExpensesByRig] = useState<ExpenseRigBucket[]>([]);
   const [approvedMetersByRig, setApprovedMetersByRig] = useState<ApprovedMetersRigBucket[]>([]);
+  const [profitSummaryOk, setProfitSummaryOk] = useState(false);
   const [focusedRowId, setFocusedRowId] = useState<string | null>(null);
   const [focusedSectionId, setFocusedSectionId] = useState<string | null>(null);
   const scopeProjectId = filters.projectId !== "all" ? filters.projectId : "";
   const isSingleProjectScope = scopeProjectId.length > 0;
   const canManageRigs = role ? canAccess(role, "rigs:manage") : false;
+  const canEverSeeMoney = role ? canAccess(role, "finance:view") : false;
 
   const visibleRigs = useMemo(() => {
     if (isSingleProjectScope) {
@@ -138,6 +141,7 @@ export default function RigsPage() {
       const profitPayload = profitResponse.ok ? await profitResponse.json() : null;
       const drillingPayload = drillingResponse.ok ? await drillingResponse.json() : null;
       const profitRows = Array.isArray(profitPayload?.profitByRig) ? profitPayload.profitByRig : [];
+      setProfitSummaryOk(profitResponse.ok);
 
       setRevenueByRig(
         profitRows.map((entry: { id: string; name: string; revenue: number }) => ({
@@ -161,6 +165,7 @@ export default function RigsPage() {
       }
       setApprovedMetersByRig(Array.from(meterMap, ([id, meters]) => ({ id, meters })));
     } catch {
+      setProfitSummaryOk(false);
       setRevenueByRig([]);
       setExpensesByRig([]);
       setApprovedMetersByRig([]);
@@ -511,9 +516,6 @@ export default function RigsPage() {
             ) : (
               <div className="grid gap-4 lg:grid-cols-2">
                 {visibleRigs.map((rig) => {
-                  const revenue = rigRevenueMap.get(rig.id) || 0;
-                  const expenses = rigExpenseMap.get(rig.id) || 0;
-                  const profitability = revenue - expenses;
                   return (
                     <Card
                       key={rig.id}
@@ -534,9 +536,12 @@ export default function RigsPage() {
                           ["Total hours", String(rig.totalHoursWorked)],
                           ["Lifetime days", String(rig.totalLifetimeDays)],
                           ["Approved meters (scope)", String(rigApprovedMetersMap.get(rig.id) || 0)],
-                          ["Revenue", formatCurrency(revenue)],
-                          ["Expenses", formatCurrency(expenses)],
-                          ["Profitability", formatCurrency(profitability)]
+                          ...rigProfileMoneyRows({
+                            canEverSeeMoney,
+                            profitSummaryOk,
+                            revenue: rigRevenueMap.get(rig.id),
+                            expenses: rigExpenseMap.get(rig.id)
+                          })
                         ]}
                       />
                       <div className="mt-3 flex flex-wrap gap-2">
