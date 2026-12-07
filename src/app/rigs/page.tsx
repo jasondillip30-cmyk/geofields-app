@@ -60,6 +60,7 @@ export default function RigsPage() {
   const [revenueByRig, setRevenueByRig] = useState<RevenueRigBucket[]>([]);
   const [expensesByRig, setExpensesByRig] = useState<ExpenseRigBucket[]>([]);
   const [approvedMetersByRig, setApprovedMetersByRig] = useState<ApprovedMetersRigBucket[]>([]);
+  const [profitSummaryOk, setProfitSummaryOk] = useState(false);
   const [focusedRowId, setFocusedRowId] = useState<string | null>(null);
   const [focusedSectionId, setFocusedSectionId] = useState<string | null>(null);
   const scopeProjectId = filters.projectId !== "all" ? filters.projectId : "";
@@ -140,6 +141,7 @@ export default function RigsPage() {
       const profitPayload = profitResponse.ok ? await profitResponse.json() : null;
       const drillingPayload = drillingResponse.ok ? await drillingResponse.json() : null;
       const profitRows = Array.isArray(profitPayload?.profitByRig) ? profitPayload.profitByRig : [];
+      setProfitSummaryOk(profitResponse.ok);
 
       setRevenueByRig(
         profitRows.map((entry: { id: string; name: string; revenue: number }) => ({
@@ -163,6 +165,7 @@ export default function RigsPage() {
       }
       setApprovedMetersByRig(Array.from(meterMap, ([id, meters]) => ({ id, meters })));
     } catch {
+      setProfitSummaryOk(false);
       setRevenueByRig([]);
       setExpensesByRig([]);
       setApprovedMetersByRig([]);
@@ -535,6 +538,7 @@ export default function RigsPage() {
                           ["Approved meters (scope)", String(rigApprovedMetersMap.get(rig.id) || 0)],
                           ...rigProfileMoneyRows({
                             canEverSeeMoney,
+                            profitSummaryOk,
                             revenue: rigRevenueMap.get(rig.id),
                             expenses: rigExpenseMap.get(rig.id)
                           })
