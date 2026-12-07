@@ -6,11 +6,12 @@ export async function sealOfflineDrillingData(timeoutMs = 2000): Promise<void> {
   if (typeof window === "undefined") return;
   try {
     const url = "/offline-seal.mjs";
-    const mod = await import(/* webpackIgnore: true */ url);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The time box covers the module import too, so a stalled fetch cannot delay logout.
     await Promise.race([
-      Promise.resolve(mod.sealOfflineData()),
-      new Promise((resolve) => setTimeout(resolve, timeoutMs))
-    ]);
+      import(/* webpackIgnore: true */ url).then((mod) => mod.sealOfflineData()),
+      new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs); })
+    ]).finally(() => clearTimeout(timer));
   } catch {
     /* Offline module unavailable: fall through to the owner-key fallback. */
   }

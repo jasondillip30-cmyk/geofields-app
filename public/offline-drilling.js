@@ -3,13 +3,17 @@
 import { mountShiftLog } from "./offline-drilling-shift-ui.mjs";
 import { mountOfflineSafety } from "./offline-safety.mjs";
 
-const ownerKey = "gf.offline-drilling.owner";
+import { OWNER_KEY, sealOfflineData, syncQueue, tagRow, checkSession, openStore, withEntries,
+  keyOwner, getValue, isPending, openOwnerVault, maintainStore, checkCapacity, storageMessage, suggestedShiftStart, reportForSync } from "./offline-seal.mjs";
+
+const ownerKey = OWNER_KEY;
 const reportForm = document.querySelector("#report");
 const control = (name) => reportForm.elements.namedItem(name);
 const byId = (id) => document.getElementById(id);
 let setup = null;
 let busy = false;
 let correcting = null;
+let correctionVersion = null;
 let shellReady = false;
 let savedRows = [];
 let draftId = null;
@@ -20,35 +24,113 @@ let shiftEntries = [];
 let shiftApplied = false;
 const shiftContext = ["projectId", "rigId", "date", "shift", "holeNumber"];
 
-const storage = new Promise((resolve, reject) => {
-  try {
-    const open = indexedDB.open("gf-offline-drilling", 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("data");
-    open.onsuccess = () => resolve(open.result);
-    open.onerror = () => reject(open.error);
-  } catch (error) {
-    reject(error);
+const storage = openStore();
+const load = async (key) => getValue(await storage, key);
+const queueKey = (owner, id) => "report:" + owner + ":" + id;
+const draftKey = (owner) => "draft:" + owner;
+let vault = null;
+let autosaveTimer;
+let dirty = false;
+let queueDraw = 0;
+let nextExpiryCheck = 0;
+async function expireWork() {
+  if (Date.now() >= nextExpiryCheck) {
+    await maintainStore(await storage);
+    nextExpiryCheck = Date.now() + 60000;
   }
-});
+}
+const ownerHint = () => localStorage.getItem(ownerKey);
+const ownedBy = () => vault && ownerHint() === vault.user.id ? vault.user.id : null;
+const message = (text) => { byId("message").textContent = text; };
+const draftConflict = "This draft changed in another tab. Reopen it to get the latest saved version.";
+const accountChanged = "Another account is signed in on this phone. Saved reports stay sealed to the account that made them and will send when that account signs back in.";
+const signIn = "Sign in online with the same account to send your saved reports.";
+const syncFailed = "Sync could not be confirmed. Your reports are still saved. Try again when connected.";
+const heldMessage = "Unsent work from another user is held on this phone.";
 
-async function data(mode, action) {
+function clearAccess() {
+  queueDraw++;
+  vault = null;
+  setup = null;
+  savedRows = [];
+  byId("queue").replaceChildren();
+  byId("queue-summary").textContent = "";
+  byId("sync").hidden = true;
+  byId("save-status").textContent = "";
+  resetForm();
+  drawSetup();
+}
+
+async function lockForSession(session) {
+  clearAccess();
+  await sealOfflineData();
+  await drawQueue();
+  message(session.state === "user" ? accountChanged : signIn);
+}
+
+async function requireWrite(owner) {
+  const active = vault;
+  if (!owner || ownedBy() !== owner) throw new Error(signIn);
+  // A tab prepared online may keep capturing through loss of signal. Logout
+  // revokes it via the owner hint and the setup record checked at commit.
+  if (navigator.onLine !== false) {
+    const live = await checkSession();
+    if (active !== vault || owner !== ownedBy()) throw new Error(signIn);
+    if (live.state !== "unreachable" && (live.user?.id !== owner ||
+        (live.user?.companyId ?? null) !== (active.user.companyId ?? null))) {
+      await lockForSession(live);
+      throw new Error(signIn);
+    }
+  }
+  return active;
+}
+
+async function writeWork(key, row, { draft, add = false, current = null, storedAt, confirmedVault } = {}) {
+  const owner = keyOwner(key);
+  const active = confirmedVault ?? await requireWrite(owner);
+  if (vault !== active || owner !== ownedBy()) throw new Error(signIn);
+  const sealed = await active.encrypt(key, row, storedAt);
   const db = await storage;
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction("data", mode);
-    const request = action(tx.objectStore("data"));
-    tx.oncomplete = () => resolve(request.result);
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error);
+  await withEntries(db, "readwrite", (rows, store) => {
+    if (active !== vault || owner !== ownedBy() || rows.get("setup:" + owner)?.ownerId !== owner) throw new Error(signIn);
+    if (current && !current(rows.get(key))) throw new Error("The saved report changed. Reopen it before editing.");
+    const previous = rows.get(draftKey(owner));
+    if (draft && (previous ? previous.id !== draft.id || (previous.revision ?? 0) !== draft.revision : draft.revision !== 0)) {
+      throw new Error(draftConflict);
+    }
+    const removeDraft = draft && key !== draftKey(owner);
+    checkCapacity(rows, key, sealed, removeDraft ? draftKey(owner) : null);
+    if (add) store.add(sealed, key);
+    else store.put(sealed, key);
+    if (removeDraft) store.delete(draftKey(owner));
   });
 }
 
-const load = (key) => data("readonly", (store) => store.get(key));
-const save = (key, value) => data("readwrite", (store) => store.put(value, key));
-const queueKey = (owner, id) => "report:" + owner + ":" + id;
-const draftKey = (owner) => "draft:" + owner;
-const ownedBy = () => localStorage.getItem(ownerKey);
-const message = (text) => { byId("message").textContent = text; };
-const draftConflict = "This draft changed in another tab. Reopen it to get the latest saved version.";
+// Only inspect owner-specific contents after a fresh session check. With no
+// session the queue can still report the presence of work directly from IDB.
+async function readWork(prefix = "") {
+  const active = vault;
+  const owner = ownedBy();
+  await expireWork();
+  const all = await withEntries(await storage, "readonly", (rows) => [...rows]);
+  const pending = all.filter(([key, value]) => isPending(key, value));
+  const opaque = { rows: new Map(), held: pending.length > 0, hasPending: pending.length > 0 };
+  if (!owner || owner !== ownedBy() || active !== vault || navigator.onLine === false) return opaque;
+  const own = all.filter(([key]) => keyOwner(key) === owner &&
+    (prefix ? key.startsWith(prefix) : key.startsWith("draft:") || key.startsWith("report:")));
+  const result = await active.read(own);
+  if (active !== vault || owner !== ownedBy()) return opaque;
+  if (!result.rows) {
+    if (result.session.state !== "unreachable") await lockForSession(result.session);
+    return opaque;
+  }
+  return { rows: result.rows, versions: new Map(own), verified: true, hasPending: pending.length > 0,
+    held: pending.some(([key]) => keyOwner(key) !== owner) };
+}
+
+function sameVersion(current, original) {
+  return current?.iv && original?.iv && current.iv.every((byte, i) => byte === original.iv[i]);
+}
 
 function reportFields() {
   const fields = Object.fromEntries(new FormData(reportForm));
@@ -65,24 +147,11 @@ function saveReportDraft(entries, applied, fields = reportFields()) {
       throw new Error("The field draft is no longer open. Reopen it before editing.");
     }
     const revision = draftRevision + 1;
-    let conflict = false;
     try {
-      await data("readwrite", (store) => {
-        const previous = store.get(draftKey(owner));
-        previous.onsuccess = () => {
-          const draft = previous.result;
-          if ((draft ? draft.id !== id || (draft.revision ?? 0) !== draftRevision : draftRevision !== 0)) {
-            conflict = true;
-            store.transaction.abort();
-            return;
-          }
-          store.put({ id, revision, fields, moreFieldsOpen, shiftEntries: entries, shiftApplied: applied }, draftKey(owner));
-        };
-        return previous;
-      });
-    } catch {
-      throw new Error(conflict ? draftConflict : "Could not save on this phone. Keep the form open and try again.");
-    }
+      await writeWork(draftKey(owner), { id, revision, fields, moreFieldsOpen, shiftEntries: entries, shiftApplied: applied },
+        { draft: { id, revision: draftRevision } });
+    } catch (error) { throw new Error(storageMessage(error)); }
+    if (id !== draftId || owner !== ownedBy()) throw new Error(signIn);
     draftRevision = revision;
   });
   draftWrites = write.catch(() => {});
@@ -118,7 +187,14 @@ const shiftUi = mountShiftLog({
 const safetyUi = mountOfflineSafety({
   owner: ownedBy,
   ready: () => shellReady && Boolean(setup && setup.ownerId === ownedBy()),
-  database: data,
+  list: async (prefix) => {
+    const work = await readWork(prefix);
+    return work.verified ? [...work.rows.values()] : null;
+  },
+  save: (key, row) => writeWork(key, row, { add: true }),
+  remove: async (key) => withEntries(await storage, "readwrite", (_, store) => {
+    if (ownedBy() === keyOwner(key)) store.delete(key);
+  }),
   linkedContext: () => {
     const selected = !reportForm.hidden && project();
     if (!selected) return null;
@@ -127,8 +203,10 @@ const safetyUi = mountOfflineSafety({
   }
 });
 
-function today() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Dar_es_Salaam", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+function defaultShift() {
+  const start = suggestedShiftStart();
+  control("date").value = start.date;
+  control("shift").value = start.shift;
 }
 
 function project() {
@@ -189,20 +267,28 @@ function drawSetup() {
     : !setup ? "Not ready yet. Sign in online, then prepare field setup."
     : !setup.projects.length ? "No active projects with an active assigned rig were downloaded."
     : "Ready for offline use. Field setup saved " + new Date(setup.savedAt).toLocaleString() + ".";
+  byId("storage-warning").hidden = !setup || setup.persistent !== false;
   void safetyUi.render();
 }
 
-async function entries(owner) {
-  if (!owner) return [];
-  const prefix = queueKey(owner, "");
-  const rows = await data("readonly", (store) => store.getAll(IDBKeyRange.bound(prefix, prefix + "\uffff")));
-  return rows.sort((a, b) => a.savedAt.localeCompare(b.savedAt));
-}
-
 async function drawQueue() {
+  const draw = ++queueDraw;
   const owner = ownedBy();
-  const [rows, draft] = await Promise.all([entries(owner), owner ? load(draftKey(owner)) : null]);
-  if (owner !== ownedBy()) return;
+  let work;
+  try { work = await readWork(); }
+  catch {
+    if (draw !== queueDraw) return;
+    savedRows = [];
+    drawRecentHoles();
+    byId("queue").replaceChildren();
+    byId("sync").hidden = true;
+    byId("queue-summary").textContent = "Could not read the saved queue. Sign in online with the same account and retry.";
+    return;
+  }
+  if (draw !== queueDraw) return;
+  const rows = [...work.rows].filter(([key]) => key.startsWith("report:")).map(([, row]) => row);
+  rows.sort((a, b) => a.savedAt.localeCompare(b.savedAt));
+  const draft = work.rows.get(draftKey(owner));
   savedRows = rows;
   drawRecentHoles();
   const list = byId("queue");
@@ -212,12 +298,12 @@ async function drawQueue() {
   const review = rows.filter((row) => row.status === "review").length;
   const sent = rows.filter((row) => row.status === "sent").length;
   byId("queue-summary").textContent = [
-    waiting && waiting + " waiting to send", review && review + " need review", sent && sent + " sent"
+    waiting && waiting + " waiting to send", review && review + " need review", sent && sent + " sent", work.held && (work.verified || !owner ? heldMessage : "Unsent work is held on this phone. Sign in online to view it.")
   ].filter(Boolean).join(" / ");
   byId("sync").hidden = waiting === 0;
   byId("sync").disabled = busy || navigator.onLine === false || waiting === 0;
   if (!rows.length) {
-    list.textContent = "No saved reports for this account.";
+    if (!work.hasPending) list.textContent = "No saved reports for this account.";
     return;
   }
   const rank = { review: 0, waiting: 1, sent: 2 };
@@ -267,17 +353,36 @@ async function drawQueue() {
   }
 }
 
-function editReport(row) {
+byId("lock").addEventListener("click", async () => {
+  if (busy || safetyUi.busy() || shiftUi.writing() || draftClosing || !reportForm.hidden) {
+    if (!reportForm.hidden) byId("save-status").textContent = "Save the open draft before locking offline drilling.";
+    return;
+  }
+  clearAccess();
+  const result = await sealOfflineData();
+  await drawQueue();
+  if (result.error) { message("Offline access locked. Cleanup is incomplete. Sign in online with the account that saved the work and retry."); return; }
+  message("Offline reports locked. Field setup was removed from this phone. Unsent reports stay sealed to your account and send when you sign in again.");
+});
+
+async function editReport(row) {
+  const owner = ownedBy();
+  if (!owner) return;
+  const key = queueKey(owner, row.id);
+  const work = await readWork(key);
+  row = work.rows.get(key);
+  if (row?.status !== "review" || ownedBy() !== owner) return;
   if (!reportForm.hidden) {
     message("Save the open form before correcting another report.");
     return;
   }
   correcting = row;
+  correctionVersion = work.versions.get(key);
   setFormOpen(true);
   byId("save-draft").hidden = true;
   control("projectId").value = row.payload.projectId;
   drawProjectFields();
-  control("shift").value = "";
+  defaultShift();
   for (const [name, value] of Object.entries(row.payload)) {
     const field = control(name);
     if (field && (typeof value === "string" || typeof value === "number")) field.value = value;
@@ -302,13 +407,16 @@ function setFormOpen(open) {
 
 function resetForm() {
   correcting = null;
+  correctionVersion = null;
+  clearTimeout(autosaveTimer);
+  dirty = false;
   draftId = null;
   draftRevision = 0;
   shiftEntries = [];
   shiftApplied = false;
   shiftUi.reset();
   reportForm.reset();
-  control("date").value = today();
+  defaultShift();
   drawProjectFields();
   byId("cancel-edit").hidden = true;
   byId("save-draft").hidden = false;
@@ -334,20 +442,37 @@ async function prepare() {
   byId("prepare").disabled = true;
   byId("lock").disabled = true;
   try {
-    const live = await liveSetup();
+    if (navigator.onLine === false) throw new Error("You are offline. Connect to prepare field setup.");
+    const live = await liveSetup().catch(() => { throw new Error("Field setup could not be loaded. Try again when connected."); });
     if (!live) {
-      if (live === false) { localStorage.removeItem(ownerKey); setup = null; drawSetup(); }
+      await lockForSession({ state: "signed-out" });
       throw new Error(live === false ? "This account cannot submit drilling reports." : "Sign in online before preparing field setup.");
     }
-    const wasOwner = ownedBy();
-    setup = { ...live, savedAt: new Date().toISOString() };
-    await save("setup:" + live.ownerId, setup);
-    localStorage.setItem(ownerKey, live.ownerId);
+    const previous = ownerHint();
+    if (previous && previous !== live.ownerId) {
+      clearAccess();
+      if ((await sealOfflineData()).error) throw new Error("Could not clear the previous field setup. Retry when storage is available.");
+    }
+    const db = await storage;
+    const cached = await load("setup:" + live.ownerId);
+    const persistent = cached?.persistent ?? await Promise.resolve().then(() => navigator.storage?.persist?.()).catch(() => false) ?? false;
+    const active = await openOwnerVault(live.ownerId);
+    if (!active) { await lockForSession({ state: "signed-out" }); throw new Error(signIn); }
+    if (live.companyId != null && live.companyId !== active.user.companyId) {
+      await lockForSession({ state: "user" });
+      throw new Error("The field setup belongs to a different company.");
+    }
+    const kit = { ...live, ownerId: active.user.id, companyId: active.user.companyId ?? null, persistent, savedAt: new Date().toISOString() };
+    await withEntries(db, "readwrite", (_, store) => { store.put(kit, "setup:" + active.user.id); });
+    localStorage.setItem(ownerKey, active.user.id);
+    vault = active;
+    setup = kit;
+    await migrateOwnerWork();
+    if (previous !== live.ownerId) resetForm();
     drawSetup();
-    if (wasOwner !== live.ownerId) resetForm();
     message(shellReady ? "Field setup refreshed." : "Project data saved, but the offline screen is not ready yet.");
   } catch (error) {
-    message(error.message || "Could not prepare offline drilling.");
+    message(storageMessage(error));
   } finally {
     byId("prepare").disabled = false;
     byId("lock").disabled = false;
@@ -360,42 +485,47 @@ async function prepare() {
 async function sync() {
   if (busy || navigator.onLine === false) return;
   const owner = ownedBy();
-  const rows = (await entries(owner)).filter((row) => row.status === "waiting");
-  if (busy || !rows.length || owner !== ownedBy()) return;
+  if (!owner) return;
   busy = true;
   byId("sync").disabled = true;
   byId("prepare").disabled = true;
   byId("lock").disabled = true;
   try {
-    for (const row of rows) {
-      if (owner !== ownedBy()) break;
-      const response = await fetch("/api/drilling-reports", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": row.id },
-        body: JSON.stringify(row.payload),
-        signal: AbortSignal.timeout(15000)
-      });
-      const result = await response.json().catch(() => null);
-      if (response.ok && typeof result?.reportId === "string") {
-        // Keep a confirmation, not the submitted report's private notes or crew details.
-        await save(queueKey(owner, row.id), { id: row.id, savedAt: row.savedAt, projectName: row.projectName,
-          status: "sent", syncedAt: new Date().toISOString(), replayed: result.replayed === true, payload: {
-            date: row.payload.date, shift: row.payload.shift, holeNumber: row.payload.holeNumber, projectId: row.payload.projectId, toMeter: row.payload.toMeter
-          } });
-        message(result.replayed ? "GeoFields already received this report. No duplicate was created." : "Report submitted for approval.");
-      } else if ([400, 404, 409, 422].includes(response.status)) {
-        await save(queueKey(owner, row.id), { ...row, status: "review", error: result?.message || "Review this report online." });
-        message("A saved report needs review. No data was discarded.");
-        break;
-      } else if (response.status === 401 || response.status === 403) {
-        message("Sign in online with the same account to send your saved reports.");
-        break;
-      } else {
-        throw new Error("Sync could not be confirmed. Your reports are still saved. Try again when connected.");
-      }
+    const work = await readWork("report:");
+    if (!work.verified || ownedBy() !== owner) {
+      if (ownedBy() === owner) message(syncFailed);
+      return;
     }
+    const waiting = [...work.rows.values()].filter((row) => row.status === "waiting").sort((a, b) => a.savedAt.localeCompare(b.savedAt));
+    const rows = await Promise.all(waiting.map((row) => reportForSync(row, setup)));
+    const confirmedVault = vault;
+    const { stopped } = await syncQueue({
+      owner, rows, fetch: (...args) => {
+        if (ownedBy() !== owner) throw new Error(signIn);
+        return fetch(...args);
+      },
+      onSent: async (row, result) => {
+        await writeWork(queueKey(owner, row.id), { id: row.id, ownerId: owner, companyId: row.companyId ?? null,
+          savedAt: row.savedAt, projectName: row.projectName, status: "sent", syncedAt: new Date().toISOString(),
+          replayed: result.replayed === true, payload: {
+            date: row.payload.date, shift: row.payload.shift, holeNumber: row.payload.holeNumber, projectId: row.payload.projectId, toMeter: row.payload.toMeter
+          } }, { confirmedVault, current: (previous) => sameVersion(previous, work.versions.get(queueKey(owner, row.id))) });
+        message(result.replayed ? "GeoFields already received this report. No duplicate was created." : "Report submitted for approval.");
+      },
+      onReview: (row, error) => writeWork(queueKey(owner, row.id), { ...row, status: "review", error },
+        { confirmedVault, current: (previous) => sameVersion(previous, work.versions.get(queueKey(owner, row.id))), storedAt: Date.parse(row.savedAt) }),
+      onMismatch: async () => {
+        clearAccess();
+        await sealOfflineData();
+        message(accountChanged);
+      }
+    });
+    if (stopped === "signed-out") await lockForSession({ state: stopped });
+    else if (stopped === "unreachable" || stopped === "error") message(syncFailed);
+    else if (stopped === "review") message("A saved report needs review. No data was discarded.");
+    else if (stopped === "mismatch" && ownedBy()) message("A saved report belongs to a different account.");
   } catch {
-    message("Sync could not be confirmed. Your reports are still saved. Try again when connected.");
+    message(syncFailed);
   } finally {
     busy = false;
     byId("prepare").disabled = false;
@@ -424,6 +554,10 @@ reportForm.addEventListener("submit", async (event) => {
   const owner = ownedBy();
   if (!shellReady || !selected || !owner || setup.ownerId !== owner || draftClosing || shiftUi.writing() || shiftNeedsReview()) return;
   const fields = reportFields();
+  if (!["DAY", "NIGHT"].includes(fields.shift)) {
+    byId("save-status").textContent = "Choose Day or Night before saving the report.";
+    return;
+  }
   const payload = {
     date: fields.date, shift: fields.shift, projectId: selected.id, rigId: fields.rigId, holeNumber: fields.holeNumber.trim(),
     areaLocation: fields.areaLocation.trim() || "Project site", fromMeter: Number(fields.fromMeter), toMeter: Number(fields.toMeter),
@@ -445,34 +579,19 @@ reportForm.addEventListener("submit", async (event) => {
   try {
     await draftWrites;
     const id = correcting?.id || draftId || crypto.randomUUID();
-    const row = { id, payload, projectName: selected.name,
+    const row = tagRow({ id, payload, projectName: selected.name,
       rigName: selected.rigs.find((rig) => rig.id === payload.rigId)?.name,
-      status: "waiting", savedAt: new Date().toISOString() };
-    let conflict = false;
-    await data("readwrite", (store) => {
-      if (correcting) return store.put(row, queueKey(owner, id));
-      const previous = store.get(draftKey(owner));
-      previous.onsuccess = () => {
-        const draft = previous.result;
-        if (draft ? draft.id !== id || (draft.revision ?? 0) !== draftRevision : draftRevision !== 0) {
-          conflict = true;
-          store.transaction.abort();
-          return;
-        }
-        store.add(row, queueKey(owner, id));
-        if (draft) store.delete(draftKey(owner));
-      };
-      return previous;
-    }).catch((error) => {
-      throw conflict ? new Error(draftConflict) : error;
-    });
+      status: "waiting", savedAt: new Date().toISOString() }, { userId: owner, companyId: setup.companyId ?? null });
+    await writeWork(queueKey(owner, id), row, correcting
+      ? { current: (previous) => sameVersion(previous, correctionVersion) }
+      : { add: true, draft: { id, revision: draftRevision } });
     resetForm();
     byId("save-status").textContent = "Saved on this phone. Check the queue below for sync status.";
     message("Saved on this phone. Waiting to sync.");
     await drawQueue();
     await sync();
   } catch (error) {
-    byId("save-status").textContent = error?.message === draftConflict ? draftConflict : "Could not save on this phone. Keep the form open and try again.";
+    byId("save-status").textContent = storageMessage(error);
   } finally {
     draftClosing = false;
     button.disabled = false;
@@ -486,7 +605,14 @@ byId("open-report").addEventListener("click", async () => {
   const openButton = byId("open-report");
   openButton.disabled = true;
   try {
-    const draft = await load(draftKey(owner));
+    const key = draftKey(owner);
+    const stored = await load(key);
+    const draft = stored ? (await readWork(key)).rows.get(key) : null;
+    if (stored && !draft) {
+      byId("save-status").textContent = "Sign in online with the same account to reopen the saved draft.";
+      return;
+    }
+    await requireWrite(owner);
     if (owner !== ownedBy()) return;
     resetForm();
     byId("save-status").textContent = "";
@@ -497,7 +623,7 @@ byId("open-report").addEventListener("click", async () => {
       drawProjectFields();
       for (const [name, value] of Object.entries(draft.fields)) {
         const field = control(name);
-        if (field) field.value = value;
+        if (field && (name !== "shift" || ["DAY", "NIGHT"].includes(value))) field.value = value;
       }
       byId("more-fields").open = draft.moreFieldsOpen;
       shiftEntries = draft.shiftEntries ?? [];
@@ -530,7 +656,7 @@ byId("save-draft").addEventListener("click", async () => {
     byId("save-status").textContent = "Draft saved on this phone. It has not been sent.";
     byId("open-report").focus();
   } catch (error) {
-    byId("save-status").textContent = error.message;
+    byId("save-status").textContent = storageMessage(error);
   } finally {
     draftClosing = false;
     button.disabled = false;
@@ -541,18 +667,6 @@ byId("save-draft").addEventListener("click", async () => {
 
 byId("prepare").addEventListener("click", () => void prepare());
 byId("sync").addEventListener("click", () => void sync());
-byId("lock").addEventListener("click", () => {
-  if (busy || safetyUi.busy() || shiftUi.writing() || draftClosing || !reportForm.hidden) {
-    if (!reportForm.hidden) byId("save-status").textContent = "Save the open draft before locking offline drilling.";
-    return;
-  }
-  localStorage.removeItem(ownerKey);
-  setup = null;
-  resetForm();
-  drawSetup();
-  void drawQueue();
-  message("Offline reports locked. Sign in online with the same account and prepare field setup to reopen them.");
-});
 byId("cancel-edit").addEventListener("click", resetForm);
 control("projectId").addEventListener("change", () => {
   drawProjectFields();
@@ -568,34 +682,73 @@ byId("recent-hole").addEventListener("change", (event) => {
   control("toMeter").value = "";
   drawShiftLog();
 });
+function flushDraft() {
+  clearTimeout(autosaveTimer);
+  if (!dirty || correcting || reportForm.hidden || draftClosing || !ownedBy()) return;
+  if (shiftUi.writing()) { autosaveTimer = setTimeout(flushDraft, 250); return; }
+  dirty = false;
+  const owner = ownedBy();
+  void saveReportDraft(shiftEntries, shiftApplied).catch((error) => {
+    if (owner === ownedBy() && !reportForm.hidden) {
+      dirty = true;
+      byId("save-status").textContent = storageMessage(error);
+    }
+  });
+}
+
+function scheduleDraft() {
+  dirty = true;
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(flushDraft, 250);
+}
+
 reportForm.addEventListener("input", (event) => {
   if (shiftContext.includes(event.target.name)) drawShiftLog();
+  scheduleDraft();
 });
 reportForm.addEventListener("change", () => {
   drawShiftLog();
   safetyUi.drawContext();
-  if (shiftEntries.length && !correcting && !draftClosing && !shiftUi.writing()) {
-    void saveReportDraft(shiftEntries, shiftApplied).catch((error) => {
-      byId("save-status").textContent = error.message;
-    });
-  }
+  scheduleDraft();
 });
 window.addEventListener("online", () => void sync());
-document.addEventListener("visibilitychange", () => { if (!document.hidden) void sync(); });
+window.addEventListener("offline", () => { void drawQueue(); message("You are offline. Saved reports will send when the same account reconnects."); });
+window.addEventListener("pagehide", flushDraft);
+window.addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) flushDraft(); else void sync(); });
 window.addEventListener("storage", (event) => {
-  if (event.key === ownerKey || event.key === null) location.reload();
+  if (event.key === ownerKey || event.key === null) { clearAccess(); location.reload(); }
 });
+
+async function migrateOwnerWork() {
+  const active = vault;
+  const db = await storage;
+  const legacy = await withEntries(db, "readonly", (rows) => [...rows].filter(([k, row]) =>
+    keyOwner(k) === active.user.id && !k.startsWith("setup:") && !row.ciphertext));
+  for (const [k, row] of legacy) {
+    const sealed = await active.encrypt(k, row, row.storedAt ?? (Date.parse(row.savedAt) || Date.now()));
+    await withEntries(db, "readwrite", (rows, store) => {
+      if (active !== vault || ownedBy() !== active.user.id || !rows.has("setup:" + active.user.id)) throw new Error(signIn);
+      if (JSON.stringify(rows.get(k)) === JSON.stringify(row)) store.put(sealed, k);
+    });
+  }
+}
 
 async function start() {
   try {
-    const owner = ownedBy();
-    setup = owner ? await load("setup:" + owner) : null;
-    if (navigator.onLine !== false) {
-      try {
-        const session = await fetch("/api/auth/session", { cache: "no-store", signal: AbortSignal.timeout(5000) });
-        const user = session.ok ? (await session.json()).user : null;
-        if (user?.id && owner && user.id !== owner) { localStorage.removeItem(ownerKey); setup = null; }
-      } catch { /* A connection without internet should still allow an existing kit to open. */ }
+    await expireWork();
+    const hint = ownerHint();
+    const session = navigator.onLine === false ? { state: "unreachable" } : await checkSession();
+    if (!hint || (session.state !== "unreachable" && session.user?.id !== hint)) {
+      await sealOfflineData();
+      if (hint && session.state === "user") message(accountChanged);
+    } else if (session.state === "user") {
+      const cached = await load("setup:" + session.user.id);
+      if (cached?.ownerId === session.user.id && (cached.companyId == null || cached.companyId === session.user.companyId) && ownerHint() === hint) {
+        vault = await openOwnerVault(session.user.id);
+        if (vault && ownedBy() === hint) { setup = cached; await migrateOwnerWork(); }
+        else { clearAccess(); await sealOfflineData(); }
+      }
     }
     if ("serviceWorker" in navigator) {
       const cached = await caches.match("/offline-drilling.html");
@@ -608,9 +761,10 @@ async function start() {
         ])) && Boolean(await caches.match("/offline-drilling.html"));
       }
     }
-    control("date").value = today();
+    defaultShift();
     drawSetup();
     await drawQueue();
+    if (!setup && session.state === "unreachable") message("Connect and sign in online to unlock saved field work.");
     await sync();
   } catch {
     byId("readiness").textContent = "Offline storage is unavailable on this browser. Use the normal online drilling form.";
