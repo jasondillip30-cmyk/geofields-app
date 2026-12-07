@@ -440,6 +440,8 @@ enum DrillingShift {
   NIGHT
 }
 
+// DB-only: unique index "DrillReport_plod_key_unique" ON ("projectId", lower(btrim("holeNumber")), ("date"::date), "shift") WHERE "shift" IS NOT NULL
+// (migration *_drillreport_unique_plod_key). Prisma cannot express it here; do not drop it when diffing.
 model DrillReport {
   id                 String              @id @default(cuid())
   date               DateTime
