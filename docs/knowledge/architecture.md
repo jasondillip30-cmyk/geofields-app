@@ -1,0 +1,57 @@
+# Technical Architecture & Documentation
+
+> Mirror of the canonical Linear document [Technical Architecture & Documentation](https://linear.app/gevro/document/06-technical-architecture-and-documentation-e93e017ebf93). Edit Linear first; this copy may lag. Mirrored 7 Dec 2026 (GEV-74).
+
+Owner: Frankie (facts from Forge and Sentinel). Canonical copy: Linear document in team GEV. GitHub mirror: `docs/knowledge/architecture.md`. Deeper repo docs: `docs/app-architecture.md`, `docs/backend-logic.md`, `docs/offline-drilling-pilot.md`, `docs/pilot-database-migrations.md`, `docs/pilot-receipt-storage.md`, `docs/design-system.md`.
+
+No secrets on this page. Env vars are named, never valued.
+
+## Stack
+
+| Layer | What | Notes |
+|---|---|---|
+| App | Next.js 15.5, React 19, TypeScript 5.8 | Repo `jasondillip30-cmyk/geofields-app` |
+| Data | Prisma 6.5 on Neon Postgres | Prod project `green-thunder-22429450`, database `neondb`; 42 Prisma models on `main` (count: `grep -c '^model ' prisma/schema.prisma`) |
+| Hosting | Vercel project `geofields-app` | Push to `main` auto-deploys production. Pushing any other branch builds a Preview. Prod URL https://geofields-app.vercel.app |
+| Files | Vercel Blob | Receipts are private. |
+| Email | Resend | Jason owns the keys and DNS. |
+| Offline | PWA service worker (`public/offline-drilling*.js`) and `src/app/api/offline-drilling` | Per-user WebCrypto seal for shared phones. |
+
+The `build` script is `npm run -s db:generate && next build`. It runs no migrations.
+
+## Environments
+
+- **Production:** `main`. At 7 Dec 2026 12:40 AM CST, `main` = `83f26e8`, deployment `dpl_FTE5kQhDx2u6wNdtAUSLq7mMCTc5`; by 12:58 AM `origin/main` = `81ffaf1` (GEV-7 merge). This is a snapshot. Rollback target `dpl_4P2weFGmPM5SjjtVR9UkuVVEQoCj`. Check the live deployment before relying on these; they change with every deploy.
+- **Preview:** its own isolated Neon database (separation approved 2 Dec, D-038; plan in `specs/preview-setup-plan-2026-12-06.md`, and Preview builds were in use for C-18 testing on 6–7 Dec). Confirm with Sentinel before assuming a Preview is isolated. Guard env vars `GEOFIELDS_PROD_DB_HOSTS`, `GEOFIELDS_PREVIEW_DB_HOST`, `GEOFIELDS_PROD_NEON_PROJECT_ID` stop seeds and destructive scripts from hitting prod.
+- **QA:** isolated QA databases with synthetic records only.
+- **Demo:** separate Vercel project `geofields-demo` with its own database and fake data (D-021).
+- **GitHub `main` is not necessarily production.** Some past releases went out by Vercel CLI. Compare the real deployment first (D-006).
+
+## Branches and release lines
+
+From GEV-33 (counts may be stale): prod `main` (hotfix line), `release/wave1`, `wave2/stack`, `release/launch-integrated` (`440126c`), `preview/launch-ux`, `feat/redesign-a-slice1`, `feat/multi-company`, `feat/hole-details`. These have diverged. Reconciling them for the one launch is GEV-33 and needs Jason's OK. Never merge old branches blindly.
+
+New work: `gev-<number>-short-name` branches; commits carry the GEV id. Backups go to the `backup` remote (`gevro-branch-backup`).
+
+## Key technical decisions
+
+- **Multi-company:** one personal account, per-company memberships, tenant isolation enforced server-side, no RLS yet (compensating controls reviewed by Sentinel). Project filtering is not multi-company security (`ROADMAP.md` §7).
+- **Money:** USD is the functional currency. Bank of Tanzania daily mean on the transaction date, receipt rate overrides, originals kept (D-053). Money fields are omitted for roles that cannot see them, never shown as zero.
+- **Pay privacy** is a fixed server-side rule (D-031).
+- **Imports:** dry-run, Admin sign-off, audited replace; `imports:approve` is a per-person grant with fresh 2FA (GEV-29, GEV-30).
+- **Contract migrations** run as a separate post-deploy step (`prisma/contract-migrations/`, `npm run db:migrate:contract`), never inside `prisma migrate deploy`. Applying `100500` before the new app is live breaks the old app's writes.
+- **Plod duplicates:** advisory-lock guard per project, hole, day and shift; partial unique index on non-null shift (`20261206230000_drillreport_unique_plod_key`, GEV-8).
+- **Feature flags** keep finished work dark: for example `ENABLE_HOLE_DETAILS`. Turning a flag on for users needs Jason's OK.
+- **Telemetry-ready:** keep a separate ingest path and device-sourced vs manual fields in mind; Gevro never sends control commands to rigs (`ROADMAP.md` §9).
+
+## Pending migrations (none applied without Jason's OK)
+
+`20261206200000_self_serve_import_expand`, `20261206210000_membership_grants` (GEV-32); `20261206230000_drillreport_unique_plod_key` (GEV-8, applied to prod 7 Dec 12:54 AM CST via the Neon connector; see Lessons T-17); `20261206120000_hole_details` (GEV-55); `20261205230000_notifications` (GEV-56); AppSetting; landed-cost Decimal rewrite (GEV-23); the launch-stack set (GEV-33).
+
+## Where evidence lives
+
+`/workspace/geofields-team/qa/` (Scout), `reviews/` (Sentinel and Forge reports), `specs/` (Bore), `mockups/` and `redesign/` (design). Forge worktrees are under `/workspace/wt-forge-*`.
+
+## Applying an approved live migration from the box
+
+The box cannot reach Postgres on port 5432 (egress proxy), so `prisma migrate` and `psql` fail. Use the Neon connector's `run_sql_transaction`: make a Neon restore branch, recount, then run the safety or duplicate check, the migration SQL and the `_prisma_migrations` row (sha256 checksum) in one transaction. Delete the restore branch after a week (Pending Approvals M-01). Jason's specific OK is still required for each live migration.
