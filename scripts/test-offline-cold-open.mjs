@@ -183,7 +183,8 @@ await recordIncident("A incident 1");
 assert.equal(reportKeys("A").length, 1);
 assert.equal(safetyKeys("A").length, 1);
 const vaultA = await (async () => { online = true; const v = await openOwnerVault("A"); online = false; return v; })();
-rows.set("draft:A", await vaultA.encrypt("draft:A", { id: "running", revision: 0, fields: { holeNumber: "A-hole-2", shift: "NIGHT" },
+const draftFields = { projectId: "p", rigId: "r", date: "2026-12-06", shift: "NIGHT", holeNumber: "A-hole-2" };
+rows.set("draft:A", await vaultA.encrypt("draft:A", { id: "running", revision: 0, fields: draftFields,
   shiftEntries: [{ activity: "drilling", start: Date.now() - 60000, end: null }] }));
 
 // 2. Cold open (app killed, phone restarted) with NO signal: A keeps working.
@@ -193,6 +194,13 @@ assert.match(queueText(), /A-hole-1/, "F5: A sees A's queue offline");
 assert.doesNotMatch(queueText(), /No saved reports|Sign in online to view/);
 assert.equal(el("open-report").textContent, "Resume running shift", "F5: running shift resumes offline");
 assert.equal(el("offline-safety-form").hidden ?? false, false);
+await el("open-report").emit("click");
+assert.equal(field("holeNumber").value, "A-hole-2", "running-shift draft restored offline");
+// A finished, applied timeline (the existing guard blocks submitting a running shift), then a second offline cold open.
+rows.set("draft:A", await vaultA.encrypt("draft:A", { id: "finished", revision: 0, fields: draftFields, shiftApplied: true,
+  shiftEntries: [{ activity: "drilling", start: Date.now() - 120000, end: Date.now() - 60000 }] }));
+await launch();
+assert.equal(el("open-report").textContent, "Resume draft");
 await el("open-report").emit("click");
 assert.equal(field("holeNumber").value, "A-hole-2", "draft restored offline");
 field("toMeter").value = "6";
