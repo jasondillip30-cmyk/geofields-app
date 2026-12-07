@@ -4,7 +4,7 @@ import { mountShiftLog } from "./offline-drilling-shift-ui.mjs";
 import { mountOfflineSafety } from "./offline-safety.mjs";
 
 import { OWNER_KEY, sealOfflineData, syncQueue, tagRow, openStore, withEntries,
-  keyOwner, getValue, isPending, openSessionVault, openOwnerVaultOffline, maintainStore, checkCapacity, storageMessage, suggestedShiftStart, reportForSync } from "./offline-seal.mjs";
+  keyOwner, getValue, isPending, retryDelayMs, openSessionVault, openOwnerVaultOffline, maintainStore, checkCapacity, storageMessage, suggestedShiftStart, reportForSync } from "./offline-seal.mjs";
 
 const ownerKey = OWNER_KEY;
 const reportForm = document.querySelector("#report");
@@ -46,12 +46,38 @@ const draftConflict = "This draft changed in another tab. Reopen it to get the l
 const accountChanged = "Another account is signed in on this phone. Saved reports stay sealed to the account that made them and will send when that account signs back in.";
 const signIn = "Sign in online with the same account to send your saved reports.";
 const syncFailed = "Sync could not be confirmed. Your reports are still saved. Try again when connected.";
+const syncBusy = "The server is busy. Your reports are saved here and will be retried automatically. You can also tap Sync.";
+const syncGaveUp = "Your reports are still saved on this phone. Tap Sync to try again.";
 const heldMessage = "Unsent work from another user is held on this phone.";
 // Locked or unverified: we cannot tell whose work it is, so never say "another user" (Scout F-OS4).
 const lockedMessage = "Unsent reports are saved on this phone. Connect and sign in to see and send them.";
 const storageFullSync = "Offline storage is full, so this phone could not record the send result. Your reports are safe. Free space on the phone, then tap Sync again.";
 
+let retryTimer = null, retryAttempts = 0;
+function cancelRetry() {
+  if (retryTimer !== null) clearTimeout(retryTimer);
+  retryTimer = null;
+}
+// After a busy or failed send, try again by ourselves: Retry-After clamped to 1-60 s with jitter, at most 5 times.
+// The retry is only sync(): same row ids (idempotency keys), a fresh session check before every row, and it stops on
+// sign-out or mismatch. It pauses while the page is hidden or offline; the online / visible triggers resume it.
+function scheduleRetry(retryAfter) {
+  cancelRetry();
+  const delay = retryDelayMs(retryAttempts, retryAfter);
+  if (delay === null) { message(syncGaveUp); return false; }
+  retryAttempts++;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (document.hidden || navigator.onLine === false || !ownedBy()) return;
+    void sync();
+  }, delay);
+  retryTimer?.unref?.();
+  return true;
+}
+
 function clearAccess() {
+  cancelRetry();
+  retryAttempts = 0;
   queueDraw++;
   vault = null;
   setup = null;
@@ -516,7 +542,7 @@ async function sync() {
     const local = (write) => async (...args) => {
       try { return await write(...args); } catch (error) { if (error?.name === "QuotaExceededError") storageError = error; throw error; }
     };
-    const { stopped } = await syncQueue({
+    const { stopped, sent: sentCount, retryAfterMs } = await syncQueue({
       owner, rows, fetch: (...args) => {
         if (ownedBy() !== owner) throw new Error(signIn);
         return fetch(...args);
@@ -537,9 +563,12 @@ async function sync() {
         message(accountChanged);
       }
     });
+    if (stopped === null || stopped === "review" || sentCount > 0) retryAttempts = 0;
+    if (stopped === null || stopped === "review") cancelRetry();
     if (storageError) message(storageFullSync);
     else if (stopped === "signed-out") await lockForSession({ state: stopped });
-    else if (stopped === "unreachable" || stopped === "error") message(syncFailed);
+    else if (stopped === "busy") { if (scheduleRetry(retryAfterMs)) message(syncBusy); }
+    else if (stopped === "unreachable" || stopped === "error") { if (scheduleRetry(null)) message(syncFailed); }
     else if (stopped === "review") message("A saved report needs review. No data was discarded.");
     else if (stopped === "mismatch" && ownedBy()) message("A saved report belongs to a different account.");
   } catch {

@@ -206,7 +206,7 @@ assert.equal(reportKeys("A").filter((k) => rows.get(k).status === "waiting").len
 assert.equal(live().length, 1, "OP-7: one automatic retry is scheduled");
 assert.ok(live()[0].ms >= 7000, "OP-7: honours Retry-After (>= 7 s)");
 assert.ok(live()[0].ms <= 7000 * 1.25 + 1, "OP-7: jitter is bounded");
-assert.match(el("message").textContent, /retry|try again/i);
+assert.match(el("message").textContent, /retried|retry|try again/i);
 const sessionBefore = sessionChecks, postsBefore = reportPosts().length;
 const delays = [live()[0].ms];
 for (let i = 0; i < 12 && live().length; i++) { await fire(); if (live().length) delays.push(live().at(-1).ms); }
@@ -241,6 +241,9 @@ await el("lock").emit("click");
 await tick();
 assert.equal(live().length, 0, "Lock cancels the pending retry");
 postHook = null;
+online = true;
+await launch();
+await prepare();
 
 // OP-7: Retry-After 600 is clamped to 60 s; a retry that fires while hidden or offline does nothing and is not consumed.
 online = false;

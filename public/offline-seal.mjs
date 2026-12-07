@@ -57,6 +57,22 @@ export async function checkSession(fetchImpl = fetch) {
   } catch { return { state: "unreachable" }; }
 }
 
+// Retry-After as seconds or an HTTP date -> milliseconds, or null when absent or unusable.
+export function retryAfterMs(value, now = Date.now()) {
+  if (value == null || value === "") return null;
+  const seconds = /^\d+$/.test(String(value).trim()) ? Number(value) : (Date.parse(value) - now) / 1000;
+  return Number.isFinite(seconds) ? Math.max(0, seconds) * 1000 : null;
+}
+
+// Automatic retry delay: Retry-After (or exponential from 2 s) clamped to 1-60 s, plus up to 25% upward jitter
+// (never earlier than the server asked). Attempts are counted by the caller; null means stop and wait for Sync.
+export const MAX_AUTO_RETRIES = 5;
+export function retryDelayMs(attempt, retryAfter, random = Math.random) {
+  if (attempt >= MAX_AUTO_RETRIES) return null;
+  const base = Math.min(60000, Math.max(1000, retryAfter ?? 0, 2000 * 2 ** attempt));
+  return Math.round(base * (1 + random() * 0.25));
+}
+
 export async function syncQueue({ owner, rows, fetch, onSent, onReview, onMismatch }) {
   let sent = 0, reviewed = 0;
   try {
@@ -81,6 +97,9 @@ export async function syncQueue({ owner, rows, fetch, onSent, onReview, onMismat
         // One bad row goes to review; the rows behind it still send (each after its own session check).
         await onReview(row, result?.message || "Review this report online.");
         reviewed++;
+      } else if ([429, 503].includes(response.status)) {
+        // Server busy: stop this pass; the caller backs off, honouring Retry-After. The row stays waiting.
+        return { sent, stopped: "busy", retryAfterMs: retryAfterMs(response.headers?.get?.("Retry-After")) };
       } else return { sent, stopped: "error" };
     }
     return { sent, stopped: reviewed ? "review" : null };
