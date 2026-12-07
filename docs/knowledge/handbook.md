@@ -1,8 +1,8 @@
 # Company Rules & Operating Handbook
 
-> Mirror of the canonical Linear document [Company Rules & Operating Handbook](https://linear.app/gevro/document/02-company-rules-and-operating-handbook-9fd5160bd976). Edit Linear first; this copy may lag. Mirrored 7 Dec 2026 (GEV-74).
+**Canonical home: this file (GitHub, `docs/knowledge/handbook.md`).** Owner: Frankie, who reviews every change. Linear pointer: [02 Company Rules & Operating Handbook](https://linear.app/gevro/document/02-company-rules-and-operating-handbook-9fd5160bd976). Quick checklist: `JASON-RULES.md`. D-ids refer to the [Founder Decision Register](https://linear.app/gevro/document/01-founder-decision-register-8fa5307e7e87) in Linear, which stays canonical for decisions.
 
-Owner: Frankie. Canonical copy: Linear document in team GEV. GitHub mirror: `docs/knowledge/handbook.md` (points back here). Quick checklist: `/workspace/geofields-team/JASON-RULES.md`. Decision history and sources: **Founder Decision Register** (D-ids below).
+This is the reference for how Gevro works. If this file and the Decision Register disagree, the newest register entry wins; fix this file in the same PR or the same day.
 
 This is the reference for how Gevro works. If this page and the Decision Register disagree, the newest register entry wins. Fix this page the same day.
 
@@ -34,7 +34,7 @@ Jason: "If we're done with it and it's safe to, I guess, publish it, then we can
 - Code-only change + Scout PASS + Sentinel approval on the same sha → deploy, then Frankie tells Jason.
 - Migrations, snapshots, restores, flag-ons, secrets, the big launch stack → his specific OK.
 - `main` auto-deploys to production. Never push docs or experiments to `main`.
-- Open conflict: Frankie's skill text says production deploys need founder approval. Until Jason answers (Pending Approvals P-06), the publish rule is treated as the newer instruction.
+- Frankie's older skill text said production deploys need founder approval. Resolved 7 Dec: the publish rule is the later decision, and the latest decision wins (D-104). Frankie's skill text must follow it.
 
 ## How code gets written
 
@@ -68,9 +68,18 @@ Source: D-025.
 
 See **Agent Responsibilities & Workflows** and the existing guide "How Gevro uses Linear" (`LINEAR-WORKFLOW.md`).
 
-## Knowledge base
+## QA and testing rules
 
-- Linear documents in team GEV are canonical. GitHub `docs/knowledge/` holds mirrors of the stable records.
-- Every meaningful founder instruction goes into the Decision Register the same day, with date, source, quote and status.
-- Ideas are never approved work. They go to Backlog with the `idea` label.
-- History is appended, never overwritten.
+From Jason's charter for Scout (D-003) and the rules that followed. Evidence: Scout's recovery file, `history-recovery/scout.md`, section B.
+
+- Scout checks that the app works: complete workflows, rows, calculations, mobile layouts, offline behaviour and duplicate prevention, in an isolated environment. Every failure is reported with evidence: steps to reproduce, expected versus actual, and a screenshot or output.
+- Scout writes only QA reports and test evidence. Forge is the only code editor. Do not assume a feature works because its developer says so.
+- Write tests run only on a throwaway database with synthetic records (D-005). Never use Forge's worktrees, databases or ports; check which ports are in use and pick your own. Kill only your own processes.
+- Preview, production and real environment files are off limits for tests. Never read `.secrets-launch`, private credential paths or `/workspace/geofields-notes/codex`.
+- Re-test only what changed. A narrow check is not a full retest. A CONDITIONAL PASS lists its open conditions.
+- A Scout PASS is not a deploy and not Jason's approval. Sentinel must also approve. Linear "Done" is not independent verification.
+- Test harness pitfalls: flush the browser session before a hard kill (about 45 seconds, or log in for real earlier); confirm a failing interaction test is not a fixture or port problem before filing; money-leak checks walk JSON keys or use bounded patterns, never loose numbers over a whole body; never point an official script at another agent's database to make it pass.
+
+## Knowledge base: who owns what
+
+The split, the sync process and the evidence labels are in [README.md](README.md). In short: Linear owns decisions, tasks, priorities and business records; this folder owns technical documents, permanent agent instructions and development standards. Each fact has one home and the other side links to it.

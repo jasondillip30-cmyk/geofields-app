@@ -1,10 +1,8 @@
 # Technical Architecture & Documentation
 
-> Mirror of the canonical Linear document [Technical Architecture & Documentation](https://linear.app/gevro/document/06-technical-architecture-and-documentation-e93e017ebf93). Edit Linear first; this copy may lag. Mirrored 7 Dec 2026 (GEV-74).
+**Canonical home: this file (GitHub, `docs/knowledge/architecture.md`).** Owner: Frankie reviews; Forge and Sentinel document their areas. Linear pointer: [06 Technical Architecture](https://linear.app/gevro/document/06-technical-architecture-and-documentation-e93e017ebf93). Deeper repo docs: `docs/app-architecture.md`, `docs/backend-logic.md`, `docs/offline-drilling-pilot.md`, `docs/pilot-database-migrations.md`, `docs/pilot-receipt-storage.md`, `docs/design-system.md`.
 
-Owner: Frankie (facts from Forge and Sentinel). Canonical copy: Linear document in team GEV. GitHub mirror: `docs/knowledge/architecture.md`. Deeper repo docs: `docs/app-architecture.md`, `docs/backend-logic.md`, `docs/offline-drilling-pilot.md`, `docs/pilot-database-migrations.md`, `docs/pilot-receipt-storage.md`, `docs/design-system.md`.
-
-No secrets on this page. Env vars are named, never valued.
+No secrets in this file. Environment variables are named, never valued. Update this file in the same PR as any architecture, environment or migration change.
 
 ## Stack
 
@@ -55,3 +53,9 @@ New work: `gev-<number>-short-name` branches; commits carry the GEV id. Backups 
 ## Applying an approved live migration from the box
 
 The box cannot reach Postgres on port 5432 (egress proxy), so `prisma migrate` and `psql` fail. Use the Neon connector's `run_sql_transaction`: make a Neon restore branch, recount, then run the safety or duplicate check, the migration SQL and the `_prisma_migrations` row (sha256 checksum) in one transaction. Delete the restore branch after a week (Pending Approvals M-01). Jason's specific OK is still required for each live migration.
+
+## Hosting plans (verified read-only, 7 Dec 2026 about 1:05 AM CST)
+
+- Vercel team plan: `pro` (connector `get_git_deployment_context`). Billing period began 5 Dec 2026 08:00 UTC; two days of Pro were charged by 7 Dec.
+- Neon project `green-thunder-22429450`: subscription `scale_v3`, owner account Jason's. Its point-in-time history window is still **21,600 seconds (6 hours)**, the free-tier value, not the 30 days a Scale plan allows. Raising it is a project setting change that needs Jason's OK (Pending Approvals P-35).
+- Evidence: Decision Register E-01.
