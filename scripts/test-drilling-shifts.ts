@@ -5,7 +5,9 @@ assert.deepEqual(parseDrillingShift(undefined), { value: undefined });
 assert.deepEqual(parseDrillingShift("DAY"), { value: "DAY" });
 assert.deepEqual(parseDrillingShift("NIGHT"), { value: "NIGHT" });
 assert.ok(parseDrillingShift("day").error);
-assert.ok(parseDrillingShift(null).error);
+// GEV-6 F-OS6: explicit null (legacy offline rows) is treated like a missing shift; "" and other values are still refused.
+assert.deepEqual(parseDrillingShift(null), { value: undefined });
+assert.ok(parseDrillingShift("").error);
 assert.equal(shiftWeek("2026-02-30"), null);
 const midnight = new Date("2026-11-12T22:00:00Z");
 assert.equal(drillingWorkDate(midnight), "2026-11-13");

@@ -129,13 +129,17 @@ for (const [sessions, post, stopped] of [
   assert.equal(net.calls.filter((c) => c.startsWith("POST")).length, 0);
   assert.notEqual(out.stopped, null);
 }
-// Validation errors move the row to review and stop.
+// GEV-6 F-OS6: a validation error moves that row to review and the pass continues (session check per row kept).
 {
-  const net = network({ sessions: [{ id: "A" }], post: () => ({ status: 409, body: { message: "dup" } }) });
+  let n = 0;
+  const net = network({ sessions: [{ id: "A" }], post: () => (n++ === 0 ? { status: 400, body: { message: "bad" } } : { status: 201, body: { reportId: "r" } }) });
   const h = hooks();
   const out = await syncQueue({ owner: "A", rows: rowsA, fetch: net.fetchImpl, ...h });
   assert.equal(out.stopped, "review");
+  assert.equal(out.sent, 1);
   assert.deepEqual(h.seen.review, [rowsA[0].id]);
+  assert.deepEqual(h.seen.sent, [rowsA[1].id]);
+  assert.deepEqual(net.calls.map((c) => c.split(" ")[0]), ["GET", "POST", "GET", "POST"]);
 }
 assert.deepEqual(await checkSession(network({ sessions: [{ id: "A", companyId: "c" }] }).fetchImpl), { state: "user", user: { id: "A", companyId: "c" } });
 assert.deepEqual(await checkSession(network({ sessions: [null] }).fetchImpl), { state: "signed-out" });
