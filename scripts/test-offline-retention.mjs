@@ -1,7 +1,7 @@
 // GEV-6 F-OS3 retention. Node 24, memory-only fixtures, synthetic HTTP.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DB_NAME, OWNER_KEY, openOwnerVault, openStore, sealOfflineData, maintainStore } from "../public/offline-seal.mjs";
+import { DB_NAME, OWNER_KEY, openOwnerVault, openStore, sealOfflineData, maintainStore, noteServerTime, serverTimeSeen } from "../public/offline-seal.mjs";
 
 // Model the v1 adapter's request ordering, transaction abort, and structured cloning.
 const stores = new Map();
@@ -287,6 +287,17 @@ if (!rows.has(legacyKey)) {
   assert.doesNotMatch(el("expiry-notice").textContent, /legacy|absent/, "notice names no owner or content");
 }
 
+// 7b. Codex R1: first launch after an update (no server anchor yet) with the phone clock 31 days ahead must not expire a fresh keyless plaintext row.
+const freshLegacy = "report:absent2:fresh";
+rows.set(freshLegacy, { id: "fresh-legacy", status: "waiting", ownerId: "absent2", savedAt: new Date().toISOString(),
+  storedAt: Date.now(), payload: { offlineOwnerId: "absent2", holeNumber: "fresh-legacy" } });
+rows.delete("anchor");
+online = false;
+Date.now = () => realNow() + 31 * DAY;
+try { await launch(); } finally { Date.now = realNow; online = true; }
+assert.ok(rows.has(freshLegacy), "Codex R1: no anchor + phone clock ahead never expires a fresh keyless row");
+rows.delete(freshLegacy);
+
 // 8. Sentinel (4, P4): hint missing but setup:* present -> start() seals (setup wiped), unsent work kept.
 const pendingBefore = workKeys("report").filter((k) => rows.get(k).status !== "sent").length;
 assert.ok(rows.has("setup:A"));
@@ -337,5 +348,11 @@ await until(() => reportKeys("A").every((k) => rows.get(k).status !== "waiting")
 const setupBlock = html.slice(html.indexOf('<details id="setup-options"'), html.indexOf("</details>", html.indexOf('<details id="setup-options"')));
 assert.ok(!setupBlock.includes('id="lock"'), "Lock button sits outside the collapsible Field setup");
 assert.ok(html.includes('id="lock"'));
+
+// Sentinel H1: a seal forgets the in-memory server time so it cannot write the wiped anchor back.
+noteServerTime(Date.now());
+assert.ok(serverTimeSeen() !== null);
+await sealOfflineData();
+assert.equal(serverTimeSeen(), null, "H1: seal clears the in-memory server time");
 
 console.log("Offline retention (F-OS3) passed: no silent delete, server-anchored 30-day warning, confirmed owner-only discard, B isolation, legacy expiry, re-seal, P4, caps, D-107, Lock placement.");

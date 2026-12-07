@@ -50,7 +50,9 @@ async function saveAnchor() {
   const serverTime = serverTimeSeen();
   if (!Number.isFinite(serverTime) || serverTime === savedAnchor) return;
   await withEntries(await storage, "readwrite", (rows, store) => {
-    if (rows.get(ANCHOR_KEY)?.serverTime !== serverTime) store.put({ serverTime }, ANCHOR_KEY);
+    // Monotonic: an older tab never moves the stored server time backwards (Codex R6).
+    const stored = rows.get(ANCHOR_KEY)?.serverTime;
+    if (!(stored >= serverTime)) store.put({ serverTime }, ANCHOR_KEY);
   });
   savedAnchor = serverTime;
 }
@@ -67,7 +69,7 @@ function staleKeys(work, anchor) {
 async function drawRetention(work) {
   const stale = staleKeys(work, await loadAnchor());
   byId("stale-warning").hidden = stale.length === 0;
-  byId("stale-warning").textContent = stale.length ? stale.length + " unsent report(s) on this phone are over 30 days old. Connect and tap Sync now to send them." : "";
+  byId("stale-warning").textContent = stale.length ? stale.length + " unsent report(s) on this phone are look older than 30 days. Connect and tap Sync now to send them; a report marked for review must be opened and corrected first." : "";
   // Discard is offered only to the owner in a verified online session; never when locked, offline or to another user.
   byId("discard-stale").hidden = stale.length === 0 || work.access !== "online" || navigator.onLine === false;
 }
@@ -435,12 +437,18 @@ byId("discard-stale").addEventListener("click", async () => {
     if (work.access !== "online" || active !== vault || ownedBy() !== owner) return;
     const stale = staleKeys(work, await loadAnchor()).filter((key) => keyOwner(key) === owner);
     if (!stale.length) return;
-    if (!confirm("Discard " + stale.length + " unsent report(s) older than 30 days from this phone? They have not reached GeoFields. This cannot be undone.")) return;
-    await withEntries(await storage, "readwrite", (rows, store) => {
+    if (!confirm("Discard " + stale.length + " unsent report(s) that look older than 30 days from this phone? If this phone's clock was wrong when they were saved, they may be newer. They have not been sent to GeoFields. This cannot be undone.")) return;
+    // The dialog can stay open while the session ends: check the same owner again before deleting (Codex R5).
+    const again = await active.authorize();
+    if (!again.allowed || again.session.state !== "user" || again.session.user?.id !== owner || active !== vault || ownedBy() !== owner) { message(signIn); return; }
+    const removed = await withEntries(await storage, "readwrite", (rows, store) => {
       if (active !== vault || ownedBy() !== owner) throw new Error(signIn);
-      for (const key of stale) if (keyOwner(key) === owner && sameVersion(rows.get(key), work.versions.get(key))) store.delete(key);
+      let count = 0;
+      for (const key of stale) if (keyOwner(key) === owner && sameVersion(rows.get(key), work.versions.get(key))) { store.delete(key); count++; }
+      return count;
     });
-    message(stale.length + " old unsent report(s) were discarded from this phone.");
+    message(removed === stale.length ? removed + " old unsent report(s) were discarded from this phone."
+      : removed + " of " + stale.length + " unsent report(s) were discarded; the others changed in another tab and were kept.");
   } catch { message(syncFailed); }
   finally {
     button.disabled = false;
@@ -598,7 +606,11 @@ async function sync() {
   try {
     const work = await readWork("report:");
     if (work.access !== "online" || ownedBy() !== owner) {
-      if (ownedBy() === owner) message(syncFailed);
+      if (ownedBy() === owner) {
+        message(syncFailed);
+        // A retry that could not reach the session check keeps its bounded back-off going (Codex R7).
+        if (retryAttempts > 0) scheduleRetry(null);
+      }
       return;
     }
     const waiting = [...work.rows.values()].filter((row) => row.status === "waiting").sort((a, b) => a.savedAt.localeCompare(b.savedAt));

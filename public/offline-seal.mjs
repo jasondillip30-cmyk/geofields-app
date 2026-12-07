@@ -66,7 +66,8 @@ export function retryAfterMs(value, now = Date.now()) {
 }
 
 // Automatic retry delay: Retry-After (or exponential from 2 s) clamped to 1-60 s, plus up to 25% upward jitter
-// (never earlier than the server asked). Attempts are counted by the caller; null means stop and wait for Sync.
+// (never earlier than the server asked). With a short Retry-After the 5 retries span about 67 s (2/4/8/16/32 s plus
+// jitter); the window only reaches about 2.5 min when the server asks for long waits. Attempts are counted by the caller; null means stop and wait for Sync.
 export const MAX_AUTO_RETRIES = 5;
 export function retryDelayMs(attempt, retryAfter, random = Math.random) {
   if (attempt >= MAX_AUTO_RETRIES) return null;
@@ -152,6 +153,7 @@ function recordedAt(row) {
 export const ANCHOR_KEY = "anchor";
 let latestServerTime = null;
 export const serverTimeSeen = () => latestServerTime;
+export const forgetServerTime = () => { latestServerTime = null; };
 export function noteServerTime(value) {
   const at = typeof value === "number" ? value : Date.parse(value ?? "");
   if (Number.isFinite(at)) latestServerTime = at;
@@ -207,7 +209,8 @@ export async function maintainStore(db, seal = false, now = Date.now(), factory 
       if (isPending(key, row)) {
         const unchanged = !row.ciphertext && JSON.stringify(previous) === JSON.stringify(row);
         if (replacements.has(key) && unchanged) { store.put(replacements.get(key), key); continue; }
-        const age = serverAge(row, anchor ?? now);
+        // No server anchor yet (first launch after an update, or after a seal): never expire on the phone clock (Codex R1).
+        const age = serverAge(row, anchor);
         if (!seal && !row.ciphertext && !replacements.has(key) && unchanged && age !== null && age >= MAX_AGE) {
           store.delete(key);            // unprotected plaintext with no key: visible notice by the caller
           expired++;
@@ -230,6 +233,7 @@ export async function maintainStore(db, seal = false, now = Date.now(), factory 
 export async function sealOfflineData(options = {}) {
   const failure = { wiped: 0, kept: 0, error: true };
   try { (options.localStorage ?? globalThis.localStorage).removeItem(OWNER_KEY); } catch { /* Storage may be disabled. */ }
+  forgetServerTime(); // Sentinel H1: a seal wipes the anchor; the in-memory copy must not write it back.
   let timer;
   let timedOut = false;
   try {
