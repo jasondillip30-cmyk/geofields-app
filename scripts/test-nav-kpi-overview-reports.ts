@@ -28,12 +28,7 @@ async function main() {
   assert.match(reports, /<StatStrip\s+ariaLabel="Report totals"\s+phoneCols=\{2\}/);
   assert.doesNotMatch(reports, /\bMetricCard\b/);
   assert.match(reports, /const showTotals = !loading && !error;/);
-  for (const [label, field] of [["Revenue", "totalRevenue"], ["Expenses", "totalExpenses"], ["Gross profit", "grossProfit"]]) {
-    assert.ok(reports.includes(`label: "${label}",`));
-    assert.ok(reports.includes(`value: showTotals ? formatCurrency(summary.totals.${field}) : "-"`));
-  }
-  assert.match(reports, /label: "Profit margin",\s+value: !showTotals \|\| summary\.totals\.profitMarginPercent === null \? "-" :/);
-  assert.match(reports, /tone: summary\.totals\.grossProfit >= 0 \? "good" : "danger"/);
+  assert.match(reports, /items=\{reportTotalsItems\(summary\.totals, showTotals\)\}/);
 
   const { overviewMoneyStripItems, overviewOperationsStripItems } = await import("../src/components/dashboard/overview-strips");
   const snapshot = {
