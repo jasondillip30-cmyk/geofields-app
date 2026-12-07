@@ -69,7 +69,7 @@ function staleKeys(work, anchor) {
 async function drawRetention(work) {
   const stale = staleKeys(work, await loadAnchor());
   byId("stale-warning").hidden = stale.length === 0;
-  byId("stale-warning").textContent = stale.length ? stale.length + " unsent report(s) on this phone are look older than 30 days. Connect and tap Sync now to send them; a report marked for review must be opened and corrected first." : "";
+  byId("stale-warning").textContent = stale.length ? stale.length + " unsent report(s) on this phone look older than 30 days. Connect and tap Sync now to send them; a report marked for review must be opened and corrected first." : "";
   // Discard is offered only to the owner in a verified online session; never when locked, offline or to another user.
   byId("discard-stale").hidden = stale.length === 0 || work.access !== "online" || navigator.onLine === false;
 }
@@ -430,6 +430,7 @@ byId("discard-stale").addEventListener("click", async () => {
   if (!owner || !active || busy || navigator.onLine === false) return;
   const button = byId("discard-stale");
   button.disabled = true;
+  let sessionUnreachable = false;
   try {
     const { session, allowed } = await active.authorize();
     if (!allowed || session.state !== "user" || session.user?.id !== owner || active !== vault || ownedBy() !== owner) return;
@@ -440,7 +441,16 @@ byId("discard-stale").addEventListener("click", async () => {
     if (!confirm("Discard " + stale.length + " unsent report(s) that look older than 30 days from this phone? If this phone's clock was wrong when they were saved, they may be newer. They have not been sent to GeoFields. This cannot be undone.")) return;
     // The dialog can stay open while the session ends: check the same owner again before deleting (Codex R5).
     const again = await active.authorize();
-    if (!again.allowed || again.session.state !== "user" || again.session.user?.id !== owner || active !== vault || ownedBy() !== owner) { message(signIn); return; }
+    if (active !== vault || ownedBy() !== owner) return;
+    if (!again.allowed || again.session.state !== "user" || again.session.user?.id !== owner) {
+      sessionUnreachable = again.session.state === "unreachable";
+      if (sessionUnreachable) {
+        message(signIn);
+      } else {
+        await lockForSession(again.session);
+      }
+      return;
+    }
     const removed = await withEntries(await storage, "readwrite", (rows, store) => {
       if (active !== vault || ownedBy() !== owner) throw new Error(signIn);
       let count = 0;
@@ -452,7 +462,8 @@ byId("discard-stale").addEventListener("click", async () => {
   } catch { message(syncFailed); }
   finally {
     button.disabled = false;
-    await drawQueue();
+    // Preserve the owner's current queue during a failed re-check, unless access changed.
+    if (!sessionUnreachable || active !== vault || ownedBy() !== owner) await drawQueue();
   }
 });
 

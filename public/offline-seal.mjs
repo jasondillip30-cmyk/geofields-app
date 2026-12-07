@@ -45,7 +45,7 @@ export function rowMatchesSession(row, owner, user) {
     (row.companyId == null || row.companyId === (user.companyId ?? null)));
 }
 
-export async function checkSession(fetchImpl = fetch) {
+export async function checkSession(fetchImpl = fetch, { recordServerTime = true } = {}) {
   try {
     const response = await fetchImpl("/api/auth/session", {
       cache: "no-store", credentials: "same-origin", signal: globalThis.AbortSignal?.timeout?.(8000)
@@ -53,7 +53,7 @@ export async function checkSession(fetchImpl = fetch) {
     if ([401, 403].includes(response.status)) return { state: "signed-out" };
     if (response.status !== 200) return { state: "unreachable" };
     const user = (await response.json())?.user;
-    if (user?.id) noteServerTime(response.headers?.get?.("Date"));
+    if (user?.id && recordServerTime) noteServerTime(response.headers?.get?.("Date"));
     return user?.id ? { state: "user", user } : { state: "signed-out" };
   } catch { return { state: "unreachable" }; }
 }
@@ -67,7 +67,7 @@ export function retryAfterMs(value, now = Date.now()) {
 
 // Automatic retry delay: Retry-After (or exponential from 2 s) clamped to 1-60 s, plus up to 25% upward jitter
 // (never earlier than the server asked). With a short Retry-After the 5 retries span about 67 s (2/4/8/16/32 s plus
-// jitter); the window only reaches about 2.5 min when the server asks for long waits. Attempts are counted by the caller; null means stop and wait for Sync.
+// jitter); five capped waits span 5 to 6¼ min including jitter. Attempts are counted by the caller; null means stop and wait for Sync.
 export const MAX_AUTO_RETRIES = 5;
 export function retryDelayMs(attempt, retryAfter, random = Math.random) {
   if (attempt >= MAX_AUTO_RETRIES) return null;
@@ -184,7 +184,8 @@ export async function maintainStore(db, seal = false, now = Date.now(), factory 
       try { key = await getValue(keyDb, owner); } finally { keyDb.close(); }
       // Only a seal (logout/lock/switch) may provision a key, and only for a verified session.
       if (!key && seal && globalThis.navigator?.onLine !== false) {
-        session ??= await checkSession();
+        // The seal clears the server-time anchor, so this lookup must not refresh it.
+        session ??= await checkSession(fetch, { recordServerTime: false });
         if (session.user?.id === owner) key = await ownerKeyFor(owner, factory);
       }
       ownerKeys.set(owner, key);

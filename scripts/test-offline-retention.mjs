@@ -355,4 +355,168 @@ assert.ok(serverTimeSeen() !== null);
 await sealOfflineData();
 assert.equal(serverTimeSeen(), null, "H1: seal clears the in-memory server time");
 
-console.log("Offline retention (F-OS3) passed: no silent delete, server-anchored 30-day warning, confirmed owner-only discard, B isolation, legacy expiry, re-seal, P4, caps, D-107, Lock placement.");
+// Sentinel H3: Discard re-checks the owner session AFTER confirm()
+const discardCases = [
+  { name: "session ends", actorAfterConfirm: null, onlineAfterConfirm: true, kept: true },
+  { name: "B signs in", actorAfterConfirm: "B", onlineAfterConfirm: true, kept: true },
+  { name: "network drops", actorAfterConfirm: "A", onlineAfterConfirm: false, kept: true },
+  { name: "session unchanged", actorAfterConfirm: "A", onlineAfterConfirm: true, kept: false }
+];
+const { confirm: originalConfirm } = globalThis;
+const originalActor = actor, originalOnline = online, originalConfirmAnswer = confirmAnswer;
+const originalServerNow = serverNow, originalPostHook = postHook;
+for (const [index, { name, actorAfterConfirm, onlineAfterConfirm, kept }] of discardCases.entries()) {
+  const label = "H3 (" + name + ")";
+  const id = "h3-" + index;
+  let key;
+  try {
+    actor = "A";
+    online = true;
+    const storedAt = realNow();
+    serverNow = () => storedAt + 31 * DAY;
+    postHook = () => Response.json({ message: "sync unavailable" }, { status: 500 });
+    await launch();
+    await prepare();
+    key = await sealedReport(await openOwnerVault("A"), id, id, storedAt);
+    await launch();
+    await until(() => !el("sync").disabled, label + ": initial sync finished");
+    assert.equal(el("discard-stale").hidden, false, label + ": Discard offered to the verified owner");
+
+    let checksAtConfirm;
+    confirmAnswer = true;
+    globalThis.confirm = () => {
+      checksAtConfirm = sessionChecks;
+      actor = actorAfterConfirm;
+      online = onlineAfterConfirm;
+      return originalConfirm();
+    };
+    await el("discard-stale").emit("click");
+    assert.notEqual(checksAtConfirm, undefined, label + ": confirmation was shown");
+    if (onlineAfterConfirm) {
+      assert.ok(sessionChecks > checksAtConfirm, label + ": session checked after confirmation");
+    }
+    assert.equal(rows.has(key), kept, label + (kept ? ": stale report kept" : ": stale report discarded"));
+  } finally {
+    actor = originalActor;
+    online = originalOnline;
+    confirmAnswer = originalConfirmAnswer;
+    globalThis.confirm = originalConfirm;
+    serverNow = originalServerNow;
+    postHook = originalPostHook;
+    if (key) rows.delete(key);
+  }
+}
+
+// H1 gap: keyless-row key lookup during a seal re-records server time; next drawQueue writes the wiped anchor back.
+const h1Failures = [];
+for (const [variant, advance] of [["same server time", 0], ["advanced server time", 60_000]]) {
+  const label = `H1 gap (${variant})`;
+  actor = `h1-${advance}`;
+  online = true;
+  const learnedTime = Math.floor(realNow() / 1000) * 1000;
+  serverNow = () => learnedTime;
+  rows.delete("anchor");
+  await launch();
+  await prepare();
+  assert.equal(serverTimeSeen(), learnedTime, `${label}: server time learned before Lock`);
+  assert.equal(rows.get("anchor")?.serverTime, learnedTime, `${label}: anchor persisted before Lock`);
+
+  // Insert the plaintext report after preparation so the Lock seal handles it.
+  const key = `report:${actor}:legacy`;
+  rows.set(key, { id: "legacy", status: "waiting", ownerId: actor, savedAt: new Date(learnedTime).toISOString(),
+    storedAt: learnedTime, payload: { offlineOwnerId: actor, holeNumber: "legacy" } });
+  assert.ok(stores.get(DB_NAME + "-keys").delete(actor), `${label}: removed the report owner's local key`);
+  serverNow = () => learnedTime + advance;
+  const checksBeforeLock = sessionChecks;
+  await el("lock").emit("click");
+
+  // Collect each assertion so both Date header variants run even if the seal regresses.
+  for (const [actual, expected, message] of [
+    [sessionChecks - checksBeforeLock, 1, "keyless-row lookup called the session endpoint during Lock"],
+    [Boolean(rows.get(key)?.ciphertext), true, "Lock sealed the formerly keyless plaintext report"],
+    [serverTimeSeen(), null, "in-memory server time is null after Lock and drawQueue"],
+    [rows.has("anchor"), false, "persisted anchor is absent after Lock and drawQueue"]
+  ]) {
+    try { assert.equal(actual, expected, `${label}: ${message}`); }
+    catch (error) { h1Failures.push(error); }
+  }
+  rows.delete(key);
+}
+
+// D-107 Discard: a 401 at the post-confirm session re-check keeps the row AND seals and locks.
+const d107DiscardFailures = [];
+const discardFetch = globalThis.fetch;
+const discardHooks = { actor, online, serverNow, postHook, confirm: globalThis.confirm };
+for (const [outcome, kept, locked] of [[401, true, true], [200, false, false], ["unreachable", true, false]]) {
+  const label = `D-107 Discard (${outcome === 200 ? "session unchanged" : outcome})`;
+  const id = `d107-discard-${outcome}`;
+  let key;
+  try {
+    actor = "A";
+    online = true;
+    const storedAt = realNow();
+    serverNow = () => storedAt + 31 * DAY;
+    postHook = () => Response.json({ message: "sync unavailable" }, { status: 500 });
+    let confirmed = false, firstSessionResult;
+    // The vault captures fetch when opened, so install the mock before launch.
+    globalThis.fetch = async (url, init) => {
+      if (!confirmed || url !== "/api/auth/session") return discardFetch(url, init);
+      if (outcome === "unreachable") {
+        firstSessionResult ??= "unreachable";
+        throw new TypeError("session endpoint unreachable");
+      }
+      // A second 401 in the queue refresh could independently lock the vault.
+      const response = outcome === 401 && firstSessionResult === undefined
+        ? Response.json({ user: null }, { status: 401 })
+        : await discardFetch(url, init);
+      firstSessionResult ??= response.status;
+      return response;
+    };
+    await launch();
+    await prepare();
+    key = await sealedReport(await openOwnerVault("A"), id, id, storedAt);
+    await launch();
+    await until(() => !el("sync").disabled, `${label}: initial sync finished`);
+    assert.equal(el("discard-stale").hidden, false, `${label}: Discard offered to Owner A`);
+
+    globalThis.confirm = () => {
+      confirmed = true;
+      return true;
+    };
+    await el("discard-stale").emit("click");
+
+    const report = rows.get(key);
+    const checks = [
+      [firstSessionResult, outcome, "first session check after confirmation received the simulated outcome"],
+      [rows.has(key), kept, kept ? "stale report kept" : "stale report discarded"],
+      [workKeys("setup").length === 0, locked, locked ? "setup:* wiped" : "field setup retained"],
+      [hints.get(OWNER_KEY), locked ? undefined : "A", locked ? "active owner hint cleared" : "Owner A remains active"],
+      [el("capture").hidden, locked, locked ? "capture hidden on lock screen" : "capture remains available"],
+      [el("lock").hidden, locked, locked ? "Lock control hidden after vault closes" : "Lock control remains available"]
+    ];
+    if (kept) checks.push(
+      [report?.status, "waiting", "retained report still unsent"],
+      [report?.ciphertext?.byteLength > 0, true, "retained report still ciphertext"]
+    );
+    if (locked) checks.push(
+      [/unsent reports are saved on this phone/i.test(queueText()), true, "generic locked queue notice shown"],
+      [el("queue").children.length, 0, "locked queue hides report details"]
+    );
+    // Report every outcome even when the expected lock is missing.
+    for (const [actual, expected, message] of checks) {
+      try { assert.equal(actual, expected, `${label}: ${message}`); }
+      catch (error) { d107DiscardFailures.push(error); }
+    }
+  } finally {
+    ({ actor, online, serverNow, postHook } = discardHooks);
+    globalThis.confirm = discardHooks.confirm;
+    globalThis.fetch = discardFetch;
+    if (key) rows.delete(key);
+  }
+}
+if (d107DiscardFailures.length) {
+  throw new AggregateError([...h1Failures, ...d107DiscardFailures], "Offline retention regression assertions failed");
+}
+if (h1Failures.length) throw new AggregateError(h1Failures, "H1 gap regression assertions failed");
+
+console.log("Offline retention (F-OS3) passed: no silent delete, server-anchored 30-day warning, confirmed owner-only discard, B isolation, legacy expiry, re-seal, P4, caps, D-107, Lock placement, H3 post-confirm session re-check.");
