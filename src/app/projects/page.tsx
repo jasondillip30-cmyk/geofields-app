@@ -10,7 +10,8 @@ import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provi
 import { useRole } from "@/components/layout/role-provider";
 import { useViewDensity } from "@/components/layout/view-density-provider";
 import { Badge } from "@/components/ui/badge";
-import { Card, MetricCard } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
+import { StatStrip } from "@/components/ui/stat-strip";
 import { pageMoneyVisible } from "@/lib/cost-visibility-pages";
 import { canAccess } from "@/lib/auth/permissions";
 import { formatPlodDate, formatPlodToday, latestPlodDateByProject, projectRigLine } from "@/lib/projects-list";
@@ -18,7 +19,13 @@ import { ClearPageHeader } from "@/components/clear/page-header";
 import { DataTable } from "@/components/ui/table";
 import { formatNumber } from "@/lib/utils";
 import { formatProjectContractRateDisplay } from "@/lib/project-contract-display";
-import { ProjectCardProfit, ProjectMoneyMetricCards, projectRegisterMoneyCells, projectRegisterMoneyColumns } from "./projects-money-view";
+import {
+  ProjectCardProfit,
+  ProjectCostsNote,
+  projectRegisterMoneyCells,
+  projectRegisterMoneyColumns,
+  projectStripItems,
+} from "./projects-money-view";
 
 
 interface ClientOption {
@@ -416,16 +423,23 @@ export default function ProjectsPage() {
           </Card>
         ) : (
           <>
-            <section className="grid grid-cols-2 gap-4 md:grid-cols-3">
-              <MetricCard
-                label={isScoped ? "Projects in Scope" : "Total Projects"}
-                value={String(projects.length)}
-              />
-              <MetricCard label="Active Projects" value={String(activeProjectCount)} tone="good" />
-              <MetricCard label="Assigned Rigs" value={String(assignedRigCount)} />
-            </section>
-
-            <ProjectMoneyMetricCards moneyVisible={moneyVisible} density={density} isScoped={isScoped} totals={totals} unassignedCost={moneyVisible && projectExpenseMap.has("unassigned-project") ? projectExpenseMap.get("unassigned-project") || 0 : null} />
+            <StatStrip
+              phoneCols={3}
+              ariaLabel="Project totals"
+              items={projectStripItems({
+                moneyVisible,
+                density,
+                isScoped,
+                totals,
+                unassignedCost: moneyVisible && projectExpenseMap.has("unassigned-project")
+                  ? projectExpenseMap.get("unassigned-project") || 0
+                  : null,
+                projectCount: projects.length,
+                activeProjectCount,
+                assignedRigCount,
+              })}
+            />
+            <ProjectCostsNote moneyVisible={moneyVisible} density={density} />
 
             <AccessGate permission="projects:manage">
               <section className="flex justify-end">

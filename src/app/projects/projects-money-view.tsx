@@ -1,58 +1,74 @@
-// /projects money (Sentinel N1 should-fix 1, Redesign A section 7). The ONLY place the projects list renders revenue, cost, profit or margin.
-// `moneyVisible` is pageMoneyVisible(role, costsVisible): finance:view AND the cost toggle. When it is false every money element is ABSENT
-// (no card, no margin line, no column, no $0 placeholder), so Field, Staff and Mechanic never see a money-shaped figure.
 import type { ReactNode } from "react";
 
-import { MetricCard } from "@/components/ui/card";
+import type { StatStripItem } from "@/components/ui/stat-strip";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 
 export type ProjectMoneyTotals = { revenue: number; cost: number; profit: number; meters: number; margin: number };
 
-export function ProjectMoneyMetricCards({
+type ProjectStripVisibility = {
+  moneyVisible: boolean;
+  density: "simple" | "detailed";
+};
+
+export function projectStripItems({
   moneyVisible,
   density,
   isScoped,
   totals,
-  unassignedCost = null
-}: {
-  moneyVisible: boolean;
-  density: "simple" | "detailed";
+  unassignedCost,
+  projectCount,
+  activeProjectCount,
+  assignedRigCount,
+}: ProjectStripVisibility & {
   isScoped: boolean;
   totals: ProjectMoneyTotals;
   unassignedCost?: number | null;
-}) {
-  return (
-    <>
-      {moneyVisible && density === "detailed" ? (
-        <>
-        <section className="gf-grid-4">
-          <MetricCard label={isScoped ? "Revenue (Scope)" : "Project Revenue"} value={formatCurrency(totals.revenue)} tone="good" />
-          <MetricCard label={isScoped ? "Costs (Scope)" : "Project Costs"} value={formatCurrency(totals.cost)} tone="warn" />
-          <MetricCard
-            label={isScoped ? "Profit (Scope)" : "Project Profit"}
-            value={formatCurrency(totals.profit)}
-            tone={totals.profit >= 0 ? "good" : "danger"}
-          />
-          {typeof unassignedCost === "number" ? (
-            <MetricCard label="Unassigned" value={formatCurrency(unassignedCost)} tone="warn" />
-          ) : null}
-        </section>
-        <p className="mt-2 text-sm text-clear-muted">
-          Project Costs include only spend linked to the projects listed here. Stock replenishment and unlinked spend are left out — they still appear in Expenses on Overview.
-        </p>
-        </>
-      ) : null}
-      {!moneyVisible || density === "detailed" ? (
-        <section className="gf-grid-4">
-          <MetricCard
-            label={isScoped ? "Metres (scope)" : "Metres drilled"}
-            value={formatNumber(totals.meters)}
-            change={moneyVisible ? `${totals.margin.toFixed(1)}% margin` : undefined}
-          />
-        </section>
-      ) : null}
-    </>
-  );
+  projectCount: number;
+  activeProjectCount: number;
+  assignedRigCount: number;
+}): StatStripItem[] {
+  const suffix = isScoped ? " (Scope)" : "";
+  const showMoney = moneyVisible && density === "detailed";
+  const items: StatStripItem[] = [
+    { label: `Projects${suffix}`, value: String(projectCount), note: `${activeProjectCount} active` },
+    { label: "Assigned rigs", value: String(assignedRigCount) },
+  ];
+
+  if (showMoney) {
+    items.push(
+      { label: `Revenue${suffix}`, value: formatCurrency(totals.revenue) },
+      { label: `Costs${suffix}`, value: formatCurrency(totals.cost) },
+      {
+        label: `Profit${suffix}`,
+        value: formatCurrency(totals.profit),
+        tone: totals.profit < 0 ? "danger" : undefined,
+        chip: `${totals.margin.toFixed(1)}% margin`,
+      },
+    );
+  }
+  if (!moneyVisible || density === "detailed") {
+    items.push({
+      label: isScoped ? "Metres (scope)" : "Metres drilled",
+      value: formatNumber(totals.meters),
+    });
+  }
+  if (showMoney && typeof unassignedCost === "number") {
+    items.push({
+      label: "Unassigned",
+      value: formatCurrency(unassignedCost),
+      note: "not linked to a project",
+    });
+  }
+
+  return items;
+}
+
+export function ProjectCostsNote({ moneyVisible, density }: ProjectStripVisibility) {
+  return moneyVisible && density === "detailed" ? (
+    <p className="text-[13px] text-clear-muted">
+      Costs cover only spend linked to these projects. Stock and unlinked spend show under Expenses.
+    </p>
+  ) : null;
 }
 
 /** Card view: the profit line, or nothing. */

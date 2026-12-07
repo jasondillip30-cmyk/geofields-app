@@ -47,9 +47,12 @@ for (const [file, source] of [["page.tsx", page], ["projects-money-view.tsx", mo
 const registerInPage = /\.\.\.\(moneyVisible \? \["Revenue", "Cost", "Profit"\] : \["Last plod"\]\)/.test(page);
 const registerViaModule = /\.\.\.projectRegisterMoneyColumns\(moneyVisible\)/.test(page) && /return moneyVisible \? \["Revenue", "Cost", "Profit"\] : \["Last plod"\];/.test(moneyView);
 assert.ok(registerInPage || registerViaModule, "register: money columns only with money access");
-const tilesInPage = /moneyVisible && density === "detailed"/.test(page);
-const tilesViaModule = /<ProjectMoneyMetricCards moneyVisible=\{moneyVisible\}/.test(page) && /moneyVisible && density === "detailed"/.test(moneyView);
-assert.ok(tilesInPage || tilesViaModule, "revenue / cost / profit tiles: money access and Detailed only");
+assert.match(page, /<StatStrip\s+phoneCols=\{3\}/, "project totals share one three-column phone strip");
+assert.match(page, /items=\{projectStripItems\(\{\s*moneyVisible,\s*density,/, "the strip uses the gated builder");
+assert.match(page, /<ProjectCostsNote moneyVisible=\{moneyVisible\} density=\{density\}/);
+assert.match(moneyView, /moneyVisible && density === "detailed"/, "strip money requires money access and Detailed");
+assert.match(moneyView, /!moneyVisible \|\| density === "detailed"/, "metres keep the existing density gate");
+assert.doesNotMatch(page, /\bMetricCard\b/);
 assert.match(page, /\.\.\.\(moneyVisible \? \[\["Contract rate"/, "project profile: contract rate row only with money access");
 // 4. cards: name, client, rig, last plod date, metres, and the plod action
 for (const needle of ["Last plod", "Metres", "Log today&apos;s plod", "data-testid=\"project-cards\"", "canLogPlod"]) assert.ok(page.includes(needle), needle);
@@ -60,8 +63,8 @@ assert.match(page, /index === 0 \? "cl-btn" : "cl-btn grey"/);
 // REWORK (mockup landing-phone / landing-desktop): the crew list. Header "Projects" + "Pick a project to log today's plod · <today>", one card per
 // project (name, client · rigs, Active pill, "Last plod <date>", Log today's plod), a 720px column on laptop, and the button opens the /plod page.
 assert.equal(formatLocalDay(new Date(2026, 11, 5, 21, 30)), "5 Dec 2026", "today in the viewer's own zone, not UTC");
-assert.equal(projectRigLine({ client: { name: "Northstar Mining" }, assignedRig: { rigCode: "GF-RIG-001" }, backupRig: { rigCode: "GF-RIG-006" } }), "Northstar Mining · GF-RIG-001 · GF-RIG-006");
-assert.equal(projectRigLine({ client: null, assignedRig: { rigCode: "GF-RIG-002" }, backupRig: null }), "GF-RIG-002");
+assert.equal(projectRigLine({ client: { name: "Test Client A" }, assignedRig: { rigCode: "Test Rig A" }, backupRig: { rigCode: "Test Rig B" } }), "Test Client A · Test Rig A · Test Rig B");
+assert.equal(projectRigLine({ client: null, assignedRig: { rigCode: "Test Rig C" }, backupRig: null }), "Test Rig C");
 assert.match(page, /data-testid="crew-project-list"/);
 assert.match(page, /Pick a project to log today&apos;s plod · \{formatPlodToday\(\)\}/, "Scout F-RA1: the header day is the plod work day");
 assert.match(page, /lg:w-\[720px\]/);
