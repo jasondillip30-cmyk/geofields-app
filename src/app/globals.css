@@ -140,7 +140,7 @@ a {
   }
 
   .gf-strip-label {
-    @apply text-[13px] font-medium text-ink-600 [overflow-wrap:anywhere] md:truncate;
+    @apply text-[13px] font-medium text-ink-600 [overflow-wrap:anywhere];
   }
 
   .gf-strip-reading {
