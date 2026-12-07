@@ -4,7 +4,7 @@ import { mountShiftLog } from "./offline-drilling-shift-ui.mjs";
 import { mountOfflineSafety } from "./offline-safety.mjs";
 
 import { OWNER_KEY, sealOfflineData, syncQueue, tagRow, openStore, withEntries,
-  keyOwner, getValue, isPending, retryDelayMs, openSessionVault, openOwnerVaultOffline, maintainStore, checkCapacity, storageMessage, suggestedShiftStart, reportForSync } from "./offline-seal.mjs";
+  keyOwner, getValue, isPending, retryDelayMs, ANCHOR_KEY, MAX_AGE, serverAge, serverTimeSeen, openSessionVault, openOwnerVaultOffline, maintainStore, checkCapacity, storageMessage, suggestedShiftStart, reportForSync } from "./offline-seal.mjs";
 
 const ownerKey = OWNER_KEY;
 const reportForm = document.querySelector("#report");
@@ -35,9 +35,41 @@ let queueDraw = 0;
 let nextExpiryCheck = 0;
 async function expireWork() {
   if (Date.now() >= nextExpiryCheck) {
-    await maintainStore(await storage);
+    const result = await maintainStore(await storage);
     nextExpiryCheck = Date.now() + 60000;
+    // Only unprotected pre-update plaintext with no key on this phone can expire; never silently (Sentinel D-108 (1)).
+    if (result?.expired) {
+      byId("expiry-notice").textContent = result.expired + " unsent report(s) saved before an app update could not be protected on this phone and were removed after 30 days.";
+      byId("expiry-notice").hidden = false;
+    }
   }
+}
+// Persist the latest server time seen in a session check (server-time anchor, never the phone clock).
+let savedAnchor = null;
+async function saveAnchor() {
+  const serverTime = serverTimeSeen();
+  if (!Number.isFinite(serverTime) || serverTime === savedAnchor) return;
+  await withEntries(await storage, "readwrite", (rows, store) => {
+    if (rows.get(ANCHOR_KEY)?.serverTime !== serverTime) store.put({ serverTime }, ANCHOR_KEY);
+  });
+  savedAnchor = serverTime;
+}
+async function loadAnchor() {
+  const anchor = (await load(ANCHOR_KEY))?.serverTime;
+  return Number.isFinite(anchor) ? anchor : null;
+}
+// The owner's own waiting/review plods at least 30 days old by the server anchor (from the sealed envelopes' storedAt).
+function staleKeys(work, anchor) {
+  if (anchor === null || work.access === "locked") return [];
+  return [...work.rows].filter(([key, row]) => key.startsWith("report:") && ["waiting", "review"].includes(row.status) &&
+    (serverAge(work.versions?.get(key), anchor) ?? 0) >= MAX_AGE).map(([key]) => key);
+}
+async function drawRetention(work) {
+  const stale = staleKeys(work, await loadAnchor());
+  byId("stale-warning").hidden = stale.length === 0;
+  byId("stale-warning").textContent = stale.length ? stale.length + " unsent report(s) on this phone are over 30 days old. Connect and tap Sync now to send them." : "";
+  // Discard is offered only to the owner in a verified online session; never when locked, offline or to another user.
+  byId("discard-stale").hidden = stale.length === 0 || work.access !== "online" || navigator.onLine === false;
 }
 const ownerHint = () => localStorage.getItem(ownerKey);
 const ownedBy = () => vault && ownerHint() === vault.user.id ? vault.user.id : null;
@@ -303,6 +335,7 @@ function drawSetup() {
 async function drawQueue() {
   const draw = ++queueDraw;
   const owner = ownedBy();
+  await saveAnchor().catch(() => {});
   let work;
   try { work = await readWork(); }
   catch {
@@ -312,8 +345,12 @@ async function drawQueue() {
     byId("queue").replaceChildren();
     byId("sync").hidden = true;
     byId("queue-summary").textContent = "Could not read the saved queue. Sign in online with the same account and retry.";
+    byId("stale-warning").hidden = true;
+    byId("discard-stale").hidden = true;
     return;
   }
+  if (draw !== queueDraw) return;
+  await drawRetention(work);
   if (draw !== queueDraw) return;
   const rows = [...work.rows].filter(([key]) => key.startsWith("report:")).map(([, row]) => row);
   rows.sort((a, b) => a.savedAt.localeCompare(b.savedAt));
@@ -381,6 +418,35 @@ async function drawQueue() {
     list.append(item);
   }
 }
+
+// D-108: explicit, confirmed discard of the owner's own unsent plods over 30 days old (server anchor).
+// Only from the owner's verified online session: vault.authorize must confirm the same user live, and readWork
+// decrypts through vault.read, which runs assertOwner on every row. Nothing is offered when locked or offline.
+byId("discard-stale").addEventListener("click", async () => {
+  const owner = ownedBy();
+  const active = vault;
+  if (!owner || !active || busy || navigator.onLine === false) return;
+  const button = byId("discard-stale");
+  button.disabled = true;
+  try {
+    const { session, allowed } = await active.authorize();
+    if (!allowed || session.state !== "user" || session.user?.id !== owner || active !== vault || ownedBy() !== owner) return;
+    const work = await readWork("report:");
+    if (work.access !== "online" || active !== vault || ownedBy() !== owner) return;
+    const stale = staleKeys(work, await loadAnchor()).filter((key) => keyOwner(key) === owner);
+    if (!stale.length) return;
+    if (!confirm("Discard " + stale.length + " unsent report(s) older than 30 days from this phone? They have not reached GeoFields. This cannot be undone.")) return;
+    await withEntries(await storage, "readwrite", (rows, store) => {
+      if (active !== vault || ownedBy() !== owner) throw new Error(signIn);
+      for (const key of stale) if (keyOwner(key) === owner && sameVersion(rows.get(key), work.versions.get(key))) store.delete(key);
+    });
+    message(stale.length + " old unsent report(s) were discarded from this phone.");
+  } catch { message(syncFailed); }
+  finally {
+    button.disabled = false;
+    await drawQueue();
+  }
+});
 
 byId("lock").addEventListener("click", async () => {
   if (busy || safetyUi.busy() || shiftUi.writing() || draftClosing || !reportForm.hidden) {
@@ -786,6 +852,11 @@ async function start() {
     await expireWork();
     const hint = ownerHint();
     const db = await storage;
+    // Sentinel P4: no owner hint (localStorage cleared or never set) but a field setup is on the phone: seal it away.
+    // Unsent work stays sealed to its owner; only setup:* and sent confirmations are wiped.
+    if (!hint && (await withEntries(db, "readonly", (rows) => [...rows.keys()])).some((key) => typeof key === "string" && key.startsWith("setup:"))) {
+      await sealOfflineData();
+    }
     const cached = hint && await getValue(db, "setup:" + hint);
     const { session, vault: active } = navigator.onLine === false ? { session: { state: "unreachable" } }
       : await openSessionVault(hint && cached?.ownerId === hint ? hint : null);

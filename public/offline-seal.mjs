@@ -53,6 +53,7 @@ export async function checkSession(fetchImpl = fetch) {
     if ([401, 403].includes(response.status)) return { state: "signed-out" };
     if (response.status !== 200) return { state: "unreachable" };
     const user = (await response.json())?.user;
+    if (user?.id) noteServerTime(response.headers?.get?.("Date"));
     return user?.id ? { state: "user", user } : { state: "signed-out" };
   } catch { return { state: "unreachable" }; }
 }
@@ -146,40 +147,56 @@ function recordedAt(row) {
   return row?.storedAt ?? Date.parse(row?.savedAt);
 }
 
+// Server-time anchor (D-108 / F-OS3): the latest server time seen in a /api/auth/session response "Date" header.
+// The page persists it under ANCHOR_KEY. Ages are measured against it, never against the phone clock.
+export const ANCHOR_KEY = "anchor";
+let latestServerTime = null;
+export const serverTimeSeen = () => latestServerTime;
+export function noteServerTime(value) {
+  const at = typeof value === "number" ? value : Date.parse(value ?? "");
+  if (Number.isFinite(at)) latestServerTime = at;
+}
+// Age of a pending row relative to the server anchor (null when there is no anchor yet).
+export function serverAge(row, anchor) {
+  const at = recordedAt(row);
+  return Number.isFinite(anchor) && Number.isFinite(at) ? anchor - at : null;
+}
+
+// Keeps unsent work. Sealed pending rows are NEVER deleted on age (Frankie/Sentinel, Dec 7). Old plaintext
+// pending rows are re-sealed whenever their owner's key is already on the phone (no session needed to encrypt;
+// a key is only provisioned for a verified session during a seal). A plaintext row with NO key may expire after
+// 30 days of server-anchored age, outside a seal only, and the caller must show the returned `expired` count.
 export async function maintainStore(db, seal = false, now = Date.now(), factory = globalThis.indexedDB) {
   const snapshot = await withEntries(db, "readonly", (rows) => rows);
+  const anchor = snapshot.get(ANCHOR_KEY)?.serverTime;
   const replacements = new Map();
   let needsOwner = false;
-  if (seal) {
-    // An upgraded installation can first encounter old plaintext during logout,
-    // before the offline page has opened. Encryption needs no access to cleartext
-    // from other sealed rows. Only a verified session may provision a user key.
-    const ownerKeys = new Map();
-    let session;
-    for (const [k, row] of snapshot) {
-      if (!isPending(k, row) || row.ciphertext || now - recordedAt(row) >= MAX_AGE) continue;
-      const owner = keyOwner(k);
-      if (!ownerKeys.has(owner)) {
-        const keyDb = await openStore(factory, DB_NAME + "-keys");
-        let key;
-        try { key = await getValue(keyDb, owner); } finally { keyDb.close(); }
-        if (!key && globalThis.navigator?.onLine !== false) {
-          session ??= await checkSession();
-          if (session.user?.id === owner) key = await ownerKeyFor(owner, factory);
-        }
-        ownerKeys.set(owner, key);
+  const ownerKeys = new Map();
+  let session;
+  for (const [k, row] of snapshot) {
+    if (!isPending(k, row) || row.ciphertext) continue;
+    const owner = keyOwner(k);
+    if (!ownerKeys.has(owner)) {
+      const keyDb = await openStore(factory, DB_NAME + "-keys");
+      let key;
+      try { key = await getValue(keyDb, owner); } finally { keyDb.close(); }
+      // Only a seal (logout/lock/switch) may provision a key, and only for a verified session.
+      if (!key && seal && globalThis.navigator?.onLine !== false) {
+        session ??= await checkSession();
+        if (session.user?.id === owner) key = await ownerKeyFor(owner, factory);
       }
-      const key = ownerKeys.get(owner);
-      const storedAt = Number.isFinite(recordedAt(row)) ? recordedAt(row) : now;
-      if (key) replacements.set(k, await encryptRow(key, k, row, storedAt));
-      else {
-        // Keep a pre-upgrade row recoverable until its owner can provision a key.
-        // Still scrub its business fields and complete the setup wipe below.
-        needsOwner = true;
-        const clean = await cleanRow(k, row);
-        delete clean.termsCheck;
-        replacements.set(k, { ...clean, storedAt });
-      }
+      ownerKeys.set(owner, key);
+    }
+    const key = ownerKeys.get(owner);
+    const storedAt = Number.isFinite(recordedAt(row)) ? recordedAt(row) : now;
+    if (key) replacements.set(k, await encryptRow(key, k, row, storedAt));
+    else if (seal) {
+      // Keep a pre-upgrade row recoverable until its owner can provision a key.
+      // Still scrub its business fields and complete the setup wipe below.
+      needsOwner = true;
+      const clean = await cleanRow(k, row);
+      delete clean.termsCheck;
+      replacements.set(k, { ...clean, storedAt });
     }
   }
   const result = await withEntries(db, "readwrite", (rows, store) => {
@@ -188,22 +205,26 @@ export async function maintainStore(db, seal = false, now = Date.now(), factory 
       if (!rows.has(key)) continue;
       const row = rows.get(key);
       if (isPending(key, row)) {
-        const at = recordedAt(row);
-        if (!Number.isFinite(at) || now - at < MAX_AGE) {
-          if (replacements.has(key) && !row.ciphertext && JSON.stringify(previous) === JSON.stringify(row)) {
-            store.put(replacements.get(key), key);
-          } else if (!Number.isFinite(at)) store.put({ ...row, storedAt: now }, key);
+        const unchanged = !row.ciphertext && JSON.stringify(previous) === JSON.stringify(row);
+        if (replacements.has(key) && unchanged) { store.put(replacements.get(key), key); continue; }
+        const age = serverAge(row, anchor ?? now);
+        if (!seal && !row.ciphertext && !replacements.has(key) && unchanged && age !== null && age >= MAX_AGE) {
+          store.delete(key);            // unprotected plaintext with no key: visible notice by the caller
+          expired++;
           continue;
         }
-        expired++;
-      } else if (!seal || (typeof key === "string" && key.startsWith("setup:") && row?.savedAt !== previous?.savedAt)) continue;
+        if (!Number.isFinite(recordedAt(row))) store.put({ ...row, storedAt: now }, key);
+        continue;
+      }
+      if (!seal || (typeof key === "string" && key.startsWith("setup:") && row?.savedAt !== previous?.savedAt)) continue;
       store.delete(key);
       wiped++;
     }
-    return { expired, wiped, kept: rows.size - wiped };
+    return { expired, wiped, kept: rows.size - wiped - expired };
   });
-  if (result.expired) console.info("Expired offline work after 30 days:", result.expired);
-  return needsOwner ? { wiped: 0, kept: 0, error: true } : { kept: result.kept, wiped: result.wiped };
+  if (result.expired) console.info("Removed unprotected offline work older than 30 days:", result.expired);
+  if (needsOwner) return { wiped: 0, kept: 0, error: true };
+  return result.expired ? { kept: result.kept, wiped: result.wiped, expired: result.expired } : { kept: result.kept, wiped: result.wiped };
 }
 
 export async function sealOfflineData(options = {}) {

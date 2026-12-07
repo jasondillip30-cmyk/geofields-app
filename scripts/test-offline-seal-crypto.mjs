@@ -140,10 +140,12 @@ let logs = [];
 const info = console.info;
 try {
   console.info = (...args) => logs.push(args.join(" "));
-  assert.deepEqual(await maintainStore(db, false, now), { wiped: 1, kept: 1 });
+  // GEV-6 D-108: sealed unsent work is never deleted on age (was: silent 30-day delete).
+  assert.deepEqual(await maintainStore(db, false, now), { wiped: 0, kept: 2 });
 } finally { console.info = info; }
-assert.deepEqual(logs, ["Expired offline work after 30 days: 1"]);
+assert.deepEqual(logs, []);
 assert.ok(rows.has("draft:A"));
+assert.ok(rows.has("safety-pending:A:old"), "a sealed 30-day-old incident is kept");
 rows.clear();
 hints.set(OWNER_KEY, "A");
 assert.deepEqual(await sealOfflineData({ indexedDB: { open() { throw Error(); } } }), { error: true, wiped: 0, kept: 0 });

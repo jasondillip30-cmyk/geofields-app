@@ -17,9 +17,10 @@
       <h1 id="title">Offline drilling</h1>
       <p id="readiness" role="status">Checking field setup...</p>
       <p id="storage-warning" role="status" hidden>Clearing site data will erase unsent reports.</p>
+      <div class="actions"><button id="lock" type="button" hidden>Lock offline reports</button></div>
       <details id="setup-options" open><summary>Field setup</summary>
       <p>Prepare while connected before going to site.</p>
-      <div class="actions"><button id="prepare" type="button">Prepare or refresh field setup</button><a href="/login?next=%2Foffline-drilling.html">Sign in online</a><button id="lock" type="button" hidden>Lock offline reports</button></div>
+      <div class="actions"><button id="prepare" type="button">Prepare or refresh field setup</button><a href="/login?next=%2Foffline-drilling.html">Sign in online</a></div>
       <details><summary>Add this screen to your phone</summary><p>On iPhone, open this page in Safari and choose Share, Add to Home Screen, then Open as Web App if offered. On Android, use the browser's Install or Add to Home Screen option. Open the icon while online and prepare field setup there before leaving.</p></details>
       </details>
     </section>
@@ -116,6 +117,9 @@
     <section aria-labelledby="queue-title">
       <h2 id="queue-title">Report queue</h2>
       <p id="queue-summary"></p>
+      <p id="stale-warning" role="alert" hidden></p>
+      <button id="discard-stale" class="secondary" type="button" hidden>Discard reports over 30 days old</button>
+      <p id="expiry-notice" role="status" hidden></p>
       <p id="message" role="status" aria-live="polite"></p>
       <div id="queue"></div>
       <button id="sync" class="secondary" type="button" hidden disabled>Sync now</button>

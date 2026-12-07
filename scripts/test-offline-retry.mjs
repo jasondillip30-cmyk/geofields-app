@@ -292,6 +292,9 @@ postHook = (p) => p.holeNumber === "q7" ? Response.json({ message: "Already logg
 const before = reportPosts().length;
 await el("sync").emit("click");
 await until(() => reportPosts().length - before === 20, "OP-8: all 20 attempted in one sync");
+// Wait for the local writes of that single pass to settle (the sends finish before the last confirmations are stored).
+await until(() => /1 need review/.test(queueText()) && !/waiting to send/.test(queueText()), "OP-8: the single pass settles");
+assert.equal(reportPosts().length - before, 20, "OP-8: exactly 20 sends, no second pass needed");
 const states = reportKeys("A").map((k) => rows.get(k)?.ciphertext ? rows.get(k).status : "?");
 assert.equal(states.filter((s) => s === "review").length, 1, "OP-8: the refused plod is parked for review");
 assert.equal(states.filter((s) => s === "sent").length >= 19, true, "OP-8: 19 sent in one sync");

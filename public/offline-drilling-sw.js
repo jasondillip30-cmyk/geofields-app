@@ -1,4 +1,4 @@
-const CACHE = "gf-offline-drilling-v7";
+const CACHE = "gf-offline-drilling-v8";
 const SHELL = [
   "/offline-drilling.html", "/offline-drilling.css", "/offline-drilling.js", "/drilling-shift-log.mjs", "/offline-drilling-shift-ui.mjs", "/offline-safety.mjs", "/offline-seal.mjs",
   "/offline-drilling.webmanifest", "/offline-drilling-icon.svg"

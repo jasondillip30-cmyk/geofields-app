@@ -265,7 +265,6 @@ await el("sync").emit("click");
 await until(() => reportPosts().length >= before + 3, "F-OS6: rows behind a review row are sent in the same pass");
 postHook = null;
 assert.deepEqual(reportPosts().slice(before).map((p) => p.payload.holeNumber), ["os6-bad", "os6-good-1", "os6-good-2"]);
-assert.match(queueText(), /1 need review/);
-assert.doesNotMatch(queueText(), /waiting to send/);
+await until(() => /1 need review/.test(queueText()) && !/waiting to send/.test(queueText()), "F-OS6: queue settles with 1 parked and none waiting");
 
 console.log("Offline F-OS1/2/4/5/6 passed: offline cold open count + auto-send, open-tab draft, neutral own-work notice, storage-full message, review does not block.");

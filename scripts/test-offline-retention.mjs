@@ -302,11 +302,13 @@ await prepare();
 online = false;
 quotaFull = true;
 const countBefore = rows.size;
+const pendingKeysBefore = [...rows.keys()].filter((k) => /^(report|draft|safety-pending):/.test(k) && rows.get(k).status !== "sent");
 await recordPlod("cap-hole");
 quotaFull = false;
 assert.match(el("save-status").textContent, /storage is full/i, "cap: visible message");
 assert.ok(rows.size >= countBefore, "cap: nothing evicted");
-assert.ok(rows.has(keptKey), "cap: kept rows survive");
+assert.ok(pendingKeysBefore.every((k) => rows.has(k)), "cap: no unsent row evicted");
+assert.ok(rows.has(keptKey) || posts.some((p) => p.payload.holeNumber === "kept-hole"), "the 40-day row was kept until it synced");
 
 
 // 10. D-107: an expired session WITH signal locks until the owner signs in online (current behaviour, regression).
