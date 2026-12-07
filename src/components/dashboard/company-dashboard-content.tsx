@@ -614,7 +614,7 @@ export function CompanyDashboard() {
             />
             {!financialKpis.hidden ? (
               <p className="mt-2 text-[13px] text-clear-muted">
-                Expenses include all recognized spend, including stock replenishment and costs not linked to a project. Project Costs on Projects leaves those out.
+                Expenses include all recognized spend, including stock replenishment and costs not linked to a project. Costs on Projects leaves those out.
               </p>
             ) : null}
             <div className="mt-3">
