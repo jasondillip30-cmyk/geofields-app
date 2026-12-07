@@ -57,5 +57,6 @@ The box cannot reach Postgres on port 5432 (egress proxy), so `prisma migrate` a
 ## Hosting plans (verified read-only, 7 Dec 2026 about 1:05 AM CST)
 
 - Vercel team plan: `pro` (connector `get_git_deployment_context`). Billing period began 5 Dec 2026 08:00 UTC; two days of Pro were charged by 7 Dec.
-- Neon project `green-thunder-22429450`: subscription `scale_v3`, owner account Jason's. Its point-in-time history window is still **21,600 seconds (6 hours)**, the free-tier value, not the 30 days a Scale plan allows. Raising it is a project setting change that needs Jason's OK (Pending Approvals P-35).
-- Evidence: Decision Register E-01.
+- Neon project `green-thunder-22429450`: subscription `scale_v3`, owner account Jason's.
+- Point-in-time history window: **21,600 seconds (6 hours)** when checked at 1:05 AM CST (E-01, then P-35). At 2:44 AM CST the same day, after Jason's OK (D-110), it was set to **2,592,000 seconds (30 days)** and read back as that value (E-06). Other project settings were unchanged. The API did not report a cost figure. The connector schema maximum is 2,592,000 seconds, which is the value set.
+- Evidence: Decision Register E-01 (plans) and E-06 (history window).

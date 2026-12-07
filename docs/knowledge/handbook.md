@@ -39,7 +39,7 @@ Jason: "If we're done with it and it's safe to, I guess, publish it, then we can
 ## How code gets written
 
 - Codex writes the code (D-020, D-088). Forge runs `codex exec` in its own worktree, then reviews, tests and commits.
-- Hand-coding is allowed only while Codex is out or has failed. The commit or report names the reason and model. Hand-coding *before* a Codex run is not covered and is Jason's call.
+- Hand-coding is allowed only while Codex is out or has failed. The commit or report names the reason and model. Hand-coding *before* a Codex run is not covered and is Jason's call. Exception, this once only (D-109): commits `d729496` and `5d15307` were accepted; the Codex rule still stands. The import-route commits (P-10(b)) stay open.
 - Cheapest model that does the job: `gpt-6-luna` low for lookups, `gpt-6.2-sol` medium for normal coding, `gpt-6.2-astra` high only for hard or risky work (D-023).
 - Only Forge edits app code. Scout, Sentinel and Bore use Codex read-only.
 - Ask Codex and read the docs before asking Jason anything.
