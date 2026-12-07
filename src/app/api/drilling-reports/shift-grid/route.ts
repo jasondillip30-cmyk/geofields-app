@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { withDraftPlodListScope } from "@/lib/drilling-report-draft-scope";
 import { recentShiftWeekStart, shiftWeek } from "@/lib/drilling-shifts";
 import { prisma } from "@/lib/prisma";
 
@@ -19,7 +20,10 @@ export async function GET(request: NextRequest) {
   });
   if (!project) return NextResponse.json({ message: "Project not found." }, { status: 404 });
   const reports = await prisma.drillReport.findMany({
-    where: { projectId, date: { gte: week.from, lt: week.until } },
+    where: withDraftPlodListScope(
+      { projectId, date: { gte: week.from, lt: week.until } },
+      { userId: auth.session.userId, role: auth.session.role }
+    ),
     orderBy: [{ date: "asc" }, { createdAt: "asc" }, { id: "asc" }],
     select: {
       id: true, date: true, shift: true, rigId: true, rig: { select: rigSelect },
