@@ -298,6 +298,42 @@ async function main() {
   const dupKeys18 = await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM "DrillReport" GROUP BY lower(btrim("holeNumber")), "date"::date, shift HAVING count(*) > 1`;
   assert.equal(dupKeys18.length, 0);
 
+  // 19 (Sentinel P3). Many waiters on one stuck hole must not surface as an uncaught 500 (Prisma P2028/P2024), and a send
+  // for a different hole must still be answered promptly (not queued behind the stuck lock or a drained pool).
+  await reset();
+  const stuck19 = { projectId: project.id, holeNumber: "QA-STUCK" };
+  let release19: () => void = () => {};
+  const held19 = new Promise<void>((resolve) => { release19 = resolve; });
+  let locked19: () => void = () => {};
+  const lockTaken19 = new Promise<void>((resolve) => { locked19 = resolve; });
+  const holder19 = prisma.$transaction(async (tx) => { await lockPlodHole(tx, stuck19); locked19(); await held19; }, { timeout: 20000 });
+  await lockTaken19;
+  const safeSend = async (actor: Actor, body: object) => {
+    try {
+      return await send(actor, body);
+    } catch (error) {
+      return { status: 500, body: { message: error instanceof Error ? error.message : String(error) } };
+    }
+  };
+  const waiterCount = 24;
+  const waiterPromises = Array.from({ length: waiterCount }, () => safeSend(userA, offlinePayload(userA, { holeNumber: "QA-STUCK" })));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const otherStarted = Date.now();
+  const other = await safeSend(userA, offlinePayload(userA, { holeNumber: "QA-FREE" }));
+  const otherMs = Date.now() - otherStarted;
+  const waiters19 = await Promise.all(waiterPromises);
+  release19();
+  await holder19;
+  const all19 = [other, ...waiters19];
+  const codes19 = all19.map((r) => r.status).sort((a, b) => a - b);
+  console.log(`[19] stuck-hole waiters x${waiterCount}: other=${other.status} in ${otherMs} ms, statuses=${codes19.join(",")} rows=${await rows()}`);
+  assert.equal(other.status, 201, "an unrelated hole must still save");
+  assert.ok(otherMs < 1500, `unrelated hole answered promptly (${otherMs} ms)`);
+  assert.equal(codes19.filter((s) => s === 500).length, 0, "no uncaught 500 (P2028/P2024 must be 503)");
+  assert.ok(waiters19.every((r) => r.status === 503), "waiters on the stuck hole are retryable 503");
+  assert.equal(await rows("QA-STUCK"), 0);
+  assert.equal(await rows("QA-FREE"), 1);
+
   // 14. A day plod and a night plod on the same hole and day are two legitimate reports (rigs bill per shift). Null-shift
   // reports from old or offline clients are still accepted, and two of them on the same hole and day are not blocked
   // (the key only covers a set shift; the 26 existing prod rows stay as they are).

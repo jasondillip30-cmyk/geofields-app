@@ -1,12 +1,57 @@
 // OP-1: one plod per project + hole + work date (UTC day) + shift. Writers take a transaction-scoped advisory lock on the project + hole
 // before they look for an existing plod or check depth continuity, so two syncs cannot both pass those checks. Lock, lookup and the
 // unique index use the same normalisation in SQL (lower + btrim, "date"::date), so they agree.
-import type { DrillingShift, Prisma, PrismaClient } from "@prisma/client";
+import { Prisma, type DrillingShift, type PrismaClient } from "@prisma/client";
 
 type Db = Prisma.TransactionClient | Pick<PrismaClient, "$queryRaw">;
 
 export const DUPLICATE_PLOD_MESSAGE = "Already logged for this shift. Open it to edit.";
 export const PLOD_LOCK_TIMEOUT_MS = 3000;
+/** How long to wait for a free connection before giving up with a retryable 503 (Prisma P2028). */
+export const PLOD_TX_MAX_WAIT_MS = 2_000;
+/** Interactive transaction bound: the 3 s lock wait plus the write must fit (Prisma's 5 s default is tight). */
+export const PLOD_TX_TIMEOUT_MS = 8_000;
+export const plodTransactionOptions = { maxWait: PLOD_TX_MAX_WAIT_MS, timeout: PLOD_TX_TIMEOUT_MS } as const;
+/** Extra waiters on one hole get 503 without taking a pool connection, so a send for another hole can still run (Sentinel P3). */
+export const PLOD_MAX_IN_FLIGHT_PER_HOLE = 8;
+
+const inFlightByHole = new Map<string, number>();
+
+function holeFlightKey(hole: PlodHole) {
+  return `${hole.projectId}|${hole.holeNumber.trim().toLowerCase()}`;
+}
+
+export function isPlodEngineBusyError(error: unknown) {
+  return error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2028" || error.code === "P2024");
+}
+
+/**
+ * Runs the create/edit work in a bounded interactive transaction. If this hole already has
+ * PLOD_MAX_IN_FLIGHT_PER_HOLE transactions open in this process, throws PlodLockBusyError
+ * immediately so the caller can answer 503 without draining the pool.
+ */
+export async function runPlodTransaction<T>(
+  db: PrismaClient,
+  hole: PlodHole | null,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>
+): Promise<T> {
+  const key = hole ? holeFlightKey(hole) : null;
+  if (key) {
+    const n = inFlightByHole.get(key) ?? 0;
+    if (n >= PLOD_MAX_IN_FLIGHT_PER_HOLE) throw new PlodLockBusyError();
+    inFlightByHole.set(key, n + 1);
+  }
+  try {
+    return await db.$transaction(fn, plodTransactionOptions);
+  } finally {
+    if (key) {
+      const n = (inFlightByHole.get(key) ?? 1) - 1;
+      if (n <= 0) inFlightByHole.delete(key);
+      else inFlightByHole.set(key, n);
+    }
+  }
+}
+
 
 export type PlodKey = { projectId: string; holeNumber: string; day: string; shift: DrillingShift };
 

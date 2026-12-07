@@ -24,7 +24,7 @@ import {
 } from "@/lib/drill-report-delay-reasons";
 import { evaluateDrillReportHoleContinuity } from "@/lib/drill-report-continuity";
 import { parseDrillingShift } from "@/lib/drilling-shifts";
-import { DUPLICATE_PLOD_MESSAGE, findPlodByKey, lockPlodHole, plodKeyOf, PlodLockBusyError } from "@/lib/plod-duplicate-guard";
+import { DUPLICATE_PLOD_MESSAGE, findPlodByKey, isPlodEngineBusyError, lockPlodHole, plodKeyOf, PlodLockBusyError, runPlodTransaction } from "@/lib/plod-duplicate-guard";
 import { prisma } from "@/lib/prisma";
 import { assertActiveProjectForDrilling, ProjectClosedForDrillingError } from "@/lib/project-drilling-guard";
 import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
@@ -296,7 +296,7 @@ export async function PATCH(
   let updated: Awaited<ReturnType<typeof prisma.drillReport.findUniqueOrThrow>>;
   let continuityAtSave = continuity;
   try {
-    updated = await prisma.$transaction(async (tx) => {
+    updated = await runPlodTransaction(prisma, holeNumber ? { projectId, holeNumber } : null, async (tx) => {
       if (holeNumber) {
         await lockPlodHole(tx, { projectId, holeNumber });
         if (newPlodKey && await findPlodByKey(tx, newPlodKey, reportId)) throw new PlodKeyTaken();
@@ -373,7 +373,7 @@ export async function PATCH(
       return NextResponse.json({ message: DUPLICATE_PLOD_MESSAGE }, { status: 409 });
     }
     if (error instanceof HoleContinuityChanged) return NextResponse.json({ message: error.message }, { status: 400 });
-    if (error instanceof PlodLockBusyError) {
+    if (error instanceof PlodLockBusyError || isPlodEngineBusyError(error)) {
       return NextResponse.json(
         { message: "Another device is saving this report right now. Try again in a moment." },
         { status: 503, headers: { "Retry-After": "2" } }

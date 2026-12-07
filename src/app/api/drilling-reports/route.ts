@@ -29,7 +29,7 @@ import { canSyncOfflineDrilling, offlineBillingSelect, offlineBillingVersion, of
 import { buildGuidedBillableLineInputs } from "@/lib/drilling-report-guided-inputs";
 import { parseDrillingShift } from "@/lib/drilling-shifts";
 import {
-  claimIdenticalResend, DUPLICATE_PLOD_MESSAGE, findPlodByKey, lockPlodHole, plodKeyOf, PlodLockBusyError
+  claimIdenticalResend, DUPLICATE_PLOD_MESSAGE, findPlodByKey, isPlodEngineBusyError, lockPlodHole, plodKeyOf, PlodLockBusyError, runPlodTransaction
 } from "@/lib/plod-duplicate-guard";
 
 class OfflineSubmissionAlreadySaved extends Error {}
@@ -332,13 +332,13 @@ export async function POST(request: NextRequest) {
   async function answerExistingPlod() {
     if (!plodKey || !(await findPlodByKey(prisma, plodKey))) return null;
     try {
-      const duplicate = await prisma.$transaction(async (tx) => {
+      const duplicate = await runPlodTransaction(prisma, plodKey, async (tx) => {
         await lockPlodHole(tx, plodKey);
         return findDuplicatePlod(tx);
       });
       return duplicate ? answerDuplicatePlod(duplicate) : null;
     } catch (error) {
-      if (error instanceof PlodLockBusyError) return plodBusy();
+      if (error instanceof PlodLockBusyError || isPlodEngineBusyError(error)) return plodBusy();
       throw error;
     }
   }
@@ -392,7 +392,7 @@ export async function POST(request: NextRequest) {
   const reportDate = new Date(date);
   let created: Awaited<ReturnType<typeof prisma.drillReport.findUniqueOrThrow>>;
   try {
-    const saved = await prisma.$transaction(async (tx) => {
+    const saved = await runPlodTransaction(prisma, plodHole, async (tx) => {
       let continuityAtSave = continuity;
       if (plodHole) {
         // Serialises writes to this hole; a second send waits here, then sees the first one's row.
@@ -475,7 +475,7 @@ export async function POST(request: NextRequest) {
       const answer = await answerExistingPlod();
       if (answer) return answer;
     }
-    if (error instanceof PlodLockBusyError) return plodBusy();
+    if (error instanceof PlodLockBusyError || isPlodEngineBusyError(error)) return plodBusy();
     if (error instanceof HoleContinuityChanged) return NextResponse.json({ message: error.message }, { status: 400 });
     if (error instanceof OfflineSubmissionAlreadySaved) {
       const replay = await replayOfflineSubmission();
