@@ -1,6 +1,6 @@
-// OP-1: one plod per project + hole + work date (UTC day) + shift. The route takes a transaction-scoped advisory lock on this key before
-// it looks for an existing plod, so two syncs of the same plod cannot both pass the check. The key is built in SQL with the same
-// normalisation (lower + btrim, "date"::date) as the unique index drafted for the follow-up migration, so lock, lookup and index agree.
+// OP-1: one plod per project + hole + work date (UTC day) + shift. Writers take a transaction-scoped advisory lock on the project + hole
+// before they look for an existing plod or check depth continuity, so two syncs cannot both pass those checks. Lock, lookup and the
+// unique index use the same normalisation in SQL (lower + btrim, "date"::date), so they agree.
 import type { DrillingShift, Prisma, PrismaClient } from "@prisma/client";
 
 type Db = Prisma.TransactionClient | Pick<PrismaClient, "$queryRaw">;
@@ -10,18 +10,10 @@ export const PLOD_LOCK_TIMEOUT_MS = 3000;
 
 export type PlodKey = { projectId: string; holeNumber: string; day: string; shift: DrillingShift };
 
-export type ExistingPlod = {
-  id: string;
-  submittedById: string | null;
-  rigId: string;
-  approvalStatus: string;
-  fromMeter: number;
-  toMeter: number;
-  workHours: number;
-  standbyHours: number;
-  rigMoves: number;
-  delayHours: number;
-};
+export type ExistingPlod = { id: string };
+
+/** Every write to a hole (any day, any shift) takes this lock, so the duplicate check and the depth-continuity check see each other. */
+export type PlodHole = { projectId: string; holeNumber: string };
 
 /** No shift or an unreadable date means no key: legacy online reports without a shift are not de-duplicated. */
 export function plodKeyOf(input: { projectId: string; holeNumber: string; date: string; shift: DrillingShift | undefined }): PlodKey | null {
@@ -38,15 +30,17 @@ export class PlodLockBusyError extends Error {
 }
 
 /**
- * Waits for the key's lock until the transaction ends. The wait is bounded (lock_timeout), so a stuck holder gives a retryable 503
+ * Waits for the hole's lock until the transaction ends. The lock is per project + hole (normalised like the index), not per shift:
+ * a Day and a Night plod sent at the same moment from the same start depth must not both pass the continuity check and bill
+ * the same metres twice (Codex astra/high review, H4). Contention stays tiny: one hole has one rig. The wait is bounded (lock_timeout), so a stuck holder gives a retryable 503
  * instead of pinning a connection. The previous lock_timeout is put back once we hold the lock, so later statements in the same
  * transaction (for example the project row lock) behave exactly as before.
  */
-export async function lockPlodKey(tx: Prisma.TransactionClient, key: PlodKey) {
+export async function lockPlodHole(tx: Prisma.TransactionClient, hole: PlodHole) {
   const [{ previous }] = await tx.$queryRaw<Array<{ previous: string }>>`SELECT current_setting('lock_timeout') AS previous`;
   await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${PLOD_LOCK_TIMEOUT_MS}ms`}, true)`;
   try {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('gf:plod:' || ${key.projectId} || '|' || lower(btrim(${key.holeNumber})) || '|' || ${key.day} || '|' || ${key.shift}, 0))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('gf:plod-hole:' || ${hole.projectId} || '|' || lower(btrim(${hole.holeNumber})), 0))`;
   } catch (error) {
     if (isLockTimeout(error)) throw new PlodLockBusyError();
     throw error;
@@ -62,8 +56,7 @@ function isLockTimeout(error: unknown) {
 /** The oldest plod with this key (other than excludeId), whatever its approval status (a rejected plod is edited, not re-sent). */
 export async function findPlodByKey(db: Db, key: PlodKey, excludeId = ""): Promise<ExistingPlod | null> {
   const rows = await db.$queryRaw<ExistingPlod[]>`
-    SELECT id, "submittedById", "rigId", "approvalStatus"::text AS "approvalStatus", "fromMeter", "toMeter",
-           "workHours", "standbyHours", "rigMoves", "delayHours"
+    SELECT id
     FROM "DrillReport"
     WHERE "projectId" = ${key.projectId} AND shift = ${key.shift}::"DrillingShift"
       AND "date"::date = ${key.day}::date AND lower(btrim("holeNumber")) = lower(btrim(${key.holeNumber}))
@@ -74,17 +67,22 @@ export async function findPlodByKey(db: Db, key: PlodKey, excludeId = ""): Promi
 }
 
 /**
- * True when an offline send is the same plod the same person already filed: same account, rig and figures, and the report is
- * still in play (not rejected or a draft). Only then may the phone be told "already received". Anything else is kept on the phone for review.
+ * Call inside the transaction that holds the hole lock. Binds this device's offline key to an existing plod only when that is
+ * provably the same capture: same account, report still SUBMITTED or APPROVED (row locked so a rejection or edit cannot slip in),
+ * and this account already filed it with a byte-identical payload (same hash). Anything else returns false and the caller
+ * answers 409, so the phone keeps its copy for review instead of discarding data the server never saved (Codex review H1, H2).
  */
-export function isSameResend(existing: ExistingPlod, sent: Pick<ExistingPlod, "rigId" | "fromMeter" | "toMeter" | "workHours" | "standbyHours" | "rigMoves" | "delayHours"> & { userId: string }) {
-  return existing.submittedById === sent.userId && (existing.approvalStatus === "SUBMITTED" || existing.approvalStatus === "APPROVED") &&
-    existing.rigId === sent.rigId && existing.fromMeter === sent.fromMeter && existing.toMeter === sent.toMeter &&
-    existing.workHours === sent.workHours && existing.standbyHours === sent.standbyHours &&
-    existing.rigMoves === sent.rigMoves && existing.delayHours === sent.delayHours;
-}
-
-export function samePlodKey(a: PlodKey | null, b: PlodKey | null) {
-  return Boolean(a && b && a.projectId === b.projectId && a.day === b.day && a.shift === b.shift &&
-    a.holeNumber.toLowerCase() === b.holeNumber.toLowerCase());
+export async function claimIdenticalResend(
+  tx: Prisma.TransactionClient, reportId: string, scope: { userId: string; key: string }, payloadHash: string
+): Promise<boolean> {
+  const [report] = await tx.$queryRaw<Array<{ approvalStatus: string; submittedById: string | null }>>`
+    SELECT "approvalStatus"::text AS "approvalStatus", "submittedById" FROM "DrillReport" WHERE id = ${reportId} FOR UPDATE`;
+  if (!report || report.submittedById !== scope.userId || !["SUBMITTED", "APPROVED"].includes(report.approvalStatus)) return false;
+  const filedIdentically = await tx.offlineDrillingSubmission.findFirst({
+    where: { userId: scope.userId, reportId, payloadHash }, select: { key: true }
+  });
+  if (!filedIdentically) return false;
+  await tx.offlineDrillingSubmission.createMany({ data: { ...scope, payloadHash, reportId }, skipDuplicates: true });
+  const bound = await tx.offlineDrillingSubmission.findUnique({ where: { userId_key: scope } });
+  return bound?.reportId === reportId && bound.payloadHash === payloadHash;
 }

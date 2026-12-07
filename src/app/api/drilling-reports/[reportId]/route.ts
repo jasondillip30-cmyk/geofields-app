@@ -24,7 +24,7 @@ import {
 } from "@/lib/drill-report-delay-reasons";
 import { evaluateDrillReportHoleContinuity } from "@/lib/drill-report-continuity";
 import { parseDrillingShift } from "@/lib/drilling-shifts";
-import { DUPLICATE_PLOD_MESSAGE, findPlodByKey, lockPlodKey, plodKeyOf, PlodLockBusyError, samePlodKey } from "@/lib/plod-duplicate-guard";
+import { DUPLICATE_PLOD_MESSAGE, findPlodByKey, lockPlodHole, plodKeyOf, PlodLockBusyError } from "@/lib/plod-duplicate-guard";
 import { prisma } from "@/lib/prisma";
 import { assertActiveProjectForDrilling, ProjectClosedForDrillingError } from "@/lib/project-drilling-guard";
 import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
@@ -92,6 +92,7 @@ const reportInclude = {
 } as const;
 
 class PlodKeyTaken extends Error {}
+class HoleContinuityChanged extends Error {}
 
 export async function PATCH(
   request: NextRequest,
@@ -288,18 +289,21 @@ export async function PATCH(
   );
 
   const reportDate = new Date(date);
-  // OP-1: moving a plod onto another plod's project + hole + day + shift is refused. Only when the key changes, so a plod that
-  // already shares a key with an older duplicate can still be corrected or rejected. Same lock as the create path.
-  const newPlodKey = plodKeyOf({ projectId, holeNumber, date, shift: shift.value });
-  const movesPlodKey = newPlodKey !== null && !samePlodKey(newPlodKey, plodKeyOf({
-    projectId: existing.projectId, holeNumber: existing.holeNumber, date: existing.date.toISOString(), shift: existing.shift ?? undefined
-  }));
+  // OP-1: an edit may not put a plod on another plod's project + hole + day + shift. An edit that leaves the shift out keeps the
+  // stored shift (Prisma ignores undefined), so the key uses it too (Codex astra/high review, M5). Same hole lock as the create path,
+  // and continuity is re-checked under it so a concurrent create on this hole cannot make both bill the same metres.
+  const newPlodKey = plodKeyOf({ projectId, holeNumber, date, shift: shift.value ?? existing.shift ?? undefined });
   let updated: Awaited<ReturnType<typeof prisma.drillReport.findUniqueOrThrow>>;
+  let continuityAtSave = continuity;
   try {
     updated = await prisma.$transaction(async (tx) => {
-      if (newPlodKey && movesPlodKey) {
-        await lockPlodKey(tx, newPlodKey);
-        if (await findPlodByKey(tx, newPlodKey, reportId)) throw new PlodKeyTaken();
+      if (holeNumber) {
+        await lockPlodHole(tx, { projectId, holeNumber });
+        if (newPlodKey && await findPlodByKey(tx, newPlodKey, reportId)) throw new PlodKeyTaken();
+        continuityAtSave = await evaluateDrillReportHoleContinuity(tx, { projectId, holeNumber, fromMeter, excludeReportId: reportId });
+        if (continuityAtSave.overrideRequired && !holeContinuityOverrideReason) {
+          throw new HoleContinuityChanged(continuityAtSave.message || "Add a short reason to continue with a different starting depth.");
+        }
       }
       await assertActiveProjectForDrilling(tx, projectId);
       if (await hasPostedDrillReportConsumables(tx, reportId)) {
@@ -331,7 +335,7 @@ export async function PATCH(
         delayHours,
         delayReasonCategory: delayReasonValidation.delayReasonCategory,
         delayReasonNote: delayReasonValidation.delayReasonNote,
-        holeContinuityOverrideReason: continuity.isBroken ? holeContinuityOverrideReason : null,
+        holeContinuityOverrideReason: continuityAtSave.isBroken ? holeContinuityOverrideReason : null,
         comments: typeof body?.comments === "string" ? body.comments.trim() : null,
         leadOperatorName,
         assistantCount,
@@ -362,9 +366,13 @@ export async function PATCH(
       return next;
     });
   } catch (error) {
-    if (error instanceof PlodKeyTaken || (movesPlodKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) {
+    if (error instanceof PlodKeyTaken) return NextResponse.json({ message: DUPLICATE_PLOD_MESSAGE }, { status: 409 });
+    // Backstop for a writer outside the lock: only a P2002 on the plod key is a plod conflict (Codex review, M6).
+    if (newPlodKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" &&
+        await findPlodByKey(prisma, newPlodKey, reportId)) {
       return NextResponse.json({ message: DUPLICATE_PLOD_MESSAGE }, { status: 409 });
     }
+    if (error instanceof HoleContinuityChanged) return NextResponse.json({ message: error.message }, { status: 400 });
     if (error instanceof PlodLockBusyError) {
       return NextResponse.json(
         { message: "Another device is saving this report right now. Try again in a moment." },

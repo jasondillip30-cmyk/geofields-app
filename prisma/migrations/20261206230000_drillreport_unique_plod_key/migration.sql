@@ -1,5 +1,5 @@
 -- OP-1 (Scout SIQT-41): one plod per project + hole + work day (UTC) + shift, enforced by the database.
--- The application already serialises creates and edits per key with an advisory lock; this index is the backstop.
+-- The application already serialises creates and edits per project + hole with an advisory lock; this index is the backstop.
 --
 -- Key: ("projectId", lower(btrim("holeNumber")), "date"::date, "shift"), only where "shift" is set. Legacy rows without a
 -- shift are not constrained (the app does not de-duplicate them either). Prisma cannot express an expression/partial index in
@@ -7,7 +7,10 @@
 --
 -- THIS MIGRATION NEVER DELETES OR MERGES ROWS. If duplicate plods already exist it stops with an error and changes nothing;
 -- dedupe them first (reviewed by hand, Jason's approval), then re-run. Run it with a direct (non-pooled) connection.
--- CREATE UNIQUE INDEX takes a short write lock on "DrillReport" while it builds.
+-- CREATE UNIQUE INDEX (not CONCURRENTLY: Prisma runs migrations in a transaction) blocks every INSERT/UPDATE/DELETE on
+-- "DrillReport" until it finishes; reads continue. At current size (26 rows) that is milliseconds; run it in a quiet moment anyway.
+-- If this migration fails (for example the duplicate check above refuses), Prisma records it as failed and blocks later deploys:
+-- fix the data, then `npx prisma migrate resolve --rolled-back 20261206230000_drillreport_unique_plod_key` and deploy again.
 
 DO $$
 DECLARE

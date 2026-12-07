@@ -8,7 +8,7 @@ import { POST } from "../src/app/api/drilling-reports/route";
 import { PATCH } from "../src/app/api/drilling-reports/[reportId]/route";
 import { signSessionToken } from "../src/lib/auth/session";
 import { prisma } from "../src/lib/prisma";
-import { lockPlodKey, plodKeyOf } from "../src/lib/plod-duplicate-guard";
+import { lockPlodHole, plodKeyOf } from "../src/lib/plod-duplicate-guard";
 
 type Actor = { id: string; role: string; email: string; fullName: string };
 
@@ -113,10 +113,11 @@ async function main() {
   const again = await send(userA, offlinePayload(userA));
   assert.equal(again.status, 200); assert.equal(again.body.replayed, true);
   assert.equal((await send(userA, offlinePayload(userA, { toMeter: 20 }))).status, 409);
-  assert.equal((await send(userA, offlinePayload(userA, { holeNumber: "  qa-01 " }))).status, 200);
+  // Same hole spelt differently is a different payload: it cannot be proven identical, so the phone keeps it for review (409).
+  assert.equal((await send(userA, offlinePayload(userA, { holeNumber: "  qa-01 " }))).status, 409);
   assert.equal((await send(userA, offlinePayload(userA, { holeNumber: " Qa-01", toMeter: 30 }))).status, 409);
   assert.equal(await rows(), 1);
-  console.log("[5] sequential duplicates: identical -> 200 replayed, changed -> 409, case/space variants match: 1 row");
+  console.log("[5] sequential duplicates: identical -> 200 replayed, changed or respelt -> 409, case/space variants match the key: 1 row");
 
   // 6. Online (no Idempotency-Key, Office role): a second submit of the same plod is refused with a plain message.
   await reset();
@@ -127,13 +128,22 @@ async function main() {
   assert.equal(statuses(onlineResults), "201,409,409,409,409,409");
 
   // 7. Different shift, date or hole is a different plod; no shift means no key (legacy online reports are not blocked here).
+  // Same-hole plods continue the depth (0-12, 12-20, 20-30) and are sent one after another: since the Codex review (H4) the hole's
+  // depth continuity is re-checked under the hole lock, so same-hole sends that both start at 0 can no longer both be billed.
   await reset();
-  const variants = [offlinePayload(userA), offlinePayload(userA, { shift: "DAY" }), offlinePayload(userA, { date: "2026-11-13" }), offlinePayload(userA, { holeNumber: "QA-09" })];
-  results = await Promise.all(variants.map((v) => send(userA, v)));
+  const variants = [
+    offlinePayload(userA),
+    offlinePayload(userA, { shift: "DAY", fromMeter: 12, toMeter: 20 }),
+    offlinePayload(userA, { date: "2026-11-13", fromMeter: 20, toMeter: 30 }),
+    offlinePayload(userA, { holeNumber: "QA-09" })
+  ];
+  results = [];
+  for (const v of variants) results.push(await send(userA, v));
   assert.equal(statuses(results), "201,201,201,201");
   assert.equal(await rows(), 4);
   const legacy = { ...online, holeNumber: "QA-LEGACY", shift: undefined };
-  assert.deepEqual((await Promise.all([send(office, legacy, null), send(office, legacy, null)])).map((r) => r.status), [201, 201]);
+  assert.equal((await send(office, legacy, null)).status, 201);
+  assert.equal((await send(office, { ...legacy, fromMeter: 5, toMeter: 9, totalMetersDrilled: 4 }, null)).status, 201);
   console.log("[7] different shift/date/hole not blocked; legacy no-shift reports not blocked");
 
   // 8. Many different plods at once do not block each other.
@@ -160,7 +170,7 @@ async function main() {
   const held = new Promise<void>((resolve) => { release = resolve; });
   let locked: () => void = () => {};
   const lockTaken = new Promise<void>((resolve) => { locked = resolve; });
-  const holder = prisma.$transaction(async (tx) => { await lockPlodKey(tx, key10!); locked(); await held; }, { timeout: 20000 });
+  const holder = prisma.$transaction(async (tx) => { await lockPlodHole(tx, key10!); locked(); await held; }, { timeout: 20000 });
   await lockTaken;
   const t0 = Date.now();
   const blocked = await send(userA, offlinePayload(userA));
@@ -176,7 +186,7 @@ async function main() {
   // 13. The 3 s lock wait must not leak into the rest of the transaction or the pooled session: after the lock is taken the setting is back.
   const [{ s: sessionBefore }] = await prisma.$queryRaw<Array<{ s: string }>>`SELECT current_setting('lock_timeout') AS s`;
   const inTx = await prisma.$transaction(async (tx) => {
-    await lockPlodKey(tx, key10!);
+    await lockPlodHole(tx, key10!);
     const [{ s }] = await tx.$queryRaw<Array<{ s: string }>>`SELECT current_setting('lock_timeout') AS s`;
     return s;
   });
@@ -241,6 +251,52 @@ async function main() {
     assert.equal(await rows(), 2);
   } else console.log("[12] skipped: the unique index is not installed on this DB");
 
+
+  // Codex astra/high review findings (15-18).
+  // 15 (H1). Same account, same depths and hours, but different comments or billing quantities: the phone must not be told
+  // "already received" (it would drop data the server never saved). Only a byte-identical payload is a resend.
+  await reset();
+  results = await Promise.all([
+    send(userA, offlinePayload(userA, { comments: "phone notes" })),
+    send(userA, offlinePayload(userA, { comments: "tablet notes" }))
+  ]);
+  console.log(`[15] same figures, different comments: rows=${await rows()} statuses=${statuses(results)}`);
+  assert.equal(await rows(), 1);
+  assert.equal(statuses(results), "201,409");
+  assert.equal((await send(userA, offlinePayload(userA, { manualQuantities: { METERS: 99 } }))).status, 409);
+
+  // 16 (H3). A lost-response retry whose report no longer exists must not be told "received".
+  await reset();
+  const lostKey = randomUUID();
+  const lost = await send(userA, offlinePayload(userA), lostKey);
+  assert.equal(lost.status, 201);
+  await prisma.auditLog.deleteMany();
+  await prisma.drillReport.delete({ where: { id: lost.body.reportId } });
+  const ghost = await send(userA, offlinePayload(userA), lostKey);
+  console.log(`[16] replay of a key whose report is gone: status=${ghost.status}`);
+  assert.equal(ghost.status, 409);
+
+  // 17 (H4). A Day and a Night plod sent at the same moment from the same start depth would bill the same metres twice.
+  // Continuity is re-checked under a per-hole lock, so one is saved and the other is kept on the phone for review.
+  await reset();
+  results = await Promise.all([
+    send(userA, offlinePayload(userA, { holeNumber: "QA-70", shift: "DAY" })),
+    send(userA, offlinePayload(userA, { holeNumber: "QA-70", shift: "NIGHT" }))
+  ]);
+  console.log(`[17] concurrent day+night from the same start depth: rows=${await rows()} statuses=${statuses(results)}`);
+  assert.equal(await rows(), 1);
+  assert.equal(statuses(results), "201,400");
+
+  // 18 (M5). An edit that leaves out the shift keeps the stored shift, so it must still be checked against the destination key.
+  await reset();
+  const keep = await send(userA, offlinePayload(userA, { holeNumber: "QA-80" }));
+  const moving = await send(userA, offlinePayload(userA, { holeNumber: "QA-81", fromMeter: 12, toMeter: 20 }));
+  const noShiftEdit = await edit(moving.body.reportId, { holeNumber: "QA-80", fromMeter: 12, toMeter: 20, totalMetersDrilled: 8, shift: undefined });
+  console.log(`[18] edit without shift into another plod's key: status=${noShiftEdit.status} rows=${await rows()}`);
+  assert.equal(keep.status, 201);
+  assert.equal(noShiftEdit.status, 409);
+  const dupKeys18 = await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM "DrillReport" GROUP BY lower(btrim("holeNumber")), "date"::date, shift HAVING count(*) > 1`;
+  assert.equal(dupKeys18.length, 0);
 
   // 14. A day plod and a night plod on the same hole and day are two legitimate reports (rigs bill per shift). Null-shift
   // reports from old or offline clients are still accepted, and two of them on the same hole and day are not blocked
