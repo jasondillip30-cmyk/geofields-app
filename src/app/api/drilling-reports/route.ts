@@ -2,6 +2,7 @@ import type { EntryApprovalStatus } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { withDraftPlodListScope } from "@/lib/drilling-report-draft-scope";
 import { omitResponseMoneyFields } from "@/lib/auth/response-money";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { calculateDrillReportBillableAmount } from "@/lib/drill-report-billable-amount";
@@ -105,20 +106,23 @@ export async function GET(request: NextRequest) {
   const rigId = nullableFilter(request.nextUrl.searchParams.get("rigId"));
   const approvalStatus = parseApprovalStatusFilter(request.nextUrl.searchParams.get("approvalStatus"));
 
-  const where = {
-    ...(clientId ? { clientId } : {}),
-    ...(projectId ? { projectId } : {}),
-    ...(rigId ? { rigId } : {}),
-    ...(approvalStatus ? { approvalStatus } : {}),
-    ...(fromDate || toDate
-      ? {
-          date: {
-            ...(fromDate ? { gte: fromDate } : {}),
-            ...(toDate ? { lte: toDate } : {})
+  const where = withDraftPlodListScope(
+    {
+      ...(clientId ? { clientId } : {}),
+      ...(projectId ? { projectId } : {}),
+      ...(rigId ? { rigId } : {}),
+      ...(approvalStatus ? { approvalStatus } : {}),
+      ...(fromDate || toDate
+        ? {
+            date: {
+              ...(fromDate ? { gte: fromDate } : {}),
+              ...(toDate ? { lte: toDate } : {})
+            }
           }
-        }
-      : {})
-  };
+        : {})
+    },
+    { userId: auth.session.userId, role: auth.session.role, approvalStatus }
+  );
 
   const reports = await prisma.drillReport.findMany({
     where,
