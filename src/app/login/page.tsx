@@ -9,6 +9,7 @@ import { getPermissionForPath } from "@/lib/auth/route-permissions";
 import { safeNextPath } from "@/lib/auth/safe-next-path";
 import type { UserRole } from "@/lib/types";
 import { useRole } from "@/components/layout/role-provider";
+import { sealOfflineDrillingData } from "@/lib/offline-seal-client";
 
 export default function LoginPage() {
   return (
@@ -55,6 +56,8 @@ function LoginContent() {
       try {
         const offlineOwner = localStorage.getItem("gf.offline-drilling.owner");
         if (offlineOwner && offlineOwner !== payload?.user?.id) {
+          // a different account signs in: seal via /offline-seal.mjs sealOfflineData()
+          await sealOfflineDrillingData();
           localStorage.removeItem("gf.offline-drilling.owner");
         }
       } catch { /* Storage can be disabled. */ }

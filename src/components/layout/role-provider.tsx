@@ -12,6 +12,7 @@ import {
 import { useRouter } from "next/navigation";
 
 import type { UserRole } from "@/lib/types";
+import { sealOfflineDrillingData } from "@/lib/offline-seal-client";
 
 type RoleContextUser = { id: string; name: string; email: string; role: UserRole };
 
@@ -151,6 +152,8 @@ export function RoleProvider({
   }, [loading]);
 
   const logout = useCallback(async () => {
+    // seals via /offline-seal.mjs sealOfflineData(): wipes cached rates and lists on this phone.
+    await sealOfflineDrillingData();
     await fetch("/api/auth/logout", {
       method: "POST",
       credentials: "include"
