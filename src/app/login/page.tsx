@@ -132,7 +132,7 @@ function LoginShell({
   if (challenge) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
-        <section className="w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 shadow-card">
+        <section className="w-full max-w-md gf-card">
           <AuthBrandHeader />
           <h1 className="font-display text-2xl text-ink-900">Two-step verification</h1>
           <p className="mt-1 text-sm text-ink-600">
@@ -175,7 +175,7 @@ function LoginShell({
   return (
     // data-app is the dev-server identity marker (scripts/dev-server.ts APP_IDENTITY_MARKER); keep them in step.
     <main data-app="gevro" className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
-      <section className="w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 shadow-card">
+      <section className="w-full max-w-md gf-card">
         <AuthBrandHeader />
         <h1 className="font-display text-2xl text-ink-900">Sign in</h1>
         <p className="mt-1 text-sm text-ink-600">

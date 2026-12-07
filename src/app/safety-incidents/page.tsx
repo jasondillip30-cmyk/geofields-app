@@ -79,7 +79,7 @@ export default function SafetyIncidentsPage() {
     if (selected) document.getElementById("safety-selected-case")?.focus();
   }, [selected]);
   return (
-    <main className="mx-auto max-w-5xl space-y-4 pb-6">
+    <main className="mx-auto max-w-5xl space-y-4 pb-6 md:space-y-6">
       <SafetyAreaNav current="incidents" />
       <header className="border-b border-slate-200 pb-3">
         <h2 className="text-xl font-semibold">Report an incident</h2>

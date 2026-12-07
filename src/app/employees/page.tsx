@@ -97,7 +97,7 @@ export default function EmployeesPage() {
   return (
     <AccessGate denyBehavior="redirect" permission="employees:view">
       <div className="gf-page-stack">
-        <section className="grid gap-3 md:grid-cols-4">
+        <section className="gf-grid-4">
           <MetricCard label="Total Employees" value={String(employees.length)} />
           <MetricCard label="Admins" value={String(employees.filter((employee) => employee.role === "ADMIN").length)} />
           <MetricCard label="Office Staff" value={String(employees.filter((employee) => employee.role === "OFFICE").length)} />

@@ -32,7 +32,7 @@ export function PlanSettingsCard() {
   if (hidden) return null;
 
   return (
-    <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
+    <div className="gf-card">
       <h2 className="font-display text-lg text-ink-900">Plan and trial</h2>
       <p className="mt-1 text-sm text-ink-600">Start a trial, request an invoice, or review invoice requests.</p>
       <Link className="mt-3 inline-block text-sm font-medium text-brand-700 underline" href="/choose-plan">Choose a plan</Link>

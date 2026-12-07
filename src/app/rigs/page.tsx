@@ -555,8 +555,9 @@ export default function RigsPage() {
           </Card>
         ) : (
           <>
-            <section className="grid gap-3 md:grid-cols-5">
+            <section className="grid grid-cols-2 gap-4 md:grid-cols-5">
               <MetricCard
+                className="col-span-2 md:col-span-1"
                 label={
                   statusFilter === "ALL"
                     ? isScoped

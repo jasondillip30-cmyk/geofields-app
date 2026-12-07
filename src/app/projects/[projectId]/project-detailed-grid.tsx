@@ -86,7 +86,7 @@ export function ProjectDetailedGrid({
     <div className="grid gap-[18px]" data-testid="project-detailed-grid">
       <div className={`grid gap-[18px] ${money ? "grid-cols-5" : "grid-cols-3"}`}>
         {kpis.map((kpi) => (
-          <div key={kpi.label} className="cl-card px-5 py-4">
+          <div key={kpi.label} className="cl-card p-4 md:p-6">
             <p className="cl-cap">{kpi.label}</p>
             <p className="cl-num mt-1 text-[26px] font-semibold leading-tight">{kpi.value}</p>
             {kpi.pill ? <span className={`cl-pill mt-1 ${kpi.pill.tone}`}>{kpi.pill.text}</span> : null}
@@ -95,7 +95,7 @@ export function ProjectDetailedGrid({
       </div>
 
       <div className={`grid gap-[18px] ${money ? "grid-cols-[1.5fr_1fr_1fr]" : "grid-cols-1"}`}>
-        <section className="cl-card p-6">
+        <section className="cl-card p-4 md:p-6">
           <h2 className="cl-h-title">Metres per week</h2>
           <p className="cl-sub mb-3">Approved drilling only</p>
           <ClearAreaChart values={week.values} height={170} label="Approved metres per week" emptyText="No approved drilling yet" />
@@ -109,7 +109,7 @@ export function ProjectDetailedGrid({
         </section>
         {money ? <BudgetCard summary={summary} failed={failed} /> : null}
         {money ? (
-          <section className="cl-card p-6">
+          <section className="cl-card p-4 md:p-6">
             <h2 className="cl-h-title">Expenses</h2>
             <p className="cl-sub">By category</p>
             {!summary ? (
@@ -134,7 +134,7 @@ export function ProjectDetailedGrid({
       </div>
 
       <div className="grid grid-cols-[1.5fr_1fr] gap-[18px]">
-        <section className="cl-card p-6">
+        <section className="cl-card p-4 md:p-6">
           <div className="flex items-center justify-between">
             <h2 className="cl-h-title">Recent drilling reports</h2>
             <Link href={reportsHref} className="cl-btn text">
@@ -170,7 +170,7 @@ export function ProjectDetailedGrid({
             <p className="cl-sub mt-4">No drilling reports yet</p>
           )}
         </section>
-        <section className="cl-card p-6">
+        <section className="cl-card p-4 md:p-6">
           <h2 className="cl-h-title">Holes</h2>
           <p className="cl-sub">Deepest point reached</p>
           {holes.length ? (
@@ -206,7 +206,7 @@ function BudgetCard({ summary, failed }: { summary: Summary | null; failed: bool
   const status = budgetStatusLine(health);
   const used = health?.budgetUsed;
   return (
-    <section className="cl-card p-6">
+    <section className="cl-card p-4 md:p-6">
       <div className="flex items-center justify-between gap-2">
         <h2 className="cl-h-title">Budget</h2>
         {status ? <span className={`cl-pill ${status.tone === "slate" ? "" : status.tone}`}>{status.label}</span> : null}

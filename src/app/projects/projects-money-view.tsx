@@ -25,7 +25,7 @@ export function ProjectMoneyMetricCards({
     <>
       {moneyVisible && density === "detailed" ? (
         <>
-        <section className="grid gap-3 md:grid-cols-4">
+        <section className="gf-grid-4">
           <MetricCard label={isScoped ? "Revenue (Scope)" : "Project Revenue"} value={formatCurrency(totals.revenue)} tone="good" />
           <MetricCard label={isScoped ? "Costs (Scope)" : "Project Costs"} value={formatCurrency(totals.cost)} tone="warn" />
           <MetricCard
@@ -43,7 +43,7 @@ export function ProjectMoneyMetricCards({
         </>
       ) : null}
       {!moneyVisible || density === "detailed" ? (
-        <section className="grid gap-3 md:grid-cols-4">
+        <section className="gf-grid-4">
           <MetricCard
             label={isScoped ? "Metres (scope)" : "Metres drilled"}
             value={formatNumber(totals.meters)}

@@ -34,7 +34,7 @@ export function landingFor(payload: VerifyPayload) {
 export function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
-      <section className="w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 shadow-card">
+      <section className="w-full max-w-md gf-card">
         <AuthBrandHeader />
         <h1 className="font-display text-2xl text-ink-900">{title}</h1>
         {children}

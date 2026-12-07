@@ -57,7 +57,7 @@ export default function ChooseCompanyPage() {
   const available = data?.memberships ?? [];
   return (
     <main className="flex min-h-screen items-center justify-center bg-app-gradient px-4">
-      <section className="w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 shadow-card">
+      <section className="w-full max-w-md gf-card">
         <AuthBrandHeader />
         <h1 className="font-display text-2xl text-ink-900">Choose a company</h1>
         {data && <p className="mt-1 text-sm text-ink-600">Signed in to {PRODUCT_NAME} as {data.account.email}.</p>}

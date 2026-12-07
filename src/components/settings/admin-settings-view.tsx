@@ -100,7 +100,7 @@ export function AdminSettingsView() {
   );
 
   return (
-    <div className="gf-page-stack mx-auto w-full max-w-2xl">
+    <div className="gf-page-stack">
       <Card title="Settings" subtitle="Changes apply to the next action. Past approvals and posted records are not changed.">
         {notice ? (
           <p role="status" className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -111,7 +111,7 @@ export function AdminSettingsView() {
           <p className="mb-3 text-sm text-ink-700">Settings are not ready yet. Everything uses the standard rules.</p>
         ) : null}
         {loading && rows.length === 0 ? <p className="text-sm text-ink-600">Loading settings...</p> : null}
-        <div className="space-y-4">
+        <div className="space-y-6">
           {GROUPS.map((group) => (
             <section key={group} aria-label={group} className="rounded-lg border border-slate-200">
               <h2 className="border-b border-slate-200 px-3 py-2 text-sm font-semibold text-ink-900">{group}</h2>

@@ -320,7 +320,7 @@ export default function ProjectsPage() {
                   const lastPlod = formatPlodDate(lastPlodByProject.get(row.project.id));
                   const active = row.project.status === "ACTIVE";
                   return (
-                    <article key={row.project.id} className="cl-card mt-3 px-5 py-[18px]">
+                    <article key={row.project.id} className="cl-card mt-4 p-4 md:p-6">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <Link href={`/projects/${row.project.id}`} className="cl-h-title cl-hit block">
@@ -416,7 +416,7 @@ export default function ProjectsPage() {
           </Card>
         ) : (
           <>
-            <section className="grid gap-3 md:grid-cols-3">
+            <section className="grid grid-cols-2 gap-4 md:grid-cols-3">
               <MetricCard
                 label={isScoped ? "Projects in Scope" : "Total Projects"}
                 value={String(projects.length)}
@@ -439,14 +439,14 @@ export default function ProjectsPage() {
             </AccessGate>
 
             {density === "simple" ? (
-              <section aria-label="Projects" data-testid="project-cards" className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              <section aria-label="Projects" data-testid="project-cards" className="gf-grid-3">
                 {loading ? <p className="text-sm text-ink-600">Loading projects...</p> : null}
                 {!loading && projectPerformanceRows.length === 0 ? <p className="text-sm text-ink-600">No projects yet.</p> : null}
                 {!loading
                   ? projectPerformanceRows.map((row, index) => {
                       const lastPlod = formatPlodDate(lastPlodByProject.get(row.project.id));
                       return (
-                        <article key={row.project.id} className="flex flex-col gap-3 rounded-card bg-white p-5 shadow-card">
+                        <article key={row.project.id} className="gf-card flex flex-col gap-4">
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
                               <Link href={`/projects/${row.project.id}`} className="relative -my-2 block truncate py-2 text-lg font-semibold text-clear-text">

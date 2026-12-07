@@ -312,7 +312,7 @@ async function RigProfilePage({
           </Link>
         </section>
 
-        <section className="grid gap-3 md:grid-cols-3 lg:grid-cols-6">
+        <section className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
           <MetricCard label="Status" value={rig.status} />
           <MetricCard label="Condition" value={rig.condition} />
           <MetricCard label="Condition Score" value={`${rig.conditionScore}/100`} />
@@ -342,7 +342,7 @@ async function RigProfilePage({
           ) : null}
         </section>
 
-        <section className="grid gap-5 lg:grid-cols-2">
+        <section className="gf-grid lg:grid-cols-2">
           <Card title="Operational Profile">
             <div className="space-y-2 text-sm text-ink-700">
               <p>Utilization rate: {formatPercent(utilization)}</p>

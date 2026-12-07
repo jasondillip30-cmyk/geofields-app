@@ -22,6 +22,10 @@
   --gf-link: #0071e3;
   --gf-card-radius: 18px;
   --gf-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
+  /* One spacing scale (8 / 16 / 24 / 40) for every card, grid and page stack. */
+  --gf-pad-card: 16px; /* phone card padding; 24px from 768px up (see .gf-card) */
+  --gf-gap: 16px; /* the one grid gap between cards */
+  --gf-gap-lg: 24px; /* the one gap between page sections from 768px up */
 }
 
 * {
@@ -90,16 +94,53 @@ a {
 }
 
 @layer components {
+  /* Spacing and card system: card 16/24, tile 16, grid gap 16, section gap 16/24. */
   .gf-page-stack {
-    @apply space-y-4 md:space-y-5;
+    @apply space-y-4 md:space-y-6;
+  }
+
+  .gf-card {
+    @apply min-w-0 rounded-card bg-white p-4 shadow-card md:p-6;
+  }
+
+  .gf-tile {
+    @apply min-w-0 rounded-card bg-white p-4 shadow-card;
+  }
+
+  .gf-grid {
+    @apply grid gap-4;
+  }
+
+  .gf-grid-2 {
+    @apply grid gap-4 md:grid-cols-2;
+  }
+
+  .gf-grid-3 {
+    @apply grid gap-4 sm:grid-cols-2 xl:grid-cols-3;
+  }
+
+  .gf-grid-4 {
+    @apply grid grid-cols-2 gap-4 xl:grid-cols-4;
+  }
+
+  /* Cards in one grid row share a height. */
+  .gf-grid-2 > *,
+  .gf-grid-3 > *,
+  .gf-grid-4 > * {
+    min-width: 0;
+  }
+
+  /* One width for form and settings pages. */
+  .gf-page-narrow {
+    @apply mx-auto w-full max-w-2xl;
   }
 
   .gf-page-header {
-    @apply rounded-card bg-white px-4 py-3.5 shadow-card md:px-5 md:py-4;
+    @apply rounded-card bg-white px-4 py-4 shadow-card md:px-6;
   }
 
   .gf-section {
-    @apply space-y-2.5;
+    @apply space-y-3;
   }
 
   .gf-section-heading {
@@ -118,12 +159,13 @@ a {
     @apply text-xs leading-4 text-slate-600;
   }
 
+  /* Number tiles sit two across on a phone (a shorter page) and four across on a laptop. */
   .gf-kpi-grid-primary {
-    @apply grid gap-3 sm:grid-cols-2 xl:grid-cols-4;
+    @apply grid grid-cols-2 gap-4 xl:grid-cols-4;
   }
 
   .gf-kpi-grid-secondary {
-    @apply grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4;
+    @apply grid grid-cols-2 gap-4 xl:grid-cols-4;
   }
 
   .gf-chart-grid {

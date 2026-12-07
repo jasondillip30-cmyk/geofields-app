@@ -42,7 +42,7 @@ export function Card({ title, subtitle, children, className, action, onClick, cl
   return (
     <section
       className={cn(
-        "min-w-0 rounded-card bg-white p-4 shadow-card md:p-5 lg:p-6",
+        "gf-card",
         interactive &&
           "group cursor-pointer transition-shadow duration-200 ease-out hover:shadow-[0_2px_4px_rgba(0,0,0,0.06),0_14px_32px_rgba(0,0,0,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-link",
         className
@@ -96,6 +96,8 @@ interface MetricCardProps {
   disabled?: boolean;
   ctaLabel?: string;
   ctaVariant?: "label" | "icon" | "none";
+  /** Layout-only extras for the tile (for example a phone-only hide). */
+  className?: string;
 }
 
 const toneClass: Record<NonNullable<MetricCardProps["tone"]>, string> = {
@@ -113,13 +115,14 @@ export function MetricCard({
   href,
   disabled = false,
   ctaLabel = "View details",
-  ctaVariant = "icon"
+  ctaVariant = "icon",
+  className
 }: MetricCardProps) {
   const interactive = Boolean(href) && !disabled;
   const content = (
     <>
       <p className="break-words text-[13px] font-semibold uppercase tracking-wide text-slate-600 sm:text-xs">{label}</p>
-      <p className="mt-1.5 text-[1.9rem] font-semibold tabular-nums tracking-tight text-ink-900">{value}</p>
+      <p className="mt-1.5 break-words text-2xl font-semibold tabular-nums tracking-tight text-ink-900 sm:text-[1.9rem]">{value}</p>
       {change && <p className={cn("mt-2 text-sm font-medium", toneClass[tone])}>{change}</p>}
       {!interactive && href && (
         <p className={cn("mt-3 text-xs font-medium", interactive ? "text-brand-700" : "text-slate-400")}>
@@ -137,7 +140,7 @@ export function MetricCard({
     return (
       <Link
         href={href}
-        className="group relative block cursor-pointer rounded-card bg-white p-4 shadow-card transition-shadow duration-200 ease-out hover:shadow-[0_2px_4px_rgba(0,0,0,0.06),0_14px_32px_rgba(0,0,0,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-link sm:p-5"
+        className={cn("gf-tile group relative block cursor-pointer transition-shadow duration-200 ease-out hover:shadow-[0_2px_4px_rgba(0,0,0,0.06),0_14px_32px_rgba(0,0,0,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-link", className)}
       >
         {ctaVariant === "icon" && (
           <>
@@ -156,7 +159,7 @@ export function MetricCard({
   }
 
   return (
-    <div className={cn("rounded-card bg-white p-4 shadow-card sm:p-5", href && "opacity-75")}>
+    <div className={cn("gf-tile", href && "opacity-75", className)}>
       {content}
     </div>
   );

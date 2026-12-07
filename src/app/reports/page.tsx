@@ -349,7 +349,7 @@ function ScopedReports({ filters, query }: { filters: AnalyticsFilters; query: s
           <>
             <section className="gf-section" aria-labelledby="report-comparisons">
               <h2 id="report-comparisons" className="text-lg font-semibold text-ink-900">Costs and profitability</h2>
-              <div className="grid items-start gap-4 xl:grid-cols-3">
+              <div className="gf-grid xl:grid-cols-3">
                 <ReportComparison title="Expenses by Category" available={summary.availability.expenseCategoryBreakdown}
                   columns={["Category", "Amount"]}
                   rows={summary.reports.expensesByCategory.map(({ id, name, amount }) => ({ id, label: name, amount }))}
@@ -366,7 +366,7 @@ function ScopedReports({ filters, query }: { filters: AnalyticsFilters; query: s
             </section>
 
             <ReportDisclosure title="Revenue breakdowns" hint="By client, project, and rig">
-              <div className="grid items-start gap-4 xl:grid-cols-3">
+              <div className="gf-grid xl:grid-cols-3">
                 {([
                   ["Client", summary.reports.revenueByClient],
                   ["Project", summary.reports.revenueByProject],
@@ -380,7 +380,7 @@ function ScopedReports({ filters, query }: { filters: AnalyticsFilters; query: s
               </div>
             </ReportDisclosure>
             <ReportDisclosure title="Activity summaries" hint="Daily, weekly, monthly, and operational figures">
-              <div className="grid gap-4 xl:grid-cols-2">
+              <div className="gf-grid xl:grid-cols-2">
                 <Card title="Daily Summary">
                   {summary.availability.dailySummary ? (
                     <DataTable columns={["Metric", "Value"]} rows={[

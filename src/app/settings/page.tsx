@@ -11,17 +11,14 @@ import { isCompanyPlansEnabled } from "@/lib/feature-flags";
 export default function SettingsPage() {
   return (
     <AccessGate denyBehavior="redirect" permission="settings:manage">
-      <div className="mb-6">
+      {/* One card width for the whole page (the gf-page-narrow column) and one 24px gap between sections. */}
+      <div className="gf-page-stack gf-page-narrow">
         <CompanyProfilePanel />
-      </div>
-      <AdminSettingsView />
-      <div className="mt-6">
+        <AdminSettingsView />
         <CostVisibilityPanel />
-      </div>
-      <div className="mt-6">
         <StepDownPanel />
+        {isCompanyPlansEnabled() ? <PlanSettingsCard /> : null}
       </div>
-      {isCompanyPlansEnabled() ? <PlanSettingsCard /> : null}
     </AccessGate>
   );
 }

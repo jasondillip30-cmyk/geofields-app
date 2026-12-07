@@ -122,12 +122,12 @@ export function SpendingProfitPageClient() {
   return (
     <AccessGate denyBehavior="redirect"
       permission="finance:view"
-      fallback={<p className="cl-card p-5 text-[15px]">Profit is for finance roles only.</p>}
+      fallback={<p className="cl-card p-4 md:p-6 text-[15px]">Profit is for finance roles only.</p>}
     >
       {!scopeProjectId ? (
         <>
           <ClearPageHeader title="Profit" sub={areaLabel} />
-          <div className="cl-card p-6">
+          <div className="cl-card p-4 md:p-6">
             <p className="text-[15px] text-clear-muted">Profit is shown one project at a time.</p>
             <Link href="/projects" className="cl-btn mt-4">
               Choose a project
@@ -137,7 +137,7 @@ export function SpendingProfitPageClient() {
       ) : loadFailed && !loading ? (
         <>
           <ClearPageHeader title="Profit" sub={project?.name ?? areaLabel} />
-          <div className="cl-card p-6">
+          <div className="cl-card p-4 md:p-6">
             <p className="text-[15px] text-clear-muted">Profit could not be loaded just now. Try again in a moment.</p>
             <button type="button" className="cl-btn grey mt-4" onClick={() => void load()}>
               Try again
@@ -150,7 +150,7 @@ export function SpendingProfitPageClient() {
             <ClearPageHeader title="Profit" sub={loading && !project ? "Loading..." : sub} />
             <ProfitKpis revenue={totals.totalRevenue} expenses={totals.totalExpenses} profit={totals.totalProfit} margin={margin} />
             {density === "detailed" ? null : (
-              <section data-testid="profit-simple" className="cl-card mt-[18px] flex gap-12 px-7 py-[26px]">
+              <section data-testid="profit-simple" className="cl-card mt-4 flex gap-12 p-4 md:p-6">
                 <div className="min-w-0 flex-1">
                   <div className="cl-h-title">Where the money went</div>
                   <div className="cl-sub mb-1.5">Expenses by category</div>
@@ -173,7 +173,7 @@ export function SpendingProfitPageClient() {
             {density === "detailed" ? (
               <section data-testid="profit-detailed">
                 <div className="mt-[18px] grid grid-cols-[2fr_1fr] gap-[18px]">
-                  <div className="cl-card px-6 py-[22px]">
+                  <div className="cl-card p-4 md:p-6">
                     <div className="flex items-center justify-between">
                       <div className="cl-h-title">Profit by month</div>
                       <div className="cl-seg" role="radiogroup" aria-label="Group profit by">
@@ -193,7 +193,7 @@ export function SpendingProfitPageClient() {
                       ))}
                     </div>
                   </div>
-                  <div className="cl-card px-6 py-[22px]">
+                  <div className="cl-card p-4 md:p-6">
                     <div className="cl-h-title">Expenses by category</div>
                     {categories.length === 0 ? (
                       <p className="cl-sub mt-3">No expenses recorded yet.</p>
@@ -213,7 +213,7 @@ export function SpendingProfitPageClient() {
                   </div>
                 </div>
                 <div className="mt-[18px] grid grid-cols-3 gap-[18px]">
-                  <div className="cl-card px-6 py-[22px]">
+                  <div className="cl-card p-4 md:p-6">
                     <div className="cl-h-title">Revenue vs expenses</div>
                     <div className="mt-2.5">
                       <ClearBarsChart a={monthly.map((p) => p.revenue)} b={monthly.map((p) => p.expenses)} labels={monthly.map((p) => p.label)} />
@@ -227,7 +227,7 @@ export function SpendingProfitPageClient() {
                       </span>
                     </div>
                   </div>
-                  <div className="cl-card px-6 py-[22px]">
+                  <div className="cl-card p-4 md:p-6">
                     <div className="cl-h-title">Largest expense lines</div>
                     {lines.length === 0 ? <p className="cl-sub mt-3">No expense lines yet.</p> : null}
                     {lines.map((line) => (
@@ -242,7 +242,7 @@ export function SpendingProfitPageClient() {
                       </div>
                     ))}
                   </div>
-                  <div className="cl-card px-6 py-[22px]">
+                  <div className="cl-card p-4 md:p-6">
                     <div className="cl-h-title">Budget health</div>
                     {health && health.budget > 0 ? (
                       <>
@@ -287,7 +287,7 @@ export function SpendingProfitPageClient() {
               ) : null}
             </div>
             <h1 className="cl-h-large mb-3.5 mt-0.5">Profit</h1>
-            <div className="cl-card p-[22px]" data-testid="profit-hero">
+            <div className="cl-card p-4 md:p-6" data-testid="profit-hero">
               <div className="cl-cap">Profit</div>
               <div className="cl-num my-1 text-[46px] font-semibold leading-tight tracking-[-0.03em]">{formatCurrency(totals.totalProfit)}</div>
               {margin !== null ? <span className={`cl-pill ${marginTone(margin)}`}>{margin.toFixed(1)}% margin</span> : null}
@@ -302,7 +302,7 @@ export function SpendingProfitPageClient() {
                 </div>
               </div>
             </div>
-            <div className="cl-card mt-3.5 p-5">
+            <div className="cl-card mt-4 p-4 md:p-6">
               <div className="cl-h-title">Where the money went</div>
               {categories.length === 0 ? <p className="cl-sub mt-3">No expenses recorded for this project yet.</p> : null}
               {categories.map((row, index) => (

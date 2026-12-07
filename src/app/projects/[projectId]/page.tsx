@@ -175,7 +175,7 @@ async function ProjectWorkspacePage({
         </AccessGate>
       ) : (
         <>
-          <section aria-label="Metres drilled" data-testid="project-metres-card" className="cl-card p-6">
+          <section aria-label="Metres drilled" data-testid="project-metres-card" className="cl-card p-4 md:p-6">
             <p className="cl-cap">Metres drilled</p>
             <p className="cl-num mt-1 text-[40px] font-semibold leading-tight">{formatNumber(metres)} m</p>
             <p className="cl-sub mt-1">{formatNumber(approvedCount)} approved report{approvedCount === 1 ? "" : "s"} · {hours.toFixed(1)} hours</p>
@@ -203,7 +203,7 @@ async function ProjectWorkspacePage({
         rigs={rigs}
         reportsHref={drillingReportsHref}
       />
-      <details className="cl-card p-5">
+      <details className="cl-card p-4 md:p-6">
         <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">More details</summary>
         <div className="mt-4 grid gap-4">
           <AccessGate permission="drilling:view">
