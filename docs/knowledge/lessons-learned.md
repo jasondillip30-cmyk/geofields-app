@@ -21,6 +21,7 @@ Each entry: what went wrong, the fix, and the prevention measure. Add new entrie
 | L-09 | 2 Dec | "Atlas" meant the coordinator in old docs and the CFO later. | Renamed: Frankie is coordinator, Atlas is CFO only. | One name per role, everywhere. |
 | L-10 | 1–6 Dec | Decisions were spread over chats, `DECISIONS.md`, `JASON-RULES.md` and memory. Some were only in Frankie's main chat. | This knowledge base (GEV-74). | Daily capture into the Decision Register with quotes. |
 | L-11 | 7 Dec | An agent's "founder go-ahead" was treated as recorded before the words were in JASON-RULES or the Decision Register (Forge cited a 3:15 AM go-ahead for `195e4bf`; Sentinel could not find it). | Recorded as D-135. | Treat an agent's "founder go-ahead" as unconfirmed until the words are in JASON-RULES or the Register. |
+| L-12 | 7 Dec | The F-L8 question put to Jason called it the "client rates list (finance)", but F-L8 is GET /api/safety-incidents/rates (LTIFR/TRIFR injury rates), on the launch line only, not on main. His "finance roles only" answer (D-127) therefore rests on a mislabelled question (D-136). | P-34 F-L8 reopened; GEV-84 on hold pending re-confirmation. | Before asking the founder about a QA finding, read the finding's source (route, file) and describe it in plain words that match the actual thing. |
 
 ## Technical lessons
 
