@@ -1,6 +1,6 @@
 import { getScopedKpiHelper, getScopedKpiValue } from "@/components/layout/analytics-empty-state";
 import type { StatStripItem } from "@/components/ui/stat-strip";
-import { formatNumber } from "@/lib/utils";
+import { formatNumber, formatStripCurrency } from "@/lib/utils";
 
 import type { DashboardFinancialKpis } from "./company-dashboard-helpers";
 import type { DashboardSummary } from "./company-dashboard-types";
@@ -22,7 +22,13 @@ export function overviewMoneyStripItems({
   const { hidden, revenue, expenses, profit, margin } = financialKpis;
   const suffix = hasScopeFilters ? " (Scope)" : "";
   const note = getScopedKpiHelper(undefined, isFilteredEmpty);
-  const moneyValue = (value: string) => hidden ? value : getScopedKpiValue(value, isFilteredEmpty);
+  const moneyValue = (value: string, amount: number | undefined) => {
+    if (hidden) return { value };
+    if (!isFilteredEmpty && typeof amount === "number" && Number.isFinite(amount)) {
+      return formatStripCurrency(amount);
+    }
+    return { value: getScopedKpiValue(value, isFilteredEmpty) };
+  };
   const spendingHref = hidden ? undefined : buildHref("/spending");
 
   return [
@@ -34,21 +40,21 @@ export function overviewMoneyStripItems({
     },
     {
       label: `Revenue${suffix}`,
-      value: moneyValue(revenue),
+      ...moneyValue(revenue, snapshot?.totalRevenue),
       tone: hidden ? "neutral" : "good",
       href: spendingHref,
       note
     },
     {
       label: `Expenses${suffix}`,
-      value: moneyValue(expenses),
+      ...moneyValue(expenses, snapshot?.totalExpenses),
       tone: hidden ? "neutral" : "warn",
       href: spendingHref,
       note
     },
     {
       label: `Profit${suffix}`,
-      value: moneyValue(profit),
+      ...moneyValue(profit, snapshot?.grossProfit),
       tone: hidden ? "neutral" : financialKpis.profitTone,
       href: hidden ? undefined : buildHref("/spending/profit"),
       note,

@@ -1,5 +1,5 @@
 import type { StatStripItem } from "@/components/ui/stat-strip";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, formatStripCurrency } from "@/lib/utils";
 
 const HIDDEN = "Hidden";
 
@@ -24,21 +24,25 @@ export function reportMarginText(value: unknown): string {
 
 export function reportTotalsItems(totals: ReportMoneyTotals, showTotals: boolean): StatStripItem[] {
   const { totalRevenue, totalExpenses, grossProfit, profitMarginPercent } = totals;
+  const moneyValue = (amount: unknown) => {
+    if (!showTotals) return { value: "-" };
+    return isReportMoneyNumber(amount) ? formatStripCurrency(amount) : { value: HIDDEN };
+  };
 
   return [
     {
       label: "Revenue",
-      value: showTotals ? reportMoneyText(totalRevenue) : "-",
+      ...moneyValue(totalRevenue),
       tone: showTotals && isReportMoneyNumber(totalRevenue) ? "good" : undefined,
     },
     {
       label: "Expenses",
-      value: showTotals ? reportMoneyText(totalExpenses) : "-",
+      ...moneyValue(totalExpenses),
       tone: showTotals && isReportMoneyNumber(totalExpenses) ? "warn" : undefined,
     },
     {
       label: "Gross profit",
-      value: showTotals ? reportMoneyText(grossProfit) : "-",
+      ...moneyValue(grossProfit),
       tone: showTotals && isReportMoneyNumber(grossProfit) ? (grossProfit >= 0 ? "good" : "danger") : undefined,
     },
     {

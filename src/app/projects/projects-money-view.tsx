@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { StatStripItem } from "@/components/ui/stat-strip";
-import { formatCurrency, formatNumber } from "@/lib/utils";
+import { formatCurrency, formatNumber, formatStripCurrency } from "@/lib/utils";
 
 export type ProjectMoneyTotals = { revenue: number; cost: number; profit: number; meters: number; margin: number };
 
@@ -36,11 +36,11 @@ export function projectStripItems({
 
   if (showMoney) {
     items.push(
-      { label: `Revenue${suffix}`, value: formatCurrency(totals.revenue) },
-      { label: `Costs${suffix}`, value: formatCurrency(totals.cost) },
+      { label: `Revenue${suffix}`, ...formatStripCurrency(totals.revenue) },
+      { label: `Costs${suffix}`, ...formatStripCurrency(totals.cost) },
       {
         label: `Profit${suffix}`,
-        value: formatCurrency(totals.profit),
+        ...formatStripCurrency(totals.profit),
         tone: totals.profit < 0 ? "danger" : undefined,
         chip: `${totals.margin.toFixed(1)}% margin`,
       },
@@ -55,7 +55,7 @@ export function projectStripItems({
   if (showMoney && typeof unassignedCost === "number") {
     items.push({
       label: "Unassigned",
-      value: formatCurrency(unassignedCost),
+      ...formatStripCurrency(unassignedCost),
       note: "not linked to a project",
     });
   }

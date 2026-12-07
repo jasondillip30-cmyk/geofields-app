@@ -11,7 +11,6 @@ import { formatCurrency } from "../src/lib/utils";
 
 const dashboard = readFileSync("src/components/dashboard/company-dashboard-content.tsx", "utf8");
 const projectsPage = readFileSync("src/app/projects/page.tsx", "utf8");
-const moneyView = readFileSync("src/app/projects/projects-money-view.tsx", "utf8");
 
 assert.match(
   dashboard,
@@ -27,12 +26,6 @@ assert.match(
   dashboard,
   /!financialKpis\.hidden \? \([\s\S]*Expenses include all recognized spend/,
   "Overview note is hidden when costs are hidden"
-);
-
-assert.match(
-  moneyView,
-  /label: "Unassigned",\s+value: formatCurrency\(unassignedCost\),\s+note: "not linked to a project",/,
-  "Unassigned formats the already-returned amount and explains what it covers"
 );
 
 const costsNote = "Costs cover only spend linked to these projects. Stock and unlinked spend show under Expenses.";
@@ -57,6 +50,7 @@ for (const moneyVisible of [true, false]) {
       assert.deepEqual(unassigned, {
         label: "Unassigned",
         value: formatCurrency(unassignedCost),
+        fullValue: formatCurrency(unassignedCost),
         note: "not linked to a project",
       });
       assert.ok(note.includes(costsNote), "Projects explains linked spend and where to find stock and unlinked spend");

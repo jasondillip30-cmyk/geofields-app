@@ -9,6 +9,7 @@ export type StatStripItem = {
   key?: string;
   label: string;
   value: string;
+  fullValue?: string;
   note?: string;
   noteTone?: "neutral" | "good" | "warn" | "danger";
   chip?: string;
@@ -28,7 +29,7 @@ type StatStripProps = {
 };
 
 function StatCell({ item }: { item: StatStripItem }) {
-  const { label, value, note, noteTone, chip, tone, href, hero } = item;
+  const { label, value, fullValue, note, noteTone, chip, tone, href, hero } = item;
   const cellProps = {
     className: cn("gf-strip-cell", hero && "gf-strip-hero"),
     "data-stat-cell": "",
@@ -37,7 +38,12 @@ function StatCell({ item }: { item: StatStripItem }) {
     <>
       <span className="gf-strip-label" data-stat-label>{label}</span>
       <span className="gf-strip-reading">
-        <span className={cn("gf-strip-value", tone === "danger" && "gf-strip-value-danger")} data-stat-value>
+        <span
+          className={cn("gf-strip-value", tone === "danger" && "gf-strip-value-danger")}
+          data-stat-value
+          title={fullValue}
+          aria-label={fullValue}
+        >
           {value}
         </span>
         {chip && <span className="gf-strip-chip">{chip}</span>}
