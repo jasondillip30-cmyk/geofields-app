@@ -7,53 +7,50 @@ import { AccessGate } from "@/components/layout/access-gate";
 import { useAnalyticsFilters, type AnalyticsFilters } from "@/components/layout/analytics-filters-provider";
 import { FilterScopeBanner } from "@/components/layout/filter-scope-banner";
 import { RankedAmountBars } from "@/components/charts/ranked-amount-bars";
-import { Card, MetricCard } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { SectionHeader } from "@/components/ui/section-header";
+import { StatStrip } from "@/components/ui/stat-strip";
 import { DataTable } from "@/components/ui/table";
-import { formatCurrency, formatNumber } from "@/lib/utils";
+import { formatNumber } from "@/lib/utils";
+import { isReportMoneyNumber, reportMoneyText, reportProfitabilityRow, reportTotalsItems, type ReportMoneyTotals } from "./report-money";
 
 interface RevenueAggregate {
   id: string;
   name: string;
-  revenue: number;
+  revenue: unknown;
 }
 
 interface ExpenseAggregate {
   id: string;
   name: string;
-  amount: number;
+  amount: unknown;
 }
 
 interface ProfitabilityAggregate {
   id: string;
   name: string;
-  revenue: number;
-  expenses: number;
-  profit: number;
-  marginPercent: number | null;
+  revenue: unknown;
+  expenses: unknown;
+  profit: unknown;
+  marginPercent: unknown;
 }
 
 interface SummaryReportPayload {
-  totals: {
-    totalRevenue: number;
-    totalExpenses: number;
-    grossProfit: number;
-    profitMarginPercent: number | null;
-  };
+  totals: ReportMoneyTotals;
   summaries: {
     daily: {
       projectsWorked: number;
       rigsUsed: number;
       metersDrilled: number;
-      revenue: number;
-      expenses: number;
+      revenue: unknown;
+      expenses: unknown;
       issuesReported: number;
     };
     weekly: {
       metersDrilled: number;
-      revenue: number;
-      expenses: number;
-      profit: number;
+      revenue: unknown;
+      expenses: unknown;
+      profit: unknown;
       mostUsedRig: string;
       highestRevenueRig: string;
       highestExpenseRig: string;
@@ -61,9 +58,9 @@ interface SummaryReportPayload {
     };
     monthly: {
       metersDrilled: number;
-      revenue: number;
-      expenses: number;
-      profit: number;
+      revenue: unknown;
+      expenses: unknown;
+      profit: unknown;
     };
   };
   executive: {
@@ -108,9 +105,9 @@ interface SummaryReportPayload {
 
 const emptySummary: SummaryReportPayload = {
   totals: {
-    totalRevenue: 0,
-    totalExpenses: 0,
-    grossProfit: 0,
+    totalRevenue: null,
+    totalExpenses: null,
+    grossProfit: null,
     profitMarginPercent: null
   },
   summaries: {
@@ -118,15 +115,15 @@ const emptySummary: SummaryReportPayload = {
       projectsWorked: 0,
       rigsUsed: 0,
       metersDrilled: 0,
-      revenue: 0,
-      expenses: 0,
+      revenue: null,
+      expenses: null,
       issuesReported: 0
     },
     weekly: {
       metersDrilled: 0,
-      revenue: 0,
-      expenses: 0,
-      profit: 0,
+      revenue: null,
+      expenses: null,
+      profit: null,
       mostUsedRig: "No data in filters",
       highestRevenueRig: "No data in filters",
       highestExpenseRig: "No data in filters",
@@ -134,9 +131,9 @@ const emptySummary: SummaryReportPayload = {
     },
     monthly: {
       metersDrilled: 0,
-      revenue: 0,
-      expenses: 0,
-      profit: 0
+      revenue: null,
+      expenses: null,
+      profit: null
     }
   },
   executive: {
@@ -289,19 +286,10 @@ function ScopedReports({ filters, query }: { filters: AnalyticsFilters; query: s
   }, [summary.dataQuality, summary.executive]);
 
   const renderRevenueRows = (entries: RevenueAggregate[]) =>
-    entries.map((entry) => [entry.name, formatCurrency(entry.revenue)]);
+    entries.map((entry) => [entry.name, reportMoneyText(entry.revenue)]);
 
   const renderExpenseRows = (entries: ExpenseAggregate[]) =>
-    entries.map((entry) => [entry.name, formatCurrency(entry.amount)]);
-
-  const renderProfitabilityRows = (entries: ProfitabilityAggregate[]) =>
-    entries.map((entry) => [
-      entry.name,
-      formatCurrency(entry.revenue),
-      formatCurrency(entry.expenses),
-      formatCurrency(entry.profit),
-      entry.marginPercent === null ? "-" : `${entry.marginPercent.toFixed(1)}%`
-    ]);
+    entries.map((entry) => [entry.name, reportMoneyText(entry.amount)]);
 
   const projectScoped = filters.projectId !== "all";
   const projectName = summary.reports.projectProfitability.find((entry) => entry.id === filters.projectId)?.name;
@@ -327,22 +315,11 @@ function ScopedReports({ filters, query }: { filters: AnalyticsFilters; query: s
               </button>
             }
           />
-          <div className="gf-kpi-grid-primary">
-            <MetricCard label="Revenue" value={showTotals ? formatCurrency(summary.totals.totalRevenue) : "-"} tone="good" />
-            <MetricCard label="Expenses" value={showTotals ? formatCurrency(summary.totals.totalExpenses) : "-"} tone="warn" />
-            <MetricCard
-              label="Gross Profit"
-              value={showTotals ? formatCurrency(summary.totals.grossProfit) : "-"}
-              tone={summary.totals.grossProfit >= 0 ? "good" : "danger"}
-            />
-            <MetricCard
-              label="Profit Margin"
-              value={!showTotals || summary.totals.profitMarginPercent === null ? "-" : `${summary.totals.profitMarginPercent.toFixed(1)}%`}
-              tone={
-                summary.totals.profitMarginPercent === null ? "neutral" : summary.totals.profitMarginPercent >= 0 ? "good" : "danger"
-              }
-            />
-          </div>
+          <StatStrip
+            ariaLabel="Report totals"
+            phoneCols={2}
+            items={reportTotalsItems(summary.totals, showTotals)}
+          />
         </section>
 
         {showTotals && (
@@ -357,11 +334,11 @@ function ScopedReports({ filters, query }: { filters: AnalyticsFilters; query: s
                 <ReportComparison title="Project Profitability" available={summary.availability.projectProfitability}
                   columns={["Project", "Revenue", "Expenses", "Profit", "Margin"]}
                   rows={summary.reports.projectProfitability.map(({ id, name, profit }) => ({ id, label: name, amount: profit }))}
-                  details={renderProfitabilityRows(summary.reports.projectProfitability)} profit />
+                  details={summary.reports.projectProfitability.map(reportProfitabilityRow)} profit />
                 <ReportComparison title="Rig Profitability" available={summary.availability.rigProfitability}
                   columns={["Rig", "Revenue", "Expenses", "Profit", "Margin"]}
                   rows={summary.reports.rigProfitability.map(({ id, name, profit }) => ({ id, label: name, amount: profit }))}
-                  details={renderProfitabilityRows(summary.reports.rigProfitability)} profit />
+                  details={summary.reports.rigProfitability.map(reportProfitabilityRow)} profit />
               </div>
             </section>
 
@@ -387,8 +364,8 @@ function ScopedReports({ filters, query }: { filters: AnalyticsFilters; query: s
                       ["Projects worked today", String(summary.summaries.daily.projectsWorked)],
                       ["Rigs used today", String(summary.summaries.daily.rigsUsed)],
                       ["Metres drilled", formatNumber(summary.summaries.daily.metersDrilled)],
-                      ["Revenue (recognized)", formatCurrency(summary.summaries.daily.revenue)],
-                      ["Expenses (recognized)", formatCurrency(summary.summaries.daily.expenses)],
+                      ["Revenue (recognized)", reportMoneyText(summary.summaries.daily.revenue)],
+                      ["Expenses (recognized)", reportMoneyText(summary.summaries.daily.expenses)],
                       ["Issues reported", String(summary.summaries.daily.issuesReported)]
                     ]} />
                   ) : <p className="gf-empty-state">Daily summary is unavailable.</p>}
@@ -397,9 +374,9 @@ function ScopedReports({ filters, query }: { filters: AnalyticsFilters; query: s
                   {summary.availability.weeklyMonthlySummary ? (
                     <DataTable columns={["Metric", "Weekly", "Monthly"]} rows={[
                       ["Metres drilled", formatNumber(summary.summaries.weekly.metersDrilled), formatNumber(summary.summaries.monthly.metersDrilled)],
-                      ["Revenue (recognized)", formatCurrency(summary.summaries.weekly.revenue), formatCurrency(summary.summaries.monthly.revenue)],
-                      ["Expenses (recognized)", formatCurrency(summary.summaries.weekly.expenses), formatCurrency(summary.summaries.monthly.expenses)],
-                      ["Profit", formatCurrency(summary.summaries.weekly.profit), formatCurrency(summary.summaries.monthly.profit)],
+                      ["Revenue (recognized)", reportMoneyText(summary.summaries.weekly.revenue), reportMoneyText(summary.summaries.monthly.revenue)],
+                      ["Expenses (recognized)", reportMoneyText(summary.summaries.weekly.expenses), reportMoneyText(summary.summaries.monthly.expenses)],
+                      ["Profit", reportMoneyText(summary.summaries.weekly.profit), reportMoneyText(summary.summaries.monthly.profit)],
                       ["Most used rig", summary.summaries.weekly.mostUsedRig, "-"],
                       ["Highest revenue rig", summary.summaries.weekly.highestRevenueRig, "-"],
                       ["Highest expense rig", summary.summaries.weekly.highestExpenseRig, "-"],
@@ -494,18 +471,22 @@ function ReportComparison({ title, available, columns, rows, details, profit = f
   title: string;
   available: boolean;
   columns: string[];
-  rows: Array<{ id: string; label: string; amount: number }>;
+  rows: Array<{ id: string; label: string; amount: unknown }>;
   details: string[][];
   profit?: boolean;
 }) {
+  const chartRows = rows.filter((row): row is typeof row & { amount: number } => isReportMoneyNumber(row.amount));
+
   return (
     <Card title={title}>
       {!available ? <p className="gf-empty-state">This breakdown is unavailable in this scope.</p>
         : rows.length === 0 ? <p className="gf-empty-state">No recorded data in this scope.</p>
           : (
             <div className="space-y-4">
-              <RankedAmountBars rows={rows} label={title} limit={5} signed={profit}
-                positive={profit ? "Profits" : "Amounts"} negative={profit ? "Losses" : undefined} />
+              {chartRows.length > 0 && (
+                <RankedAmountBars rows={chartRows} label={title} limit={5} signed={profit}
+                  positive={profit ? "Profits" : "Amounts"} negative={profit ? "Losses" : undefined} />
+              )}
               <ReportDisclosure title="View details" hint={`${rows.length} ${rows.length === 1 ? "row" : "rows"}`}>
                 <DataTable columns={columns} rows={details} compact />
               </ReportDisclosure>

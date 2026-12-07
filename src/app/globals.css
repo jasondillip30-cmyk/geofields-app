@@ -107,6 +107,180 @@ a {
     @apply min-w-0 rounded-card bg-white p-4 shadow-card;
   }
 
+  .gf-strip-card {
+    @apply min-w-0 rounded-2xl bg-white shadow-card;
+  }
+
+  .gf-strip-grid {
+    --gf-strip-column-min: 9rem;
+    --gf-strip-value-size: 26px;
+    @apply grid grid-cols-2 gap-px overflow-hidden p-0;
+  }
+
+  .gf-strip-small {
+    --gf-strip-column-min: 8rem;
+    --gf-strip-value-size: 21px;
+  }
+
+  .gf-strip-cell {
+    @apply relative flex min-h-11 min-w-0 flex-col px-3 py-2.5 md:px-5 md:py-4;
+  }
+
+  /* The card clips the dividers on its top and left edges. */
+  .gf-strip-cell::before {
+    @apply pointer-events-none absolute inset-0 -left-px -top-px border-l border-t border-[#ededf0] content-[''];
+  }
+
+  a.gf-strip-cell:focus-visible {
+    @apply z-10 ring-inset ring-offset-0;
+  }
+
+  .gf-strip-small .gf-strip-cell {
+    @apply md:px-[18px] md:py-3;
+  }
+
+  .gf-strip-label {
+    @apply text-[13px] font-medium text-ink-600 [overflow-wrap:anywhere];
+  }
+
+  .gf-strip-reading {
+    @apply flex min-w-0 flex-col items-start;
+  }
+
+  .gf-strip-value {
+    @apply whitespace-nowrap text-[length:var(--gf-strip-value-size)] font-semibold leading-tight tabular-nums text-ink-900;
+  }
+
+  .gf-strip-value-danger {
+    @apply text-[#d70015];
+  }
+
+  .gf-strip-note {
+    @apply flex min-h-[18px] items-start gap-1.5 text-[13px] text-ink-600 [overflow-wrap:anywhere];
+  }
+
+  .gf-strip-note[data-note-tone="good"] {
+    @apply text-[#248a3d];
+  }
+
+  .gf-strip-note[data-note-tone="warn"] {
+    @apply text-[#b25000];
+  }
+
+  .gf-strip-note[data-note-tone="danger"] {
+    @apply text-[#d70015];
+  }
+
+  .gf-strip-note-dot {
+    @apply mt-1.5 size-1.5 shrink-0 rounded-full bg-[#d70015];
+  }
+
+  .gf-strip-chip {
+    /* Keep the chip at 12px through the global mobile text-xs override. */
+    @apply max-w-full whitespace-nowrap rounded-full bg-[#e6f7eb] px-1.5 py-0.5 text-xs/4 font-medium text-[#1f8a3b] md:px-2;
+  }
+
+  @screen md {
+    .gf-strip-grid {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--gf-strip-column-min)), 1fr));
+    }
+  }
+
+  @media not all and (min-width: theme("screens.md")) {
+    .gf-strip-grid {
+      --gf-strip-value-size: 22px;
+    }
+
+    .gf-strip-three-cols {
+      --gf-strip-value-size: 18px;
+      @apply grid-cols-3;
+    }
+
+    .gf-strip-three-cols .gf-strip-cell:not(.gf-strip-hero) {
+      @apply px-2.5;
+    }
+
+    .gf-strip-list .gf-strip-cell:not(.gf-strip-hero) {
+      @apply grid grid-cols-[minmax(0,1fr)_auto] content-center items-center gap-x-1.5 px-2 py-1.5;
+    }
+
+    .gf-strip-list .gf-strip-cell:not(.gf-strip-hero) .gf-strip-reading {
+      @apply items-end text-right;
+    }
+
+    .gf-strip-list .gf-strip-cell:not(.gf-strip-hero) .gf-strip-value {
+      @apply text-base leading-tight;
+    }
+
+    .gf-strip-list .gf-strip-cell:not(.gf-strip-hero) .gf-strip-note {
+      @apply col-span-full min-h-0;
+    }
+
+    .gf-strip-hero {
+      @apply order-first col-span-full;
+    }
+
+    .gf-strip-hero .gf-strip-reading {
+      @apply flex-row flex-wrap items-center gap-x-2;
+    }
+
+    .gf-strip-hero .gf-strip-value {
+      @apply text-[36px];
+    }
+  }
+
+  .gf-strip-status {
+    @apply p-4 md:p-6;
+  }
+
+  .gf-strip-status-header {
+    @apply flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1;
+  }
+
+  .gf-strip-status-title {
+    @apply text-xl font-semibold text-ink-900;
+  }
+
+  .gf-strip-status-hint {
+    @apply text-[13px] text-ink-600;
+  }
+
+  .gf-strip-status-track {
+    @apply mt-3 flex h-2.5 gap-0.5 overflow-hidden rounded-full;
+  }
+
+  .gf-strip-status-color[data-status-tone="good"] {
+    @apply bg-clear-good;
+  }
+
+  .gf-strip-status-color[data-status-tone="idle"] {
+    @apply bg-[#b8b8bd];
+  }
+
+  .gf-strip-status-color[data-status-tone="warn"] {
+    @apply bg-clear-warn;
+  }
+
+  .gf-strip-status-color[data-status-tone="danger"] {
+    @apply bg-clear-bad;
+  }
+
+  .gf-strip-status-legend {
+    @apply mt-2 flex flex-wrap gap-x-1;
+  }
+
+  .gf-strip-status-entry {
+    @apply inline-flex min-h-11 min-w-11 items-center gap-1.5 rounded-lg px-2 text-[13px] tabular-nums text-ink-600;
+  }
+
+  .gf-strip-status-active {
+    @apply bg-[#ededf0] font-semibold text-ink-900;
+  }
+
+  .gf-strip-status-marker {
+    @apply h-4 w-1.5 shrink-0 rounded-full;
+  }
+
   .gf-grid {
     @apply grid gap-4;
   }

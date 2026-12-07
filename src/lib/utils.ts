@@ -18,6 +18,22 @@ export function formatCurrency(amount: number | string | null | undefined) {
   }).format(amount);
 }
 
+const stripCurrencyFormatter = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  notation: "compact",
+  compactDisplay: "short",
+  maximumFractionDigits: 1,
+});
+
+export function formatStripCurrency(amount: number): { value: string; fullValue: string } {
+  const fullValue = formatCurrency(amount);
+  const value = Number.isFinite(amount) && Math.abs(amount) >= 1_000_000
+    ? stripCurrencyFormatter.format(amount)
+    : fullValue;
+  return { value, fullValue };
+}
+
 export function formatNumber(value: number | string | null | undefined) {
   if (isHiddenPay(value)) return HIDDEN_PAY;
   if (typeof value !== "number" || !Number.isFinite(value)) {

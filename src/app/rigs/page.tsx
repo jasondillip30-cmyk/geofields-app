@@ -10,12 +10,17 @@ import { FilterScopeBanner, hasActiveScopeFilters } from "@/components/layout/fi
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
 import { scrollToFocusElement, useCopilotFocusTarget } from "@/components/layout/copilot-focus-target";
 import { useRole } from "@/components/layout/role-provider";
-import { Card, MetricCard } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
+import { StatusBar } from "@/components/ui/stat-strip";
 import { DataTable } from "@/components/ui/table";
 import type { CopilotPageContext } from "@/lib/ai/contextual-copilot";
 import { canAccess } from "@/lib/auth/permissions";
+import { pageMoneyVisible } from "@/lib/cost-visibility-pages";
 import { buildScopedHref } from "@/lib/drilldown";
 import { cn, formatCurrency } from "@/lib/utils";
+
+import { parseRigProfitPayload, rigProfileMoneyRows } from "./rig-money";
+import { filterRigsByStatus, nextStatusFilter, rigStatusSegments, rigStatusTitle } from "./rig-status-bar";
 
 interface RigRecord {
   id: string;
@@ -32,18 +37,6 @@ interface RigRecord {
   totalLifetimeDays: number;
 }
 
-interface RevenueRigBucket {
-  id: string;
-  name: string;
-  revenue: number;
-}
-
-interface ExpenseRigBucket {
-  id: string;
-  name: string;
-  amount: number;
-}
-
 interface ApprovedMetersRigBucket {
   id: string;
   meters: number;
@@ -51,38 +44,23 @@ interface ApprovedMetersRigBucket {
 
 export default function RigsPage() {
   const { filters } = useAnalyticsFilters();
-  const { role } = useRole();
+  const { role, costsVisible } = useRole();
+  const moneyVisible = pageMoneyVisible(role, costsVisible === true);
+  const canEverSeeMoney = role ? canAccess(role, "finance:view") : false;
   const pathname = usePathname();
   const [rigs, setRigs] = useState<RigRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("ALL");
-  const [revenueByRig, setRevenueByRig] = useState<RevenueRigBucket[]>([]);
-  const [expensesByRig, setExpensesByRig] = useState<ExpenseRigBucket[]>([]);
+  const [rigMoney, setRigMoney] = useState(() => parseRigProfitPayload(false, null));
   const [approvedMetersByRig, setApprovedMetersByRig] = useState<ApprovedMetersRigBucket[]>([]);
   const [focusedRowId, setFocusedRowId] = useState<string | null>(null);
   const [focusedSectionId, setFocusedSectionId] = useState<string | null>(null);
   const scopeProjectId = filters.projectId !== "all" ? filters.projectId : "";
   const isSingleProjectScope = scopeProjectId.length > 0;
   const canManageRigs = role ? canAccess(role, "rigs:manage") : false;
+  const statusSegments = useMemo(() => rigStatusSegments(rigs), [rigs]);
 
-  const visibleRigs = useMemo(() => {
-    if (isSingleProjectScope) {
-      return rigs;
-    }
-    if (statusFilter === "ALL") {
-      return rigs;
-    }
-    if (statusFilter === "NEEDS_ATTENTION") {
-      return rigs.filter(
-        (rig) =>
-          rig.status === "BREAKDOWN" ||
-          rig.status === "MAINTENANCE" ||
-          ["POOR", "CRITICAL"].includes(rig.condition.toUpperCase()) ||
-          rig.conditionScore < 45
-      );
-    }
-    return rigs.filter((rig) => rig.status === statusFilter);
-  }, [isSingleProjectScope, rigs, statusFilter]);
+  const visibleRigs = useMemo(() => filterRigsByStatus(rigs, statusFilter), [rigs, statusFilter]);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -116,7 +94,7 @@ export default function RigsPage() {
     }
   }, [filters.clientId, filters.from, filters.projectId, filters.rigId, filters.to]);
 
-  const loadFinancialSignals = useCallback(async () => {
+  const loadFinancialSignals = useCallback(async (signal: AbortSignal) => {
     const search = new URLSearchParams();
     if (filters.from) search.set("from", filters.from);
     if (filters.to) search.set("to", filters.to);
@@ -131,28 +109,15 @@ export default function RigsPage() {
 
     try {
       const [profitResponse, drillingResponse] = await Promise.all([
-        fetch(`/api/profit/summary${suffix}`, { cache: "no-store" }),
-        fetch(`/api/drilling-reports${suffix ? `${suffix}&` : "?"}approvalStatus=APPROVED`, { cache: "no-store" })
+        moneyVisible ? fetch(`/api/profit/summary${suffix}`, { cache: "no-store", signal }) : null,
+        fetch(`/api/drilling-reports${suffix ? `${suffix}&` : "?"}approvalStatus=APPROVED`, { cache: "no-store", signal })
       ]);
 
-      const profitPayload = profitResponse.ok ? await profitResponse.json() : null;
+      const profitOk = profitResponse?.ok === true;
+      const profitPayload = profitOk ? await profitResponse.json() : null;
       const drillingPayload = drillingResponse.ok ? await drillingResponse.json() : null;
-      const profitRows = Array.isArray(profitPayload?.profitByRig) ? profitPayload.profitByRig : [];
-
-      setRevenueByRig(
-        profitRows.map((entry: { id: string; name: string; revenue: number }) => ({
-              id: entry.id,
-              name: entry.name,
-              revenue: Number(entry.revenue || 0)
-            }))
-      );
-      setExpensesByRig(
-        profitRows.map((entry: { id: string; name: string; expenses: number }) => ({
-              id: entry.id,
-              name: entry.name,
-              amount: Number(entry.expenses || 0)
-            }))
-      );
+      if (signal.aborted) return;
+      setRigMoney(parseRigProfitPayload(profitOk, profitPayload));
       const meterMap = new Map<string, number>();
       for (const report of Array.isArray(drillingPayload?.data) ? drillingPayload.data : []) {
         const reportRigId = typeof report?.rigId === "string" ? report.rigId : "";
@@ -161,18 +126,20 @@ export default function RigsPage() {
       }
       setApprovedMetersByRig(Array.from(meterMap, ([id, meters]) => ({ id, meters })));
     } catch {
-      setRevenueByRig([]);
-      setExpensesByRig([]);
+      if (signal.aborted) return;
+      setRigMoney(parseRigProfitPayload(false, null));
       setApprovedMetersByRig([]);
     }
-  }, [filters.clientId, filters.from, filters.projectId, filters.rigId, filters.to]);
+  }, [filters.clientId, filters.from, filters.projectId, filters.rigId, filters.to, moneyVisible]);
 
   useEffect(() => {
     void loadRigs();
   }, [loadRigs]);
 
   useEffect(() => {
-    void loadFinancialSignals();
+    const controller = new AbortController();
+    void loadFinancialSignals(controller.signal);
+    return () => controller.abort();
   }, [loadFinancialSignals]);
 
   const selectedRigLabel = useMemo(() => {
@@ -187,20 +154,13 @@ export default function RigsPage() {
       buildScopedHref(filters, path, overrides),
     [filters]
   );
-  const rigRevenueMap = useMemo(
-    () => new Map(revenueByRig.map((entry) => [entry.id, entry.revenue])),
-    [revenueByRig]
-  );
-  const rigExpenseMap = useMemo(
-    () => new Map(expensesByRig.map((entry) => [entry.id, entry.amount])),
-    [expensesByRig]
-  );
+  const { revenueByRig, expensesByRig } = rigMoney;
   const rigApprovedMetersMap = useMemo(
     () => new Map(approvedMetersByRig.map((entry) => [entry.id, entry.meters])),
     [approvedMetersByRig]
   );
-  const topRevenueRig = revenueByRig[0] || null;
-  const topExpenseRig = expensesByRig[0] || null;
+  const topRevenueRig = moneyVisible ? revenueByRig.values().next().value : undefined;
+  const topExpenseRig = moneyVisible ? expensesByRig.values().next().value : undefined;
   const poorConditionRigs = useMemo(
     () =>
       visibleRigs.filter(
@@ -239,10 +199,14 @@ export default function RigsPage() {
         { key: "poorConditionRigs", label: "Poor/Critical Condition", value: poorConditionRigs.length },
         { key: "maintenanceDueRigs", label: "Maintenance Due", value: maintenanceDueRigs.length },
         { key: "underutilizedRigs", label: "Underutilized Rigs", value: underutilizedRigs.length },
-        { key: "topRevenueRig", label: "Top Revenue Rig", value: topRevenueRig?.name || "N/A" },
-        { key: "topRevenueRigAmount", label: "Top Revenue Rig Amount", value: topRevenueRig?.revenue || 0 },
-        { key: "highestExpenseRig", label: "Highest Expense Rig", value: topExpenseRig?.name || "N/A" },
-        { key: "highestExpenseRigAmount", label: "Highest Expense Rig Amount", value: topExpenseRig?.amount || 0 }
+        ...(topRevenueRig ? [
+          { key: "topRevenueRig", label: "Top Revenue Rig", value: topRevenueRig.name },
+          { key: "topRevenueRigAmount", label: "Top Revenue Rig Amount", value: topRevenueRig.revenue },
+        ] : []),
+        ...(topExpenseRig ? [
+          { key: "highestExpenseRig", label: "Highest Expense Rig", value: topExpenseRig.name },
+          { key: "highestExpenseRigAmount", label: "Highest Expense Rig Amount", value: topExpenseRig.amount },
+        ] : []),
       ],
       tablePreviews: [
         {
@@ -262,12 +226,12 @@ export default function RigsPage() {
             targetPageKey: "rigs"
           }))
         },
-        {
+        ...(moneyVisible ? [{
           key: "rig-revenue",
           title: "Rig Revenue",
-          rowCount: revenueByRig.length,
+          rowCount: revenueByRig.size,
           columns: ["Rig", "Revenue"],
-          rows: revenueByRig.slice(0, 8).map((entry) => ({
+          rows: Array.from(revenueByRig.values()).slice(0, 8).map((entry) => ({
             id: entry.id,
             rig: entry.name,
             revenue: entry.revenue,
@@ -280,9 +244,9 @@ export default function RigsPage() {
         {
           key: "rig-expenses",
           title: "Rig Expenses",
-          rowCount: expensesByRig.length,
+          rowCount: expensesByRig.size,
           columns: ["Rig", "Expense"],
-          rows: expensesByRig.slice(0, 8).map((entry) => ({
+          rows: Array.from(expensesByRig.values()).slice(0, 8).map((entry) => ({
             id: entry.id,
             rig: entry.name,
             expense: entry.amount,
@@ -291,7 +255,7 @@ export default function RigsPage() {
             sectionId: "rig-registry-section",
             targetPageKey: "rigs"
           }))
-        },
+        }] : []),
         {
           key: "rig-utilization",
           title: "Rig Utilization",
@@ -315,15 +279,16 @@ export default function RigsPage() {
       ],
       priorityItems: visibleRigs
         .map((rig) => {
-          const expense = rigExpenseMap.get(rig.id) || 0;
-          const revenue = rigRevenueMap.get(rig.id) || 0;
+          const expense = moneyVisible ? expensesByRig.get(rig.id)?.amount : undefined;
+          const revenue = moneyVisible ? revenueByRig.get(rig.id)?.revenue : undefined;
+          const amount = Math.max(expense ?? -Infinity, revenue ?? -Infinity);
           const lifetimeHours = Math.max(1, rig.totalLifetimeDays * 24);
           const utilization = (rig.totalHoursWorked / lifetimeHours) * 100;
           const isPoorCondition =
             ["POOR", "CRITICAL"].includes(rig.condition.toUpperCase()) || rig.conditionScore < 45;
           const isMaintenanceRisk = rig.status === "BREAKDOWN" || rig.status === "MAINTENANCE";
           const isUnderutilized = rig.status === "IDLE" || utilization < 35;
-          const hasCostPressure = expense > 0 && revenue > 0 && expense > revenue * 0.85;
+          const hasCostPressure = expense !== undefined && revenue !== undefined && expense > 0 && revenue > 0 && expense > revenue * 0.85;
 
           let severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" = "LOW";
           let reason = "Rig operating normally in current scope.";
@@ -341,7 +306,7 @@ export default function RigsPage() {
             severity = "MEDIUM";
             reason = `${rig.rigCode} appears underutilized (${Math.round(utilization)}% utilization) and may be reassigned.`;
             issueType = "RIG_UTILIZATION";
-          } else if (revenue > 0) {
+          } else if (revenue !== undefined && revenue > 0) {
             severity = "MEDIUM";
             reason = `${rig.rigCode} has strong approved revenue contribution (${formatCurrency(revenue)}).`;
             issueType = "REVENUE_OPPORTUNITY";
@@ -352,7 +317,7 @@ export default function RigsPage() {
             label: rig.rigCode,
             reason,
             severity,
-            amount: Math.max(expense, revenue, 0) || null,
+            amount: amount > 0 ? amount : null,
             href: buildHref(`/rigs/${rig.id}`),
             issueType,
             targetId: rig.id,
@@ -368,7 +333,7 @@ export default function RigsPage() {
           if (rankDiff !== 0) {
             return rankDiff;
           }
-          return (b.amount || 0) - (a.amount || 0);
+          return (b.amount ?? 0) - (a.amount ?? 0);
         })
         .slice(0, 8),
       navigationTargets: [
@@ -403,14 +368,11 @@ export default function RigsPage() {
       filters.rigId,
       filters.to,
       maintenanceDueRigs.length,
+      moneyVisible,
       poorConditionRigs.length,
       revenueByRig,
-      rigExpenseMap,
-      rigRevenueMap,
-      topExpenseRig?.amount,
-      topExpenseRig?.name,
-      topRevenueRig?.name,
-      topRevenueRig?.revenue,
+      topExpenseRig,
+      topRevenueRig,
       underutilizedRigs.length,
       visibleRigs
     ]
@@ -478,6 +440,24 @@ export default function RigsPage() {
       <div className="gf-page-stack">
         <FilterScopeBanner filters={filters} rigLabel={selectedRigLabel} />
 
+        <StatusBar
+          title={rigStatusTitle(rigs.length, isScoped)}
+          hint="Tap a status to filter"
+          segments={statusSegments}
+          activeKey={statusSegments.some(({ key }) => key === statusFilter) ? statusFilter : null}
+          onSelect={(key) => setStatusFilter((current) => nextStatusFilter(current, key))}
+          interactive
+        />
+        {statusFilter === "NEEDS_ATTENTION" && (
+          <button
+            type="button"
+            className="min-h-11 self-start text-left text-[13px] text-clear-muted underline underline-offset-2 hover:text-clear-text"
+            onClick={() => setStatusFilter("ALL")}
+          >
+            Showing rigs that need attention ({visibleRigs.length}). Show all rigs
+          </button>
+        )}
+
         {isSingleProjectScope ? (
           <Card
             title="Rig profiles"
@@ -497,23 +477,24 @@ export default function RigsPage() {
             ) : visibleRigs.length === 0 ? (
               <div className="space-y-3">
                 <p className="text-sm text-ink-700">
-                  No assigned or backup rig is linked to this project yet. Add rigs in project setup to continue.
+                  {rigs.length === 0
+                    ? "No assigned or backup rig is linked to this project yet. Add rigs in project setup to continue."
+                    : "No rigs match this status."}
                 </p>
-                <AccessGate permission="projects:manage">
-                  <Link
-                    href={`/projects/setup?editProjectId=${scopeProjectId}`}
-                    className="inline-flex rounded-md border border-brand-200 bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-800 hover:bg-brand-100"
-                  >
-                    Edit project setup
-                  </Link>
-                </AccessGate>
+                {rigs.length === 0 ? (
+                  <AccessGate permission="projects:manage">
+                    <Link
+                      href={`/projects/setup?editProjectId=${scopeProjectId}`}
+                      className="inline-flex rounded-md border border-brand-200 bg-brand-50 px-3 py-1.5 text-sm font-medium text-brand-800 hover:bg-brand-100"
+                    >
+                      Edit project setup
+                    </Link>
+                  </AccessGate>
+                ) : null}
               </div>
             ) : (
               <div className="grid gap-4 lg:grid-cols-2">
                 {visibleRigs.map((rig) => {
-                  const revenue = rigRevenueMap.get(rig.id) || 0;
-                  const expenses = rigExpenseMap.get(rig.id) || 0;
-                  const profitability = revenue - expenses;
                   return (
                     <Card
                       key={rig.id}
@@ -534,9 +515,12 @@ export default function RigsPage() {
                           ["Total hours", String(rig.totalHoursWorked)],
                           ["Lifetime days", String(rig.totalLifetimeDays)],
                           ["Metres drilled", String(rigApprovedMetersMap.get(rig.id) || 0)],
-                          ["Revenue", formatCurrency(revenue)],
-                          ["Expenses", formatCurrency(expenses)],
-                          ["Profitability", formatCurrency(profitability)]
+                          ...rigProfileMoneyRows({
+                            moneyVisible,
+                            canEverSeeMoney,
+                            revenue: revenueByRig.get(rig.id)?.revenue,
+                            expenses: expensesByRig.get(rig.id)?.amount,
+                          }),
                         ]}
                       />
                       <div className="mt-3 flex flex-wrap gap-2">
@@ -555,54 +539,6 @@ export default function RigsPage() {
           </Card>
         ) : (
           <>
-            <section className="grid grid-cols-2 gap-4 md:grid-cols-5">
-              <MetricCard
-                className="col-span-2 md:col-span-1"
-                label={
-                  statusFilter === "ALL"
-                    ? isScoped
-                      ? "Rigs in Scope"
-                      : "Total Rigs"
-                    : statusFilter === "NEEDS_ATTENTION"
-                      ? "Rigs Needing Attention"
-                    : `Rigs (${statusFilter})`
-                }
-                value={String(visibleRigs.length)}
-              />
-              <MetricCard
-                label="Active"
-                value={String(visibleRigs.filter((rig) => rig.status === "ACTIVE").length)}
-                tone="good"
-              />
-              <MetricCard label="Idle" value={String(visibleRigs.filter((rig) => rig.status === "IDLE").length)} />
-              <MetricCard
-                label="Maintenance"
-                value={String(visibleRigs.filter((rig) => rig.status === "MAINTENANCE").length)}
-                tone="warn"
-              />
-              <MetricCard
-                label="Breakdown"
-                value={String(visibleRigs.filter((rig) => rig.status === "BREAKDOWN").length)}
-                tone="danger"
-              />
-            </section>
-
-            <section className="flex flex-wrap items-center gap-2">
-              <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Rig focus</label>
-              <select
-                value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value)}
-                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-ink-700"
-              >
-                <option value="ALL">All rigs</option>
-                <option value="ACTIVE">Active</option>
-                <option value="IDLE">Idle</option>
-                <option value="MAINTENANCE">Maintenance</option>
-                <option value="BREAKDOWN">Breakdown</option>
-                <option value="NEEDS_ATTENTION">Needs attention</option>
-              </select>
-            </section>
-
             <AccessGate permission="rigs:manage">
               <section className="flex justify-end">
                 <Link
