@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 
 import { Card, MetricCard } from "@/components/ui/card";
 import { SectionHeader } from "@/components/ui/section-header";
+import { StatStrip } from "@/components/ui/stat-strip";
 import { DataTable } from "@/components/ui/table";
 import { useAnalyticsFilters } from "@/components/layout/analytics-filters-provider";
 import {
@@ -19,7 +20,7 @@ import {
   getScopedKpiValue
 } from "@/components/layout/analytics-empty-state";
 import { isDashboardSmartRecommendationsEnabled, isForecastingEnabled } from "@/lib/feature-flags";
-import { formatCurrency, formatNumber } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
 import { useRole } from "@/components/layout/role-provider";
 import {
   buildDevFallbackSummary,
@@ -36,6 +37,7 @@ import {
   toIsoDate
 } from "./company-dashboard-helpers";
 import { emptySummary, type DashboardSummary, type RecommendationItem } from "./company-dashboard-types";
+import { overviewMoneyStripItems, overviewOperationsStripItems } from "./overview-strips";
 import { SetupChecklistCard } from "@/components/setup/setup-checklist";
 
 const CompanyDashboardRecommendationsCard = dynamic(
@@ -529,6 +531,7 @@ export function CompanyDashboard() {
   const loading = loadState === "loading" || (loadState === "success" && !displayedScopeIsCurrent);
   const hideStaleSummary = loadState === "error" && summaryFilterKey !== null && !displayedScopeIsCurrent;
   const isFilteredEmpty = !loading && hasScopeFilters && !hasAnyOperationalData;
+  const kpiScope = { snapshot: summary.snapshot, hasScopeFilters, isFilteredEmpty, buildHref };
   const visibleErrorMessage =
     process.env.NODE_ENV === "production" ? "Please try again in a moment." : errorMessage;
   const isTodayScope = filters.from === todayIso() && filters.to === filters.from;
@@ -603,49 +606,14 @@ export function CompanyDashboard() {
       ) : (
         <>
           <section className="gf-section">
-            <SectionHeader
-              title="Drilling Profitability KPIs"
-              description="Approved drilling and recognized expenses for the selected dates. Pending reports are not included in revenue."
+            <h2 className="sr-only">Drilling Profitability KPIs</h2>
+            <StatStrip
+              ariaLabel="Money"
+              phoneCols={3}
+              items={overviewMoneyStripItems({ ...kpiScope, financialKpis })}
             />
-            <div className="grid grid-cols-2 gap-4 xl:grid-cols-5">
-              <MetricCard
-                label="Metres drilled"
-                value={getScopedKpiValue(formatNumber(summary.snapshot?.totalMeters ?? 0), isFilteredEmpty)}
-                href={buildHref("/drilling-reports")}
-                change={getScopedKpiHelper(undefined, isFilteredEmpty)}
-              />
-              <MetricCard
-                label={hasScopeFilters ? "Revenue (Scope)" : "Revenue"}
-                value={financialKpis.hidden ? financialKpis.revenue : getScopedKpiValue(financialKpis.revenue, isFilteredEmpty)}
-                tone={financialKpis.hidden ? "neutral" : "good"}
-                href={financialKpis.hidden ? undefined : buildHref("/spending")}
-                change={getScopedKpiHelper(undefined, isFilteredEmpty)}
-              />
-              <MetricCard
-                label={hasScopeFilters ? "Expenses (Scope)" : "Expenses"}
-                value={financialKpis.hidden ? financialKpis.expenses : getScopedKpiValue(financialKpis.expenses, isFilteredEmpty)}
-                tone={financialKpis.hidden ? "neutral" : "warn"}
-                href={financialKpis.hidden ? undefined : buildHref("/spending")}
-                change={getScopedKpiHelper(undefined, isFilteredEmpty)}
-              />
-              <MetricCard
-                label={hasScopeFilters ? "Profit (Scope)" : "Profit"}
-                value={financialKpis.hidden ? financialKpis.profit : getScopedKpiValue(financialKpis.profit, isFilteredEmpty)}
-                tone={financialKpis.hidden ? "neutral" : financialKpis.profitTone}
-                href={financialKpis.hidden ? undefined : buildHref("/spending/profit")}
-                change={getScopedKpiHelper(undefined, isFilteredEmpty)}
-              />
-              <MetricCard
-                className="max-sm:hidden"
-                label={hasScopeFilters ? "Margin (Scope)" : "Margin"}
-                value={financialKpis.hidden ? financialKpis.margin : getScopedKpiValue(financialKpis.margin, isFilteredEmpty)}
-                tone={financialKpis.hidden ? "neutral" : financialKpis.marginTone}
-                href={financialKpis.hidden ? undefined : buildHref("/spending/profit")}
-                change={getScopedKpiHelper(undefined, isFilteredEmpty)}
-              />
-            </div>
             {!financialKpis.hidden ? (
-              <p className="mt-3 text-sm text-clear-muted">
+              <p className="mt-2 text-[13px] text-clear-muted">
                 Expenses include all recognized spend, including stock replenishment and costs not linked to a project. Project Costs on Projects leaves those out.
               </p>
             ) : null}
@@ -657,65 +625,13 @@ export function CompanyDashboard() {
           </section>
 
           <section className="gf-section">
-            <SectionHeader
-              title="Operational Scope KPIs"
-              description="Entity coverage and operational activity for the current filters."
+            <h2 className="sr-only">Operational Scope KPIs</h2>
+            <StatStrip
+              ariaLabel="Operations"
+              size="sm"
+              phone="list"
+              items={overviewOperationsStripItems({ ...kpiScope, breakdownRigCount })}
             />
-            <div className="gf-kpi-grid-secondary">
-              <MetricCard
-                label={hasScopeFilters ? "Clients in Scope" : "Total Clients"}
-                value={getScopedKpiValue(String(summary.snapshot?.totalClients ?? 0), isFilteredEmpty)}
-                href={buildHref("/clients")}
-                change={getScopedKpiHelper(undefined, isFilteredEmpty)}
-              />
-              <MetricCard
-                label={hasScopeFilters ? "Projects in Scope" : "Total Projects"}
-                value={getScopedKpiValue(String(summary.snapshot?.totalProjects ?? 0), isFilteredEmpty)}
-                href={buildHref("/projects")}
-                change={getScopedKpiHelper(undefined, isFilteredEmpty)}
-              />
-              <MetricCard
-                label={hasScopeFilters ? "Rigs in Scope" : "Total Rigs"}
-                value={getScopedKpiValue(String(summary.snapshot?.totalRigs ?? 0), isFilteredEmpty)}
-                href={buildHref("/rigs")}
-                change={getScopedKpiHelper(undefined, isFilteredEmpty)}
-              />
-              <MetricCard
-                label="Active Rigs"
-                value={getScopedKpiValue(String(summary.snapshot?.activeRigs ?? 0), isFilteredEmpty)}
-                change={isFilteredEmpty ? "No data for current filters" : `${summary.snapshot?.idleRigs ?? 0} idle`}
-                tone="good"
-                href={buildHref("/rigs", { status: "ACTIVE" })}
-              />
-              <MetricCard
-                label="Rigs Under Maintenance"
-                value={getScopedKpiValue(String(summary.snapshot?.maintenanceRigs ?? 0), isFilteredEmpty)}
-                tone="warn"
-                href={buildHref("/rigs", { status: "MAINTENANCE" })}
-                change={getScopedKpiHelper(undefined, isFilteredEmpty)}
-              />
-              <MetricCard
-                label="Current Breakdowns"
-                value={getScopedKpiValue(String(breakdownRigCount), isFilteredEmpty)}
-                tone={breakdownRigCount > 0 ? "danger" : "good"}
-                href={buildHref("/rigs", { status: "BREAKDOWN" })}
-                change={getScopedKpiHelper(undefined, isFilteredEmpty)}
-              />
-              <MetricCard
-                label="Pending Approvals"
-                value={getScopedKpiValue(String(summary.snapshot?.pendingApprovals ?? 0), isFilteredEmpty)}
-                tone={(summary.snapshot?.pendingApprovals ?? 0) > 0 ? "warn" : "good"}
-                href={buildHref("/approvals", { workspace: "workshop" })}
-                change={getScopedKpiHelper(undefined, isFilteredEmpty)}
-              />
-              <MetricCard
-                label="Approved Today"
-                value={getScopedKpiValue(String(summary.snapshot?.approvedToday ?? 0), isFilteredEmpty)}
-                tone={(summary.snapshot?.approvedToday ?? 0) > 0 ? "good" : "neutral"}
-                href={buildHref("/approvals", { workspace: "workshop" })}
-                change={getScopedKpiHelper(undefined, isFilteredEmpty)}
-              />
-            </div>
           </section>
 
           {forecastingEnabled ? (

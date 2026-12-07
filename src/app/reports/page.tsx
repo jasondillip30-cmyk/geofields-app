@@ -7,8 +7,9 @@ import { AccessGate } from "@/components/layout/access-gate";
 import { useAnalyticsFilters, type AnalyticsFilters } from "@/components/layout/analytics-filters-provider";
 import { FilterScopeBanner } from "@/components/layout/filter-scope-banner";
 import { RankedAmountBars } from "@/components/charts/ranked-amount-bars";
-import { Card, MetricCard } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { SectionHeader } from "@/components/ui/section-header";
+import { StatStrip } from "@/components/ui/stat-strip";
 import { DataTable } from "@/components/ui/table";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 
@@ -327,22 +328,31 @@ function ScopedReports({ filters, query }: { filters: AnalyticsFilters; query: s
               </button>
             }
           />
-          <div className="gf-kpi-grid-primary">
-            <MetricCard label="Revenue" value={showTotals ? formatCurrency(summary.totals.totalRevenue) : "-"} tone="good" />
-            <MetricCard label="Expenses" value={showTotals ? formatCurrency(summary.totals.totalExpenses) : "-"} tone="warn" />
-            <MetricCard
-              label="Gross Profit"
-              value={showTotals ? formatCurrency(summary.totals.grossProfit) : "-"}
-              tone={summary.totals.grossProfit >= 0 ? "good" : "danger"}
-            />
-            <MetricCard
-              label="Profit Margin"
-              value={!showTotals || summary.totals.profitMarginPercent === null ? "-" : `${summary.totals.profitMarginPercent.toFixed(1)}%`}
-              tone={
-                summary.totals.profitMarginPercent === null ? "neutral" : summary.totals.profitMarginPercent >= 0 ? "good" : "danger"
+          <StatStrip
+            ariaLabel="Report totals"
+            phoneCols={2}
+            items={[
+              {
+                label: "Revenue",
+                value: showTotals ? formatCurrency(summary.totals.totalRevenue) : "-",
+                tone: "good"
+              },
+              {
+                label: "Expenses",
+                value: showTotals ? formatCurrency(summary.totals.totalExpenses) : "-",
+                tone: "warn"
+              },
+              {
+                label: "Gross profit",
+                value: showTotals ? formatCurrency(summary.totals.grossProfit) : "-",
+                tone: summary.totals.grossProfit >= 0 ? "good" : "danger"
+              },
+              {
+                label: "Profit margin",
+                value: !showTotals || summary.totals.profitMarginPercent === null ? "-" : `${summary.totals.profitMarginPercent.toFixed(1)}%`
               }
-            />
-          </div>
+            ]}
+          />
         </section>
 
         {showTotals && (
