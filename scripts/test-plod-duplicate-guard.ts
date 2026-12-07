@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { GET } from "../src/app/api/offline-drilling/route";
 import { POST } from "../src/app/api/drilling-reports/route";
+import { PATCH } from "../src/app/api/drilling-reports/[reportId]/route";
 import { signSessionToken } from "../src/lib/auth/session";
 import { prisma } from "../src/lib/prisma";
 import { lockPlodKey, plodKeyOf } from "../src/lib/plod-duplicate-guard";
@@ -171,6 +172,29 @@ async function main() {
   assert.equal(await rows(), 0);
   assert.equal(await prisma.offlineDrillingSubmission.count(), 0);
   assert.equal((await send(userA, offlinePayload(userA))).status, 201, "the same plod goes through once the lock is free");
+
+  // 11. Editing a plod into another plod's key is refused (409), also when two edits race; editing a plod without changing its key is fine.
+  await reset();
+  const target = await send(userA, offlinePayload(userA, { holeNumber: "QA-01" }));
+  const moverY = await send(userA, offlinePayload(userA, { holeNumber: "QA-02" }));
+  const moverZ = await send(userA, offlinePayload(userA, { holeNumber: "QA-03" }));
+  assert.deepEqual([target.status, moverY.status, moverZ.status], [201, 201, 201]);
+  const edit = async (reportId: string, over: Record<string, unknown>) => {
+    const { offlineOwnerId: _o, offlineBillingVersion: _b, ...base } = offlinePayload(userA, { totalMetersDrilled: 12, billableLines: [], ...over });
+    const response = await PATCH(new NextRequest("http://localhost/api/drilling-reports/" + reportId, {
+      method: "PATCH", headers: { cookie: "gf_session=" + (await token(userA)), "Content-Type": "application/json" }, body: JSON.stringify(base)
+    }), { params: Promise.resolve({ reportId }) });
+    return { status: response.status, body: await response.json().catch(() => null) };
+  };
+  assert.equal((await edit(moverY.body.reportId, { holeNumber: "QA-02", workHours: 3 })).status, 200, "edit that keeps its key");
+  const clash = await edit(moverY.body.reportId, { holeNumber: " qa-01 " });
+  assert.equal(clash.status, 409);
+  assert.match(clash.body.message, /already logged/i);
+  const racing = await Promise.all([edit(moverY.body.reportId, { holeNumber: "QA-50" }), edit(moverZ.body.reportId, { holeNumber: "qa-50" })]);
+  console.log(`[11] edit collisions: clash=${clash.status} race=${statuses(racing)} rows=${await rows()}`);
+  assert.equal(statuses(racing), "200,409");
+  const keys = await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM "DrillReport" GROUP BY lower(btrim("holeNumber")), "date"::date, shift HAVING count(*) > 1`;
+  assert.equal(keys.length, 0, "no duplicate group after the edits");
 
   await reset();
   console.log("Plod duplicate guard passed.");

@@ -24,6 +24,7 @@ import {
 } from "@/lib/drill-report-delay-reasons";
 import { evaluateDrillReportHoleContinuity } from "@/lib/drill-report-continuity";
 import { parseDrillingShift } from "@/lib/drilling-shifts";
+import { DUPLICATE_PLOD_MESSAGE, findPlodByKey, lockPlodKey, plodKeyOf, PlodLockBusyError, samePlodKey } from "@/lib/plod-duplicate-guard";
 import { prisma } from "@/lib/prisma";
 import { assertActiveProjectForDrilling, ProjectClosedForDrillingError } from "@/lib/project-drilling-guard";
 import { resolveProjectOperationalStatus } from "@/lib/project-status-policy";
@@ -89,6 +90,8 @@ const reportInclude = {
     }
   }
 } as const;
+
+class PlodKeyTaken extends Error {}
 
 export async function PATCH(
   request: NextRequest,
@@ -285,9 +288,19 @@ export async function PATCH(
   );
 
   const reportDate = new Date(date);
+  // OP-1: moving a plod onto another plod's project + hole + day + shift is refused. Only when the key changes, so a plod that
+  // already shares a key with an older duplicate can still be corrected or rejected. Same lock as the create path.
+  const newPlodKey = plodKeyOf({ projectId, holeNumber, date, shift: shift.value });
+  const movesPlodKey = newPlodKey !== null && !samePlodKey(newPlodKey, plodKeyOf({
+    projectId: existing.projectId, holeNumber: existing.holeNumber, date: existing.date.toISOString(), shift: existing.shift ?? undefined
+  }));
   let updated: Awaited<ReturnType<typeof prisma.drillReport.findUniqueOrThrow>>;
   try {
     updated = await prisma.$transaction(async (tx) => {
+      if (newPlodKey && movesPlodKey) {
+        await lockPlodKey(tx, newPlodKey);
+        if (await findPlodByKey(tx, newPlodKey, reportId)) throw new PlodKeyTaken();
+      }
       await assertActiveProjectForDrilling(tx, projectId);
       if (await hasPostedDrillReportConsumables(tx, reportId)) {
         throw new DrillReportConsumablesValidationError("This report already has posted consumables. Correct those inventory records before resubmitting.");
@@ -349,6 +362,15 @@ export async function PATCH(
       return next;
     });
   } catch (error) {
+    if (error instanceof PlodKeyTaken) {
+      return NextResponse.json({ message: DUPLICATE_PLOD_MESSAGE }, { status: 409 });
+    }
+    if (error instanceof PlodLockBusyError) {
+      return NextResponse.json(
+        { message: "Another device is saving this report right now. Try again in a moment." },
+        { status: 503, headers: { "Retry-After": "2" } }
+      );
+    }
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
       return NextResponse.json({ message: "The report changed. Refresh before submitting it again." }, { status: 409 });
     }

@@ -53,14 +53,15 @@ function isLockTimeout(error: unknown) {
   return text.includes("55P03") || /lock timeout/i.test(text);
 }
 
-/** The oldest plod with this key, whatever its approval status (a rejected plod is edited, not re-sent). */
-export async function findPlodByKey(db: Db, key: PlodKey): Promise<ExistingPlod | null> {
+/** The oldest plod with this key (other than excludeId), whatever its approval status (a rejected plod is edited, not re-sent). */
+export async function findPlodByKey(db: Db, key: PlodKey, excludeId = ""): Promise<ExistingPlod | null> {
   const rows = await db.$queryRaw<ExistingPlod[]>`
     SELECT id, "submittedById", "rigId", "approvalStatus"::text AS "approvalStatus", "fromMeter", "toMeter",
            "workHours", "standbyHours", "rigMoves", "delayHours"
     FROM "DrillReport"
     WHERE "projectId" = ${key.projectId} AND shift = ${key.shift}::"DrillingShift"
       AND "date"::date = ${key.day}::date AND lower(btrim("holeNumber")) = lower(btrim(${key.holeNumber}))
+      AND id <> ${excludeId}
     ORDER BY "createdAt" ASC, id ASC
     LIMIT 1`;
   return rows[0] ?? null;
@@ -75,4 +76,9 @@ export function isSameResend(existing: ExistingPlod, sent: Pick<ExistingPlod, "r
     existing.rigId === sent.rigId && existing.fromMeter === sent.fromMeter && existing.toMeter === sent.toMeter &&
     existing.workHours === sent.workHours && existing.standbyHours === sent.standbyHours &&
     existing.rigMoves === sent.rigMoves && existing.delayHours === sent.delayHours;
+}
+
+export function samePlodKey(a: PlodKey | null, b: PlodKey | null) {
+  return Boolean(a && b && a.projectId === b.projectId && a.day === b.day && a.shift === b.shift &&
+    a.holeNumber.toLowerCase() === b.holeNumber.toLowerCase());
 }
