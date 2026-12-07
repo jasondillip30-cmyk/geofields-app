@@ -20,6 +20,7 @@ Each entry: what went wrong, the fix, and the prevention measure. Add new entrie
 | L-08 | 7 Dec | Frankie told Jason the shared-phone fix was in testing; Scout had tested the older sha and failed it. | Correction sent to Jason. | Before reporting a status, check the verdict's sha matches the issue tip. |
 | L-09 | 2 Dec | "Atlas" meant the coordinator in old docs and the CFO later. | Renamed: Frankie is coordinator, Atlas is CFO only. | One name per role, everywhere. |
 | L-10 | 1–6 Dec | Decisions were spread over chats, `DECISIONS.md`, `JASON-RULES.md` and memory. Some were only in Frankie's main chat. | This knowledge base (GEV-74). | Daily capture into the Decision Register with quotes. |
+| L-11 | 7 Dec | An agent's "founder go-ahead" was treated as recorded before the words were in JASON-RULES or the Decision Register (Forge cited a 3:15 AM go-ahead for `195e4bf`; Sentinel could not find it). | Recorded as D-135. | Treat an agent's "founder go-ahead" as unconfirmed until the words are in JASON-RULES or the Register. |
 
 ## Technical lessons
 
@@ -44,6 +45,7 @@ Each entry: what went wrong, the fix, and the prevention measure. Add new entrie
 | T-17 | 7 Dec | The box cannot open Postgres connections: port 5432 hangs at the egress proxy, so `prisma migrate` and `psql` to Neon fail from the box. | Approved live migrations are applied through the Neon connector's `run_sql_transaction`: duplicate or safety check plus the `_prisma_migrations` row (sha256 checksum) in one transaction, after a Neon restore branch and a recount. First used for GEV-8 on 7 Dec 12:54 AM CST. | Use this path for every approved live migration from the box; never skip the restore branch, recount or migrations row. Each live migration still needs Jason's specific OK. |
 | T-18 | 7 Dec | Neon project is on the Scale plan, but its history window is still 21,600 seconds (6 hours), not 30 days. | Resolved 7 Dec 2:44 AM CST: set to 2,592,000 seconds (30 days) and read back (D-110, E-06). The API did not report a cost figure. Other project settings unchanged. | After any plan change, read the project setting, not just the plan name. |
 | T-19 | 7 Dec | Vercel's ignoreCommand uses inverted exit codes (0 skips, 1 builds). Never use HEAD^ as the base, because Vercel deploys only the tip of a multi-commit push. | PR #3: compare only to VERCEL_GIT_PREVIOUS_SHA, and build when it is missing or is not in the depth-10 clone, on preview and production. | Never use HEAD^ as the ignore-step base. Exit 0 cancels the build; exit 1 builds. |
+| T-20 | 7 Dec | Unsent work must never be deleted silently by the device clock (F-OS3). A wiped persisted time anchor can come back if its in-memory copy is left behind. | Retention "now" comes from server time; a missing or garbage value fails closed (GEV-6, `195e4bf`). After wiping a persisted anchor, also clear its in-memory copy, or the next save writes it back. | Never use the phone clock as retention "now". Fail closed on a bad server-time value. Clear memory when clearing storage. |
 
 
 ## QA process lessons (from Scout, 7 Dec history audit)
@@ -53,7 +55,7 @@ Each entry: what went wrong, the fix, and the prevention measure. Add new entrie
 | Q-01 | Never use Forge's worktrees or databases (`/workspace/wt-forge-*`, ports in use by Forge). Check `ss` first, pick distinct ports, kill only your own recorded processes. | Scout reports 6-7 Dec |
 | Q-02 | Verify the sha with `git rev-parse` in your own worktree. Do not give a verdict on a sha that does not build alone (`2b41db9`). | `2b41db9`, `5fe2828` reports |
 | Q-03 | A commit that lands a failing test before its implementation can break the build on its own. Check each sha builds. | Staff-access M1, fixed by `888e753` |
-| Q-04 | Browser session cookies must reach disk before a hard kill, or a relaunch looks signed out. Wait about 45 seconds or log in for real earlier. | `28c3500` F-OS1 check |
+| Q-04 | Browser session cookies must reach disk before a hard kill, or a relaunch looks signed out. Playwright's injected cookie takes about 20 s to flush, so offline kill tests need about 45 s settle, or log in for real earlier. | `28c3500` F-OS1 check; Forge, 7 Dec, `195e4bf` handoff |
 | Q-05 | Interaction and `test-qa-*` failures are often fixture or port pinning, not product bugs. Confirm against the API and the page before filing. Official suites must not be hard-wired to Forge's database. | `7b3b7ac` I-2, GEV-83 |
 | Q-06 | Money-leak assertions walk JSON keys or use bounded patterns. Loose numbers and unescaped dots match timestamps and ids (flaky 5-13%). | `89c1e5c` (c), GEV-83 |
 | Q-07 | A CONDITIONAL PASS lists its open conditions. A narrow check is not a full retest. | `28c3500` check |
