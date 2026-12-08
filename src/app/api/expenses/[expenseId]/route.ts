@@ -104,10 +104,10 @@ export async function PUT(
       data: {
         date: new Date(date),
         amount: resolvedAmount,
-        receiptNumber: nullableString(typeof body?.receiptNumber === "string" ? body.receiptNumber : ""),
         ...(keepPayFields
           ? {}
           : {
+              receiptNumber: nullableString(typeof body?.receiptNumber === "string" ? body.receiptNumber : ""),
               category,
               subcategory: nullableString(typeof body?.subcategory === "string" ? body.subcategory : ""),
               quantity,

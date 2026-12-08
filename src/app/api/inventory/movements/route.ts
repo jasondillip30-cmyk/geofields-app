@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { redactMovementRowsForViewer } from "@/lib/expense-pay-visibility";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import {
   buildDateFilter,
@@ -141,7 +142,7 @@ export async function GET(request: NextRequest) {
   );
 
   return NextResponse.json({
-    data: movements,
+    data: await redactMovementRowsForViewer(movements, auth.session.role),
     meta: {
       count: movements.length,
       filters: {

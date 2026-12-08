@@ -112,7 +112,10 @@ async function main() {
   const PAY_ROLES: Role[] = ["ADMIN", "MANAGER"];
 
   // ---- F1: /api/spending/transactions ----
-  for (const role of NONPAY_ROLES) {
+  for (const role of ["STAFF", "MECHANIC"] as const) {
+    await json(await spending(await reqAs(role, `/api/spending/transactions?projectId=${project.id}`)), 403);
+  }
+  for (const role of ["OFFICE"] as const) {
     const body = await json(await spending(await reqAs(role, `/api/spending/transactions?projectId=${project.id}`)));
     const rows = new Map<string, Json>((body.rows as Json[]).map((r) => [r.requisitionCode, r]));
     assert.equal(rows.size, 3, `${role}: all transactions listed`);

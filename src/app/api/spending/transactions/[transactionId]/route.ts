@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { canViewIndividualPay, isPayExpense } from "@/lib/expense-pay-visibility";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import {
@@ -83,6 +84,8 @@ export async function PATCH(
       amount: true,
       vendor: true,
       category: true,
+      subcategory: true,
+      notes: true,
       entrySource: true
     }
   });
@@ -94,12 +97,15 @@ export async function PATCH(
     );
   }
 
+  const keepVendor = isPayExpense(existingExpense) && !canViewIndividualPay(auth.session.role);
+
   const updatedExpense = await prisma.$transaction(async (tx) => {
     const next = await tx.expense.update({
       where: { id: existingExpense.id },
       data: {
         date: new Date(toDateIso(dateValue)),
-        vendor: merchant
+        // A viewer who cannot see a pay row's merchant must not overwrite the stored vendor.
+        ...(keepVendor ? {} : { vendor: merchant })
       },
       select: {
         id: true,
@@ -146,7 +152,7 @@ export async function PATCH(
       id: row.id,
       requisitionCode: row.requisitionCode,
       date: row.date,
-      merchant: row.merchant,
+      merchant: keepVendor ? "Hidden" : row.merchant,
       category: row.category,
       amount: row.amount,
       editable: row.editable

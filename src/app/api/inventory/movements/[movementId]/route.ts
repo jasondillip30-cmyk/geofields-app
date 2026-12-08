@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { redactMovementRowsForViewer } from "@/lib/expense-pay-visibility";
 import { deriveInventoryUsageReasonType } from "@/lib/inventory-usage-context";
 import { prisma } from "@/lib/prisma";
 import { postStockCorrection } from "@/lib/inventory-stock-corrections";
@@ -160,13 +161,14 @@ export async function GET(
           }
         });
 
+  const [redactedMovement] = await redactMovementRowsForViewer([movement], auth.session.role);
   return NextResponse.json({
     data: {
-      ...movement,
+      ...redactedMovement,
       linkedUsageRequest,
       linkedBreakdown
     },
-    relatedMovements
+    relatedMovements: await redactMovementRowsForViewer(relatedMovements, auth.session.role)
   });
 }
 

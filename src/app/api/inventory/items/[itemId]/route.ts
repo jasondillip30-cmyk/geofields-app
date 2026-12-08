@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { redactMovementRowsForViewer } from "@/lib/expense-pay-visibility";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import {
   buildDateFilter,
@@ -135,8 +136,9 @@ export async function GET(
     locationTo: movement.locationTo || null
   }));
 
-  const usageHistory = serializedMovements.filter((movement) => movement.movementType === "OUT");
-  const purchaseHistory = serializedMovements.filter((movement) => movement.movementType === "IN");
+  const redactedMovements = await redactMovementRowsForViewer(serializedMovements, auth.session.role);
+  const usageHistory = redactedMovements.filter((movement) => movement.movementType === "OUT");
+  const purchaseHistory = redactedMovements.filter((movement) => movement.movementType === "IN");
 
   const linkedMaintenance = usageHistory
     .filter((movement) => movement.maintenanceRequest)
@@ -150,7 +152,7 @@ export async function GET(
       date: movement.date
     }));
 
-  const linkedExpenses = serializedMovements
+  const linkedExpenses = redactedMovements
     .filter((movement) => movement.expense)
     .map((movement) => ({
       movementId: movement.id,
@@ -186,7 +188,7 @@ export async function GET(
       createdAt: item.createdAt,
       updatedAt: item.updatedAt
     },
-    movements: serializedMovements,
+    movements: redactedMovements,
     usageHistory,
     purchaseHistory,
     linkedMaintenance,

@@ -1,5 +1,6 @@
 import { canAccess, rolePermissionMatrix } from "@/lib/auth/permissions";
 import type { UserRole } from "@/lib/types";
+import { prisma } from "@/lib/prisma";
 
 /**
  * D-031 pay privacy for expense rows: pay is anonymous. Roles without
@@ -96,6 +97,8 @@ type PayRedactable = {
   notes?: string | null;
   receiptUrl?: string | null;
   receiptFileName?: string | null;
+  receiptNumber?: string | null;
+  rejectionReason?: string | null;
   enteredBy?: unknown;
   approvedBy?: unknown;
 };
@@ -116,6 +119,8 @@ export function redactPayExpenseForViewer<T extends PayRedactable>(expense: T, r
   if ("notes" in output) output.notes = null;
   if ("receiptUrl" in output) output.receiptUrl = null;
   if ("receiptFileName" in output) output.receiptFileName = null;
+  if ("receiptNumber" in output) output.receiptNumber = null;
+  if ("rejectionReason" in output) output.rejectionReason = null;
   if ("enteredBy" in output) output.enteredBy = null;
   if ("approvedBy" in output) output.approvedBy = null;
   return output;
@@ -133,7 +138,7 @@ export function redactLaborEntryForViewer<T extends object>(entry: T, role: stri
   return output as T;
 }
 
-const AUDIT_EXPENSE_HIDDEN_FIELDS = ["vendor", "quantity", "unitCost", "notes", "receiptUrl", "receiptFileName", "enteredBy", "approvedBy"] as const;
+const AUDIT_EXPENSE_HIDDEN_FIELDS = ["vendor", "quantity", "unitCost", "notes", "receiptUrl", "receiptFileName", "receiptNumber", "rejectionReason", "enteredBy", "approvedBy", "merchant"] as const;
 
 /**
  * What is known about the expense an audit entry is about, looked up at read time. Expense snapshots carry no notes,
@@ -211,4 +216,85 @@ export function auditExpenseIdsNeedingLookup(
     }
   }
   return [...ids];
+}
+
+/**
+ * Receipt files can be attached to an expense, to a stock movement, or both. A file is pay when any expense that
+ * carries it is a pay row, or any movement that carries it is linked to a pay expense. Callers hide the link (or
+ * refuse the download) for roles without finance:edit.
+ */
+export async function loadPayReceiptUrls(receiptUrls: ReadonlyArray<string | null | undefined>) {
+  const urls = [...new Set(receiptUrls.filter((url): url is string => typeof url === "string" && url.length > 0))];
+  const payUrls = new Set<string>();
+  if (urls.length === 0) return payUrls;
+  const labelSelect = { category: true, subcategory: true, notes: true } as const;
+  const [expenses, movements] = await Promise.all([
+    prisma.expense.findMany({ where: { receiptUrl: { in: urls } }, select: { receiptUrl: true, ...labelSelect } }),
+    prisma.inventoryMovement.findMany({
+      where: { receiptUrl: { in: urls } },
+      select: { receiptUrl: true, expense: { select: labelSelect } }
+    })
+  ]);
+  for (const expense of expenses) {
+    if (expense.receiptUrl && isPayExpense(expense)) payUrls.add(expense.receiptUrl);
+  }
+  for (const movement of movements) {
+    if (movement.receiptUrl && movement.expense && isPayExpense(movement.expense)) payUrls.add(movement.receiptUrl);
+  }
+  return payUrls;
+}
+
+/** Which of these expenses are pay rows (category, subcategory or legacy note). */
+export async function loadPayExpenseIds(expenseIds: ReadonlyArray<string | null | undefined>) {
+  const ids = [...new Set(expenseIds.filter((id): id is string => typeof id === "string" && id.length > 0))];
+  const payIds = new Set<string>();
+  if (ids.length === 0) return payIds;
+  const rows = await prisma.expense.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, category: true, subcategory: true, notes: true }
+  });
+  for (const row of rows) if (isPayExpense(row)) payIds.add(row.id);
+  return payIds;
+}
+
+type PayLabels = { category: string; subcategory: string | null; notes: string | null };
+
+type MovementLike = {
+  receiptUrl?: string | null;
+  receiptFileName?: string | null;
+  notes?: string | null;
+  expenseId?: string | null;
+  expense?: ({ id?: string } & Partial<PayLabels> & { receiptUrl?: string | null; enteredBy?: unknown }) | null;
+};
+
+/**
+ * Response-side redaction for stock movement rows . The linked expense's pay
+ * status is looked up by id, so the response shape does not need the expense's labels.
+ */
+export async function redactMovementRowsForViewer<T extends MovementLike>(movements: T[], role: string | null | undefined): Promise<T[]> {
+  if (canViewIndividualPay(role) || movements.length === 0) return movements;
+  const [payUrls, payExpenseIds] = await Promise.all([
+    loadPayReceiptUrls(movements.flatMap((m) => [m.receiptUrl, m.expense?.receiptUrl])),
+    loadPayExpenseIds(movements.flatMap((m) => [m.expenseId, m.expense?.id]))
+  ]);
+  return movements.map((movement) => {
+    const expenseIsPay =
+      Boolean(movement.expenseId && payExpenseIds.has(movement.expenseId)) ||
+      Boolean(movement.expense?.id && payExpenseIds.has(movement.expense.id)) ||
+      Boolean(movement.expense && typeof movement.expense.category === "string" && isPayExpense(movement.expense as PayLabels));
+    const receiptIsPay = Boolean(movement.receiptUrl && payUrls.has(movement.receiptUrl));
+    const expenseReceiptIsPay = Boolean(movement.expense?.receiptUrl && payUrls.has(movement.expense.receiptUrl));
+    if (!expenseIsPay && !receiptIsPay && !expenseReceiptIsPay) return movement;
+    const output = { ...movement } as Record<string, unknown>;
+    if ("receiptUrl" in output) output.receiptUrl = null;
+    if ("receiptFileName" in output) output.receiptFileName = null;
+    if (expenseIsPay && "notes" in output) output.notes = null;
+    if (movement.expense) {
+      const expense = { ...(movement.expense as Record<string, unknown>) };
+      if ("receiptUrl" in expense) expense.receiptUrl = null;
+      if ("enteredBy" in expense) expense.enteredBy = null;
+      output.expense = expense;
+    }
+    return output as T;
+  });
 }

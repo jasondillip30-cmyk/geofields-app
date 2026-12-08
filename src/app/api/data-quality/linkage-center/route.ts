@@ -2,6 +2,7 @@ import type { MaintenanceStatus, Prisma, UserRole } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { canViewIndividualPay, isPayExpense } from "@/lib/expense-pay-visibility";
 import type { AuthSession } from "@/lib/auth/session-types";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { withFinancialExpenseApproval } from "@/lib/financial-approval-policy";
@@ -36,6 +37,15 @@ const ACTIVE_MAINTENANCE_STATUSES: MaintenanceStatus[] = [
   "WAITING_FOR_PARTS",
   "COMPLETED"
 ];
+
+// D-031 (Scout F5): receiptNumber is free text and can hold a name, so pay rows show the neutral id to roles without finance:edit.
+function expenseReference(
+  expense: { id: string; receiptNumber: string | null; category: string; subcategory: string | null; notes: string | null },
+  role: string
+) {
+  const hidden = !canViewIndividualPay(role) && isPayExpense(expense);
+  return !hidden && expense.receiptNumber?.trim() ? `Receipt ${expense.receiptNumber.trim()}` : `Expense ${expense.id.slice(-8)}`;
+}
 
 export async function GET(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:view");
@@ -186,7 +196,7 @@ export async function GET(request: NextRequest) {
     sourceRecordType: "EXPENSE",
     linkageType: "RIG",
     recordId: expense.id,
-    reference: expense.receiptNumber?.trim() ? `Receipt ${expense.receiptNumber.trim()}` : `Expense ${expense.id.slice(-8)}`,
+    reference: expenseReference(expense, auth.session.role),
     date: expense.date.toISOString(),
     amount: roundCurrency(expense.amount),
     currentContext: `${expense.client?.name || "Unassigned Client"} • ${expense.project?.name || "Unassigned Project"}`,
@@ -202,7 +212,7 @@ export async function GET(request: NextRequest) {
     sourceRecordType: "EXPENSE",
     linkageType: "PROJECT",
     recordId: expense.id,
-    reference: expense.receiptNumber?.trim() ? `Receipt ${expense.receiptNumber.trim()}` : `Expense ${expense.id.slice(-8)}`,
+    reference: expenseReference(expense, auth.session.role),
     date: expense.date.toISOString(),
     amount: roundCurrency(expense.amount),
     currentContext: `${expense.client?.name || "Unassigned Client"} • ${expense.rig?.rigCode || "Unassigned Rig"}`,

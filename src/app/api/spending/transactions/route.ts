@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { canViewIndividualPay, isPayExpense } from "@/lib/expense-pay-visibility";
 import { prisma } from "@/lib/prisma";
 import {
   parsePurchaseRequisitionPayload,
@@ -16,6 +17,8 @@ import {
   sortSpendingTransactions,
   type SpendingTransactionExpenseLike
 } from "@/lib/spending-transactions";
+
+const HIDDEN_MERCHANT = "Hidden";
 
 export async function GET(request: NextRequest) {
   const auth = await requireApiPermission(request, "finance:view");
@@ -96,6 +99,8 @@ export async function GET(request: NextRequest) {
             amount: true,
             vendor: true,
             category: true,
+            subcategory: true,
+            notes: true,
             entrySource: true
           }
         })
@@ -106,17 +111,23 @@ export async function GET(request: NextRequest) {
   const expenseById = new Map<string, SpendingTransactionExpenseLike>(
     expenseRows.map((entry) => [entry.id, entry])
   );
+  // D-031: a transaction linked to a pay expense (by category, subcategory or legacy note) hides its merchant
+  // (the expense vendor, or the requisition supplier) from roles without finance:edit. The q search below runs on
+  // the masked value, so searching cannot confirm a name.
+  const hideMerchant = !canViewIndividualPay(auth.session.role);
+  const payExpenseIds = new Set(expenseRows.filter((entry) => isPayExpense(entry)).map((entry) => entry.id));
 
   const allRecords = parsedRows.map((entry) => {
     const expenseId = normalizeLabel(entry.payload.purchase.expenseId, "");
     const expense = expenseId ? expenseById.get(expenseId) || null : null;
-    return buildSpendingTransactionRecord({
+    const record = buildSpendingTransactionRecord({
       requisitionId: entry.id,
       reportDate: entry.reportDate,
       payload: entry.payload,
       expense,
       movementCategoryByExpenseId
     });
+    return hideMerchant && expenseId && payExpenseIds.has(expenseId) ? { ...record, merchant: HIDDEN_MERCHANT } : record;
   });
 
   const recordsWithinDate = allRecords.filter((record) =>

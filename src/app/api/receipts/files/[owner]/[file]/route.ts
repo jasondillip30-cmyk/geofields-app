@@ -2,8 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireAnyApiPermission } from "@/lib/auth/api-guard";
 import { canAccess } from "@/lib/auth/permissions";
-import { canViewIndividualPay, isPayExpense } from "@/lib/expense-pay-visibility";
-import { prisma } from "@/lib/prisma";
+import { canViewIndividualPay, loadPayReceiptUrls } from "@/lib/expense-pay-visibility";
 import { isReceiptFileKey, privateReceiptUrlPrefix, privateReceiptContentType, readPrivateReceipt } from "@/lib/private-receipt-storage";
 
 export const runtime = "nodejs";
@@ -19,11 +18,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   // D-031: a pay row's receipt (a payslip can carry a name and a rate) is only for Admin and Manager, plus the uploader.
   if (!canViewIndividualPay(auth.session.role) && auth.session.userId !== owner) {
-    const linked = await prisma.expense.findMany({
-      where: { receiptUrl: `${privateReceiptUrlPrefix}${owner}/${file}` },
-      select: { category: true, subcategory: true, notes: true }
-    });
-    if (linked.some((expense) => isPayExpense(expense))) return notFound();
+    const payUrls = await loadPayReceiptUrls([`${privateReceiptUrlPrefix}${owner}/${file}`]);
+    if (payUrls.size > 0) return notFound();
   }
 
   try {
