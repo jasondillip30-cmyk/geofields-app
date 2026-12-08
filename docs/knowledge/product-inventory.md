@@ -2,11 +2,15 @@
 
 Owner: Bore. Written Mon 7 Dec 2026, about 3:15 PM CST. Stage S1 only (Figma not touched). Docs only; nothing in the app repo was changed.
 
-**Labels (exactly one per row):** `implemented-live` = on `origin/main` (prod main; latest app-code commit `81ffaf1`, deployed per register E-05; everything after it on main is docs/CI only) · `built-not-live` = on launch line `440126c` (`release/launch-integrated`, 377 commits ahead of main, 30 behind) · `in-development` = on a feature/hotfix branch or open GEV issue with code · `approved` = founder-approved, no code found · `proposed` = Bore/agent proposal or idea, not approved · `unverified` = could not confirm.
+**Update Mon 7 Dec 2026, about 3:30 PM CST:** GEV-6/GEV-7 offline release went live at 3:12 PM CST (Frankie). Git check (read-only, after `git fetch`): `origin/main` = `a145440`, which contains RC `87015e7`; `git diff 87015e7 a145440` touches only `docs/knowledge/*`, so app code is identical. Offline rows moved to implemented-live; counts and contradictions updated.
+
+**Update Mon 7 Dec 2026, 7:20 PM CST (Frankie, docs sync):** Prod main is now `de90890`: the GEV-95 C3 stock-in fix (`398924b`, cherry-pick of `77b2a53`, same patch-id) went live at 4:58 PM CST, and the GEV-96 maintenance-area cost fix (`de90890`) went live at 6:15 PM CST. Previous prod: `a145440` (GEV-6/GEV-7 offline release, 3:12 PM CST), before that `81ffaf1` (register E-05). C3 row moved to implemented-live; counts, launch-line distance and contradictions updated.
+
+**Labels (exactly one per row):** `implemented-live` = on `origin/main` (prod main; prod app code `de90890` since 7 Dec 2026 6:15 PM CST = `a145440` + GEV-95 C3 `398924b` + GEV-96 `de90890`; earlier prod: `a145440` from 7 Dec 2026 3:12 PM CST = RC `87015e7` + docs; before that `81ffaf1`, register E-05) · `built-not-live` = on launch line `440126c` (`release/launch-integrated`, still 377 commits ahead of main and now 52 behind, up from 49 at `a145440` and 30 earlier) · `in-development` = on a feature/hotfix branch or open GEV issue with code · `approved` = founder-approved, no code found · `proposed` = Bore/agent proposal or idea, not approved · `unverified` = could not confirm.
 
 **Sources:** repo read-only (git `merge-base --is-ancestor`, `ls-tree`, `git grep` on `origin/main`, `440126c` and branch tips; Codex `gpt-6-luna`/low scan of main, matched by rg), Linear GEV (85 issues, 7 projects, KB home, Decision Register D-001–D-144 incl. E-01–E-06, Pending Approvals), `JASON-RULES.md` (to 1:55 PM 7 Dec), `history-recovery/bore.md`, `specs/roadmap-beat-coreplan.md`, `research/coreplan-gap-analysis-2026-12-06.md`. Newest decision wins; superseded ones noted.
 
-**Branch tips used:** RC `integration/fsd49-50-rc` `87015e7` (= main + GEV-6 offline fix) · `feat/staff-access-foundations` `a6c7131` (import, exports copy, grants; on top of launch + launch-UX + nav-KPI) · `feat/nav-kpi-redesign` `6f7a27d` · `fix/launch-ux-quick` `2596df9` · `feat/post-launch-export` `6331f77` · `feat/post-launch-notifications-v2` `50debcc` · `feat/hole-details` `b89f917` · `feat/post-launch-setup-standby-billing-v2` `20074c8` · `feat/wave2-fxrate` `4dd5d91` · `feat/post-launch-plans` `85fc524`.
+**Branch tips used:** RC `integration/fsd49-50-rc` `87015e7` (GEV-6/GEV-7 release; on main via `a145440`) · `feat/staff-access-foundations` `a6c7131` (import, exports copy, grants; on top of launch + launch-UX + nav-KPI) · `feat/nav-kpi-redesign` `6f7a27d` · `fix/launch-ux-quick` `2596df9` · `feat/post-launch-export` `6331f77` · `feat/post-launch-notifications-v2` `50debcc` · `feat/hole-details` `b89f917` · `feat/post-launch-setup-standby-billing-v2` `20074c8` · `feat/wave2-fxrate` `4dd5d91` · `feat/post-launch-plans` `85fc524`.
 
 ---
 
@@ -21,7 +25,7 @@ Owner: Bore. Written Mon 7 Dec 2026, about 3:15 PM CST. Stage S1 only (Figma not
 | Field cannot self-approve; Office may approve own; Manager may approve own | unverified | D-008; code path not re-checked in S1 | — | Rule approved; enforcement not traced |
 | Shift grid view | implemented-live | `api/drilling-reports/shift-grid` | — | |
 | Draft plods visible only to author + Office/Admin/Manager (C-15) | implemented-live | `8f75ce6`, `2dfc6cc` on main | GEV-14 | Done |
-| Duplicate-plod guard (advisory lock, 409/replay, shift always set) | implemented-live | `81ffaf1` merge on main, deployed (E-05) | GEV-7 | Linear still says Ready for Release |
+| Duplicate-plod guard (advisory lock, 409/replay, shift always set) | implemented-live | `5fe2828` via `81ffaf1` on main; in prod `a145440` (7 Dec 3:12 PM CST) | GEV-7 | Done in Linear |
 | Unique index on plod key, live DB | implemented-live | migration `20261206230000`, applied 12:54 AM 7 Dec (E-05) | GEV-8 | D-100 |
 | Plod consumables posted as stock usage | implemented-live | `src/lib/drill-report-consumables.ts` | — | |
 | Plain labels, blocked-reason banner, "Metres" spelling (Q1–Q5) | in-development | `fix/launch-ux-quick` `2596df9` (`fb2f062`, `71681bd`, `99cd772`) | — | Not on `440126c` |
@@ -43,11 +47,12 @@ Owner: Bore. Written Mon 7 Dec 2026, about 3:15 PM CST. Stage S1 only (Figma not
 | Offline safety report | implemented-live | `public/offline-safety.mjs` | — | |
 | Idempotent offline submit (per-user key + payload hash) | implemented-live | `OfflineDrillingSubmission` model | — | |
 | Phone-first web app, shared rig tablets supported; no store app | approved | D-122, D-096 | GEV-6 | Rule; store app rejected |
-| Shared-phone owner scope, storage.persist, autosave (C-18, OP-2..OP-6, F5) | in-development | `hotfix/offline-owner-scope` `2c60d09` in RC `87015e7` | GEV-6 | Ready for Release; D-141 one-time OK |
-| Stay signed in offline after restart; lock only on sign-out | in-development | D-101; GEV-6 | GEV-6 | |
-| Expired login with signal locks phone until online sign-in | in-development | D-107 | GEV-6 | |
-| Unsent plods never silently deleted; 30-day warning; owner-verified discard | in-development | D-108 | GEV-6 | |
-| Offline billingVersion as server HMAC (rate leak to Field) | in-development | issue Todo | GEV-9 | No branch found |
+| Shared-phone owner scope (per-user AES-GCM seal), storage.persist, autosave (C-18, OP-2..OP-6) | implemented-live | `96bcef4`, `2c60d09`; `public/offline-seal.mjs`, `navigator.storage.persist` in `offline-drilling.js` on `a145440` | GEV-6 | Done; live 7 Dec 3:12 PM CST; D-141 one-time OK |
+| Busy-server auto retry (Retry-After 1–60 s, max 5) and storage-full message (OP-7, F-OS5) | implemented-live | `2a2ec89`, `fa54d5d` on `a145440` | GEV-6 | |
+| Stay signed in offline after restart; lock only on sign-out | implemented-live | D-101; `28c3500` on `a145440` | GEV-6 | |
+| Expired login with signal locks phone until online sign-in | implemented-live | D-107; GEV-6 release in `a145440` (Scout PASS on RC `87015e7`, `qa/followup-rc-87015e7.md`); D-107 lock code path not re-traced by Bore | GEV-6 | |
+| Unsent plods never silently deleted; 30-day warning; owner-verified discard | implemented-live | D-108; `195e4bf`, `2c60d09` on `a145440` | GEV-6 | |
+| Offline billingVersion as server HMAC (rate leak to Field) | in-development | issue Todo | GEV-9 | No branch found; live code still uses a client-side SHA-256 check (`termsDigest` in `offline-seal.mjs`), not a server HMAC |
 | Offline hard-test round 2 (real devices, clock, stale rates) | approved | issue Todo | GEV-10 | Scout |
 | Harden phone storage beyond C-18 | approved | roadmap H1 | GEV-48 | Pilot |
 | Per-worker PIN | approved | Jason 6 Dec 10:30 PM | GEV-66 | After pilot |
@@ -81,7 +86,7 @@ Owner: Bore. Written Mon 7 Dec 2026, about 3:15 PM CST. Stage S1 only (Figma not
 | Inventory items, locations, suppliers, movements, issues, merge | implemented-live | `inventory/*`, `api/inventory/*` | — | |
 | Usage requests + batches; Field only for assigned projects | implemented-live | `api/inventory/usage-requests` (assigned rig check) | — | D-016 |
 | Usage-request item-cost hotfix | built-not-live | `c9462d1` / `hotfix/usage-unitcost` `cc4f0c7` in `440126c` (E-03) | — | D-082 approved publish; not on main |
-| C3 linked stock-IN double-count fix | built-not-live | `77b2a53` not on main (E-03) | GEV-33 | Bug still live on main |
+| C3 linked stock-IN double-count fix, plus follow-up: maintenance-area cost list excludes linked stock-IN and mixed stock expenses count as project cost (D-147) | implemented-live | `398924b` on main (cherry-pick of `77b2a53`, same patch-id), live 7 Dec 4:58 PM CST; GEV-96 follow-up `de90890`, live 6:15 PM CST | GEV-95, GEV-96 (was listed under GEV-33) | Was built-not-live in S1 (`77b2a53` not on main, E-03) |
 | Mechanics see item and requisition line costs; Field does not | implemented-live | D-077, D-126 (F-MS2 not a bug) | GEV-80 | Canceled as not a bug |
 | Services (truck/crane hire) against project/rig + service invoice file | built-not-live | `services/page.tsx`, `api/requisitions/service-invoice-file` on `440126c` | — | D-017 |
 | Fuel: site tank via stock, pump-to-rig expense only | unverified | DECISIONS 1 Dec 7:55 PM (Frankie default from Bore spec) | — | Not traced |
@@ -200,15 +205,33 @@ Owner: Bore. Written Mon 7 Dec 2026, about 3:15 PM CST. Stage S1 only (Figma not
 
 ---
 
+## Label counts (updated 7 Dec 2026, 7:20 PM CST)
+
+| Label | Pilot-critical | Other | Total |
+|---|---|---|---|
+| implemented-live | 34 | 6 | 40 |
+| built-not-live | 13 | 4 | 17 |
+| in-development | 20 | 4 | 24 |
+| approved | 34 | 5 | 39 |
+| proposed | 1 | 5 | 6 |
+| unverified | 8 | 1 | 9 |
+| **Total** | **110** | **25** | **135** |
+
+Change since first S1 pass (about 3:15 PM CST): pilot implemented-live 28 → 33, in-development 24 → 20, pilot total 109 → 110 (one new row: busy-server auto retry / storage-full message, OP-7). Other modules unchanged.
+
+Change at 7:20 PM CST sync to prod `de90890`: pilot implemented-live 33 → 34 (C3 row moved from built-not-live; its text now also covers the GEV-96 follow-up), pilot built-not-live 14 → 13, pilot total unchanged at 110. Other modules unchanged.
+
+---
+
 ## Contradictions & missing information
 
-1. **The launch line is not the whole launch.** `440126c` lacks main's 30 newer commits (C-15, OP-1 guard, F-HR1, rigs money hotfixes) and every 6 Dec founder-approved launch item built after it: hourly setup/standby billing (GEV-25, D-066/D-084), Approvals landing, Office Add expense, Mechanic opens breakdowns, phone charts hidden (D-084), nav-KPI (D-092), layout cleanup, exports, import. GEV-33 must reconcile all of these; it still says "Prod main = 83f26e8" (stale; app code is now `81ffaf1`).
-2. **GEV statuses behind reality:** GEV-7 says Ready for Release, but the guard is merged on main and deployed (E-05). GEV-6 names branch `@ 96bcef4`; the reviewed code is `2c60d09` in RC `87015e7`.
+1. **The launch line is not the whole launch.** `440126c` lacks main's 52 newer commits (C-15, OP-1 guard, F-HR1, rigs money hotfixes, since 7 Dec 3:12 PM CST the whole GEV-6 offline release: `offline-seal.mjs` and `offline-seal-client.ts` do not exist on `440126c`; it also lacks the GEV-95/GEV-96 stock fixes, live 4:58 PM and 6:15 PM CST) and every 6 Dec founder-approved launch item built after it: hourly setup/standby billing (GEV-25, D-066/D-084), Approvals landing, Office Add expense, Mechanic opens breakdowns, phone charts hidden (D-084), nav-KPI (D-092), layout cleanup, exports, import. GEV-33 must reconcile all of these; its "Prod main = 83f26e8" reference was stale (prod app code was `a145440` from 3:12 PM CST; it is now `de90890`, updated on GEV-33 7 Dec 7:20 PM CST).
+2. ~~GEV statuses behind reality~~ **Resolved 7 Dec 3:12 PM CST:** GEV-6 and GEV-7 are Done in Linear and their code (`87015e7`, including `2c60d09`) is live in `a145440`. Replaced by: the launch line now misses the live offline code too, so GEV-33's reconcile must carry it (item 1).
 3. **Stale issue text vs newer decisions:** GEV-36 still says Field cannot download the Daily Drill Production file (reversed by D-113). GEV-49 still says it waits for the water migration OK (approved for the launch stack by D-120) and sits in the Pilot project. GEV-39's title still lists J5, J6, retention, Field money view, J8 and second approver as open (answered by D-112–D-121). The Later & Ideas project lists cross-company roll-up on its skip list (approved to plan by D-123, GEV-75).
 4. **Duplicate or competing copies:** Google sign-in has two issues (GEV-78 "off until OAuth env", based on superseded D-052; GEV-85 per D-138/D-143). Exports exist on two branches (`6331f77` and inside `a6c7131`). Setup/standby billing has two migrations (`20261205120000` on `20074c8`, `20261206153000` on the launch-UX stack), and GEV-25 points at the older one.
-5. **Approved but not merged anywhere:** D-079 says Redesign A slice 1 merged into main. It is on `440126c` only. D-082's item-cost hotfix and the C3 fix are also off main (E-03), so the C3 double-count bug is still live.
+5. **Approved but not merged anywhere:** D-079 says Redesign A slice 1 merged into main. It is on `440126c` only. D-082's item-cost hotfix is also off main (E-03). ~~The C3 fix is also off main (E-03), so the C3 double-count bug is still live.~~ **Resolved 7 Dec 4:58 PM CST:** the C3 fix is live on main as `398924b` (GEV-95), with the GEV-96 follow-up `de90890` live at 6:15 PM CST.
 
-Also missing or unclear (internal, not Jason questions): enforcement of several 1 Dec workflow rules (self-approval, receipts need a requisition, safety reviewer, breakdown close, fuel routing) was not traced in code in S1. No GEV issues exist for Microsoft sign-in (D-144) or built-in payroll (D-125). The AI copilot, forecasting and alerts are live but appear in no founder decision or roadmap. No Linear project "Gevro Product Map & Design System" and no S1 issue exist yet.
+Also missing or unclear (internal, not Jason questions): enforcement of several 1 Dec workflow rules (self-approval, receipts need a requisition, safety reviewer, breakdown close, fuel routing) was not traced in code in S1. No GEV issues exist for Microsoft sign-in (D-144) or built-in payroll (D-125). The AI copilot, forecasting and alerts are live but appear in no founder decision or roadmap. This inventory is tracked on GEV-86 (S1) in the Linear project "Gevro Product Map & Design System" (decision D-145), and the Linear copy of this doc lives in that project.
 
 ## Questions for Jason
 
@@ -216,6 +239,6 @@ None new. Every product question raised in S1 is already answered in the Decisio
 
 ## Unverified (could not confirm in S1)
 
-Code enforcement of D-008, D-012, D-013, A4 receipts, D-028 breakdown close, fuel routing, exploration/VAT cost treatment, D-059 invite limits, import column rules (agent-reported), hole datum per project (coordinator default). Whether production = `81ffaf1` today was taken from register E-05 (no Vercel check in S1, per brief).
+Code enforcement of D-008, D-012, D-013, A4 receipts, D-028 breakdown close, fuel routing, exploration/VAT cost treatment, D-059 invite limits, import column rules (agent-reported), hole datum per project (coordinator default). Production = `de90890` (since 7 Dec 6:15 PM CST) comes from git (`origin/main` = `de90890`, checked 7:20 PM CST) and the GEV-95/GEV-96 release notes; earlier `a145440` came from Frankie's 3:12 PM CST release note; no Vercel check, per brief.
 
 Skills used: product-and-workflow-excellence, brainstorming, in-your-own-words, principle-experience-first
