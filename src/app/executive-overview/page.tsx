@@ -800,7 +800,7 @@ export default function ExecutiveOverviewPage() {
             title="Operational Highlights"
             description="What needs manager attention first across operations and approvals."
           />
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
             <Card title="Highest Cost Rig">
               <p className="text-xl font-semibold text-ink-900">{costSummary.overview.highestCostRig?.name || "N/A"}</p>
               <p className="mt-1 text-sm text-slate-600">
@@ -820,6 +820,12 @@ export default function ExecutiveOverviewPage() {
                     )
                   : "No recognized cost data"}
               </p>
+            </Card>
+            <Card title="Stock Bought, Not Yet Issued">
+              <p className="text-xl font-semibold text-ink-900">
+                {formatCurrency(costSummary.overview.totalInventoryRelatedCost)}
+              </p>
+              <p className="mt-1 text-sm text-slate-600">Excluded from project and rig cost until issued</p>
             </Card>
             <Card title="Most Urgent Approval Queue">
               <p className="text-xl font-semibold text-ink-900">{mostUrgentQueue?.label || "None Pending"}</p>

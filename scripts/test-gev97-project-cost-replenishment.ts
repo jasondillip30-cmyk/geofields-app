@@ -123,7 +123,11 @@ assert.equal(unassignedRig?.totalRecognizedCost, 0);
 assert.equal(unassignedRig.inventoryPartsCost, 400);
 
 const route = readFileSync(new URL("../src/app/api/cost-tracking/summary/route.ts", import.meta.url), "utf8");
-assert.match(route, /\bbuildProjectRigCostTotals\s*\(\s*classifiedRows\s*\)/, "The route should use the helper");
+assert.match(
+  route,
+  /\bbuildCostByProjectAndRig\s*\(\s*classifiedRows\s*,\s*names\s*\)/,
+  "The route should use the shared project and rig cost helper"
+);
 assert.match(
   route,
   /\bconst\s+totalRecognizedSpend\s*=\s*purposeTotals\.recognizedSpendTotal\s*;/,

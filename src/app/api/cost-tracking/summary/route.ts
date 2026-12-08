@@ -6,8 +6,6 @@ import {
   calculatePercent,
   COST_SPENDING_CATEGORY_LABELS,
   type CostByMaintenanceRequestRow,
-  type CostByProjectRow,
-  type CostByRigRow,
   type CostTrackingSummaryPayload,
   buildTrendBucketKey,
   formatTrendBucketLabel,
@@ -18,16 +16,15 @@ import {
 } from "@/lib/cost-tracking";
 import { buildMaintenanceBreakdownLinkedTotals } from "@/lib/cost-tracking-maintenance-breakdown";
 import {
-  buildProjectRigCostTotals,
+  buildCostByProjectAndRig,
   UNASSIGNED_PROJECT_ID,
   UNASSIGNED_RIG_ID
 } from "@/lib/cost-tracking-project-rig-totals";
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
+import { UNASSIGNED_RIG_NAME } from "@/lib/project-rig-cost-basis";
+import { loadProjectRigNames } from "@/lib/project-rig-cost-names";
 import { buildRecognizedSpendContext } from "@/lib/recognized-spend-context";
-
-const UNASSIGNED_RIG_NAME = "Unassigned Rig";
-const UNASSIGNED_PROJECT_NAME = "Unassigned Project";
 
 interface TrendAccumulator {
   bucketStart: string;
@@ -95,30 +92,9 @@ export async function GET(request: NextRequest) {
     : [];
   const breakdownById = new Map(breakdownRows.map((entry) => [entry.id, entry]));
 
-  const linkedProjectIds = Array.from(
-    new Set(classifiedRows.map((entry) => entry.linkedProjectId).filter((value): value is string => Boolean(value)))
-  );
-  const linkedRigIds = Array.from(
-    new Set(classifiedRows.map((entry) => entry.linkedRigId).filter((value): value is string => Boolean(value)))
-  );
-  const [linkedProjects, linkedRigs] = await Promise.all([
-    linkedProjectIds.length
-      ? prisma.project.findMany({
-          where: { id: { in: linkedProjectIds } },
-          select: { id: true, name: true }
-        })
-      : Promise.resolve([]),
-    linkedRigIds.length
-      ? prisma.rig.findMany({
-          where: { id: { in: linkedRigIds } },
-          select: { id: true, rigCode: true }
-        })
-      : Promise.resolve([])
-  ]);
-  const projectNameById = new Map(linkedProjects.map((entry) => [entry.id, entry.name]));
-  const rigCodeById = new Map(linkedRigs.map((entry) => [entry.id, entry.rigCode]));
-
-  const { projects, rigs } = buildProjectRigCostTotals(classifiedRows);
+  const names = await loadProjectRigNames(classifiedRows);
+  const rigCodeById = names.rigs;
+  const { costByProject, costByRig } = buildCostByProjectAndRig(classifiedRows, names);
   const maintenanceBreakdownMap = buildMaintenanceBreakdownLinkedTotals(classifiedRows);
   const trendMap = new Map<string, TrendAccumulator>();
 
@@ -161,30 +137,6 @@ export async function GET(request: NextRequest) {
   const totalNonInventoryExpenseCost = roundCurrency(
     purposeTotals.operatingCost + purposeTotals.otherUnlinkedCost
   );
-
-  const costByRig: CostByRigRow[] = Array.from(rigs)
-    .map(([id, entry]) => ({
-      id,
-      name: id === UNASSIGNED_RIG_ID ? UNASSIGNED_RIG_NAME : rigCodeById.get(id) || id,
-      totalRecognizedCost: roundCurrency(entry.totalRecognizedCost),
-      maintenanceCost: roundCurrency(entry.maintenanceCost),
-      inventoryPartsCost: roundCurrency(entry.inventoryPartsCost),
-      otherExpenseCost: roundCurrency(entry.otherExpenseCost),
-      percentOfTotalSpend: calculatePercent(entry.totalRecognizedCost, totalRecognizedSpend)
-    }))
-    .sort((a, b) => b.totalRecognizedCost - a.totalRecognizedCost);
-
-  const costByProject: CostByProjectRow[] = Array.from(projects)
-    .map(([id, entry]) => ({
-      id,
-      name: id === UNASSIGNED_PROJECT_ID ? UNASSIGNED_PROJECT_NAME : projectNameById.get(id) || id,
-      totalRecognizedCost: roundCurrency(entry.totalRecognizedCost),
-      maintenanceLinkedCost: roundCurrency(entry.maintenanceLinkedCost),
-      inventoryPurchaseCost: roundCurrency(entry.inventoryPurchaseCost),
-      expenseOnlyCost: roundCurrency(entry.expenseOnlyCost),
-      percentOfTotalSpend: calculatePercent(entry.totalRecognizedCost, totalRecognizedSpend)
-    }))
-    .sort((a, b) => b.totalRecognizedCost - a.totalRecognizedCost);
 
   const costByMaintenanceRequest: CostByMaintenanceRequestRow[] = Array.from(
     maintenanceBreakdownMap.values()

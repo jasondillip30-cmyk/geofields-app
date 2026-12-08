@@ -42,7 +42,7 @@ export interface CostByRigRow {
   maintenanceCost: number;
   inventoryPartsCost: number;
   otherExpenseCost: number;
-  percentOfTotalSpend: number;
+  percentOfRigCost: number;
 }
 
 export interface CostByProjectRow {
@@ -52,7 +52,7 @@ export interface CostByProjectRow {
   maintenanceLinkedCost: number;
   inventoryPurchaseCost: number;
   expenseOnlyCost: number;
-  percentOfTotalSpend: number;
+  percentOfProjectCost: number;
 }
 
 export interface CostByMaintenanceRequestRow {

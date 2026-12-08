@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { logLegacyFinanceApiUsage, withLegacyFinanceDeprecationHeaders } from "@/lib/api-deprecation";
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { buildBudgetSpendByProjectAndRig } from "@/lib/budget-project-rig-spend";
 import {
   buildBudgetDateOverlapWhere,
   deriveBudgetRowState,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/budget-vs-actual";
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
+import { loadProjectRigNames } from "@/lib/project-rig-cost-names";
 import { buildRecognizedSpendContext } from "@/lib/recognized-spend-context";
 
 const UNASSIGNED_RIG_ID = "__unassigned_rig__";
@@ -83,25 +85,20 @@ export async function GET(request: NextRequest) {
   const rawExpenses = spendContext.rawExpenses;
   const expenses = spendContext.recognizedExpenses;
 
-  const spendByRig = new Map<string, { id: string; name: string; spend: number }>();
-  const spendByProject = new Map<string, { id: string; name: string; spend: number }>();
-  let totalRecognizedSpend = 0;
-
-  for (const expense of expenses) {
-    totalRecognizedSpend += expense.amount;
-
-    const rigKey = expense.rigId || UNASSIGNED_RIG_ID;
-    const rigName = expense.rig?.rigCode || UNASSIGNED_RIG_NAME;
-    const rigEntry = spendByRig.get(rigKey) || { id: rigKey, name: rigName, spend: 0 };
-    rigEntry.spend += expense.amount;
-    spendByRig.set(rigKey, rigEntry);
-
-    const projectKey = expense.projectId || UNASSIGNED_PROJECT_ID;
-    const projectName = expense.project?.name || UNASSIGNED_PROJECT_NAME;
-    const projectEntry = spendByProject.get(projectKey) || { id: projectKey, name: projectName, spend: 0 };
-    projectEntry.spend += expense.amount;
-    spendByProject.set(projectKey, projectEntry);
+  const knownProjects = new Map<string, string>();
+  const knownRigs = new Map<string, string>();
+  for (const { project, rig } of [...budgetPlans, ...expenses]) {
+    if (project) {
+      knownProjects.set(project.id, project.name);
+    }
+    if (rig) {
+      knownRigs.set(rig.id, rig.rigCode);
+    }
   }
+  const { classifiedRows } = spendContext;
+  const names = await loadProjectRigNames(classifiedRows, { projects: knownProjects, rigs: knownRigs });
+  const { spendByProject, spendByRig } = buildBudgetSpendByProjectAndRig(classifiedRows, names);
+  const totalRecognizedSpend = expenses.reduce((total, expense) => total + expense.amount, 0);
 
   const budgetByRig = new Map<string, { id: string; name: string; budget: number }>();
   const budgetByProject = new Map<string, { id: string; name: string; budget: number }>();

@@ -4,12 +4,15 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { withFinancialDrillReportApproval } from "@/lib/financial-approval-policy";
 import { prisma } from "@/lib/prisma";
+import { loadProjectRigNames } from "@/lib/project-rig-cost-names";
 import { buildRecognizedSpendContext } from "@/lib/recognized-spend-context";
-
-const UNASSIGNED_PROJECT_ID = "__unassigned_project__";
-const UNASSIGNED_PROJECT_NAME = "Unassigned Project";
-const UNASSIGNED_RIG_ID = "__unassigned_rig__";
-const UNASSIGNED_RIG_NAME = "Unassigned Rig";
+import {
+  aggregateExpensesByRig,
+  buildProjectRigProfitability,
+  marginPercent,
+  roundCurrency,
+  type ExpenseAggregate
+} from "@/lib/summary-report-project-rig";
 
 const ACTIVE_MAINTENANCE_STATUSES: MaintenanceStatus[] = [
   "OPEN",
@@ -21,21 +24,6 @@ interface RevenueAggregate {
   id: string;
   name: string;
   revenue: number;
-}
-
-interface ExpenseAggregate {
-  id: string;
-  name: string;
-  amount: number;
-}
-
-interface ProfitabilityAggregate {
-  id: string;
-  name: string;
-  revenue: number;
-  expenses: number;
-  profit: number;
-  marginPercent: number | null;
 }
 
 export async function GET(request: NextRequest) {
@@ -191,8 +179,28 @@ export async function GET(request: NextRequest) {
   }));
 
   const expensesByCategory = aggregateExpensesByCategory(expenses);
-  const projectProfitability = aggregateProjectProfitability(reports, expenses);
-  const rigProfitability = aggregateRigProfitability(reports, expenses);
+  const knownProjects = new Map(projects.map((project) => [project.id, project.name]));
+  const knownRigs = new Map(rigs.map((rig) => [rig.id, rig.rigCode]));
+  for (const report of reports) {
+    knownProjects.set(report.projectId, report.project.name);
+    knownRigs.set(report.rigId, report.rig.rigCode);
+  }
+  for (const expense of spendContext.recognizedExpenses) {
+    if (expense.project) {
+      knownProjects.set(expense.project.id, expense.project.name);
+    }
+    if (expense.rig) {
+      knownRigs.set(expense.rig.id, expense.rig.rigCode);
+    }
+  }
+  const { classifiedRows } = spendContext;
+  const names = await loadProjectRigNames(classifiedRows, { projects: knownProjects, rigs: knownRigs });
+  const { projectProfitability, rigProfitability } = buildProjectRigProfitability({
+    reports,
+    expenses,
+    classifiedRows,
+    names
+  });
 
   const weeklyMostUsedRig = topBy(
     aggregateDrillingMetersByRig(weeklyReports),
@@ -203,11 +211,16 @@ export async function GET(request: NextRequest) {
     (entry) => entry.revenue
   )?.name;
   const weeklyHighestExpenseRig = topBy(
-    aggregateExpensesByRig(weeklyExpenses),
+    aggregateExpensesByRig({ expenses: weeklyExpenses, classifiedRows, names }),
     (entry) => entry.amount
   )?.name;
   const weeklyBestProject = topBy(
-    aggregateProjectProfitability(weeklyReports, weeklyExpenses),
+    buildProjectRigProfitability({
+      reports: weeklyReports,
+      expenses: weeklyExpenses,
+      classifiedRows,
+      names
+    }).projectProfitability,
     (entry) => entry.profit
   )?.name;
 
@@ -399,120 +412,6 @@ function aggregateExpensesByCategory(expenses: Array<{ category: string; amount:
   return [...map.values()].sort((a, b) => b.amount - a.amount);
 }
 
-function aggregateExpensesByRig(
-  expenses: Array<{ rigId: string | null; amount: number; rig: { rigCode: string } | null }>
-) {
-  const map = new Map<string, ExpenseAggregate>();
-  for (const expense of expenses) {
-    const id = expense.rigId || UNASSIGNED_RIG_ID;
-    const name = expense.rig?.rigCode || UNASSIGNED_RIG_NAME;
-    map.set(id, {
-      id,
-      name,
-      amount: roundCurrency((map.get(id)?.amount || 0) + expense.amount)
-    });
-  }
-  return [...map.values()].sort((a, b) => b.amount - a.amount);
-}
-
-function aggregateProjectProfitability(
-  reports: Array<{
-    projectId: string;
-    billableAmount: number;
-    project: { name: string };
-  }>,
-  expenses: Array<{
-    projectId: string | null;
-    amount: number;
-    project: { name: string } | null;
-  }>
-) {
-  const map = new Map<string, ProfitabilityAggregate>();
-
-  for (const report of reports) {
-    const current = map.get(report.projectId) || {
-      id: report.projectId,
-      name: report.project.name,
-      revenue: 0,
-      expenses: 0,
-      profit: 0,
-      marginPercent: null
-    };
-    current.revenue = roundCurrency(current.revenue + report.billableAmount);
-    current.profit = roundCurrency(current.revenue - current.expenses);
-    current.marginPercent = marginPercent(current.profit, current.revenue);
-    map.set(report.projectId, current);
-  }
-
-  for (const expense of expenses) {
-    const id = expense.projectId || UNASSIGNED_PROJECT_ID;
-    const name = expense.project?.name || UNASSIGNED_PROJECT_NAME;
-    const current = map.get(id) || {
-      id,
-      name,
-      revenue: 0,
-      expenses: 0,
-      profit: 0,
-      marginPercent: null
-    };
-    current.expenses = roundCurrency(current.expenses + expense.amount);
-    current.profit = roundCurrency(current.revenue - current.expenses);
-    current.marginPercent = marginPercent(current.profit, current.revenue);
-    map.set(id, current);
-  }
-
-  return [...map.values()].sort((a, b) => b.profit - a.profit);
-}
-
-function aggregateRigProfitability(
-  reports: Array<{
-    rigId: string;
-    billableAmount: number;
-    rig: { rigCode: string };
-  }>,
-  expenses: Array<{
-    rigId: string | null;
-    amount: number;
-    rig: { rigCode: string } | null;
-  }>
-) {
-  const map = new Map<string, ProfitabilityAggregate>();
-
-  for (const report of reports) {
-    const current = map.get(report.rigId) || {
-      id: report.rigId,
-      name: report.rig.rigCode,
-      revenue: 0,
-      expenses: 0,
-      profit: 0,
-      marginPercent: null
-    };
-    current.revenue = roundCurrency(current.revenue + report.billableAmount);
-    current.profit = roundCurrency(current.revenue - current.expenses);
-    current.marginPercent = marginPercent(current.profit, current.revenue);
-    map.set(report.rigId, current);
-  }
-
-  for (const expense of expenses) {
-    const id = expense.rigId || UNASSIGNED_RIG_ID;
-    const name = expense.rig?.rigCode || UNASSIGNED_RIG_NAME;
-    const current = map.get(id) || {
-      id,
-      name,
-      revenue: 0,
-      expenses: 0,
-      profit: 0,
-      marginPercent: null
-    };
-    current.expenses = roundCurrency(current.expenses + expense.amount);
-    current.profit = roundCurrency(current.revenue - current.expenses);
-    current.marginPercent = marginPercent(current.profit, current.revenue);
-    map.set(id, current);
-  }
-
-  return [...map.values()].sort((a, b) => b.profit - a.profit);
-}
-
 function aggregateDrillingMetersByRig(
   reports: Array<{ rigId: string; totalMetersDrilled: number; rig: { rigCode: string } }>
 ) {
@@ -533,13 +432,6 @@ function topBy<T>(entries: T[], getter: (entry: T) => number) {
 
 function uniqueCount(values: string[]) {
   return new Set(values).size;
-}
-
-function marginPercent(profit: number, revenue: number) {
-  if (revenue <= 0) {
-    return null;
-  }
-  return roundCurrency((profit / revenue) * 100);
 }
 
 function nullableFilter(value: string | null) {
@@ -604,8 +496,4 @@ function minDate(primary: Date, candidate: Date | null) {
     return primary;
   }
   return candidate < primary ? candidate : primary;
-}
-
-function roundCurrency(value: number) {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
 }
