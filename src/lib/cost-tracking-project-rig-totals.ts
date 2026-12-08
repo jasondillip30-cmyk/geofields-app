@@ -1,7 +1,13 @@
 import type { ClassifiedApprovedSpendRow } from "@/lib/approved-spend-classification";
+import { calculatePercent, roundCurrency, type CostByProjectRow, type CostByRigRow } from "@/lib/cost-tracking";
+import {
+  buildProjectRigCostBasis,
+  resolveProjectCostName,
+  resolveRigCostName,
+  type ProjectRigNames
+} from "@/lib/project-rig-cost-basis";
 
-export const UNASSIGNED_PROJECT_ID = "__unassigned_project__";
-export const UNASSIGNED_RIG_ID = "__unassigned_rig__";
+export { UNASSIGNED_PROJECT_ID, UNASSIGNED_RIG_ID } from "@/lib/project-rig-cost-basis";
 
 interface ProjectTotals {
   totalRecognizedCost: number;
@@ -20,10 +26,18 @@ interface RigTotals {
 export function buildProjectRigCostTotals(classifiedRows: ClassifiedApprovedSpendRow[]) {
   const projects = new Map<string, ProjectTotals>();
   const rigs = new Map<string, RigTotals>();
+  const { included, excludedStockReplenishment, attributionByExpenseId } = buildProjectRigCostBasis(classifiedRows);
+  const includedById = new Map(included.map((row) => [row.expenseId, row]));
+  const excludedById = new Map(excludedStockReplenishment.map((row) => [row.expenseId, row]));
 
-  for (const row of classifiedRows) {
-    const projectId = row.linkedProjectId || UNASSIGNED_PROJECT_ID;
-    const rigId = row.linkedRigId || UNASSIGNED_RIG_ID;
+  // Preserve first-seen project and rig order for tied costs, including stock-only rows.
+  for (const expenseId of attributionByExpenseId.keys()) {
+    const includedRow = includedById.get(expenseId);
+    const row = includedRow ?? excludedById.get(expenseId);
+    if (!row) {
+      continue;
+    }
+    const { projectId, rigId } = row;
     const project = projects.get(projectId) || {
       totalRecognizedCost: 0,
       maintenanceLinkedCost: 0,
@@ -39,8 +53,7 @@ export function buildProjectRigCostTotals(classifiedRows: ClassifiedApprovedSpen
     projects.set(projectId, project);
     rigs.set(rigId, rig);
 
-    // GEV-97 follows project-expense-policy: stock replenishment excluded until issued.
-    if (row.purposeBucket === "STOCK_REPLENISHMENT") {
+    if (!includedRow) {
       project.inventoryPurchaseCost += row.amount;
       rig.inventoryPartsCost += row.amount;
       continue;
@@ -58,4 +71,46 @@ export function buildProjectRigCostTotals(classifiedRows: ClassifiedApprovedSpen
   }
 
   return { projects, rigs };
+}
+
+export function buildCostByProjectAndRig(classifiedRows: ClassifiedApprovedSpendRow[], names: ProjectRigNames) {
+  const { projects, rigs } = buildProjectRigCostTotals(classifiedRows);
+  const totalProjectCost = roundCurrency(
+    [...projects.values()].reduce((sum, entry) => sum + entry.totalRecognizedCost, 0)
+  );
+  const totalRigCost = roundCurrency(
+    [...rigs.values()].reduce((sum, entry) => sum + entry.totalRecognizedCost, 0)
+  );
+
+  const costByProject: CostByProjectRow[] = Array.from(projects)
+    .map(([id, entry]) => {
+      const totalRecognizedCost = roundCurrency(entry.totalRecognizedCost);
+      return {
+        id,
+        name: resolveProjectCostName(id, names),
+        totalRecognizedCost,
+        maintenanceLinkedCost: roundCurrency(entry.maintenanceLinkedCost),
+        inventoryPurchaseCost: roundCurrency(entry.inventoryPurchaseCost),
+        expenseOnlyCost: roundCurrency(entry.expenseOnlyCost),
+        percentOfProjectCost: calculatePercent(totalRecognizedCost, totalProjectCost)
+      };
+    })
+    .sort((a, b) => b.totalRecognizedCost - a.totalRecognizedCost);
+
+  const costByRig: CostByRigRow[] = Array.from(rigs)
+    .map(([id, entry]) => {
+      const totalRecognizedCost = roundCurrency(entry.totalRecognizedCost);
+      return {
+        id,
+        name: resolveRigCostName(id, names),
+        totalRecognizedCost,
+        maintenanceCost: roundCurrency(entry.maintenanceCost),
+        inventoryPartsCost: roundCurrency(entry.inventoryPartsCost),
+        otherExpenseCost: roundCurrency(entry.otherExpenseCost),
+        percentOfRigCost: calculatePercent(totalRecognizedCost, totalRigCost)
+      };
+    })
+    .sort((a, b) => b.totalRecognizedCost - a.totalRecognizedCost);
+
+  return { costByProject, costByRig };
 }
