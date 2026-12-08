@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
+import { redactLaborEntryForViewer } from "@/lib/expense-pay-visibility";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(
@@ -41,7 +42,7 @@ export async function GET(
     }
   });
 
-  return NextResponse.json({ data: entries });
+  return NextResponse.json({ data: entries.map((entry) => redactLaborEntryForViewer(entry, auth.session.role)) });
 }
 
 export async function POST(
@@ -148,7 +149,7 @@ export async function POST(
     return inserted;
   });
 
-  return NextResponse.json({ data: created }, { status: 201 });
+  return NextResponse.json({ data: redactLaborEntryForViewer(created, auth.session.role) }, { status: 201 });
 }
 
 function parseDate(value: unknown) {

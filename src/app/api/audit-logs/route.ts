@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { getSessionFromRequest } from "@/lib/auth/session";
 import { auditActorFromSession, parseAuditJson, recordAuditLog } from "@/lib/audit";
+import { redactAuditValueForViewer } from "@/lib/expense-pay-visibility";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(request: NextRequest) {
@@ -70,8 +71,8 @@ export async function GET(request: NextRequest) {
       entityId: entry.entityId,
       action: entry.action,
       description: entry.description,
-      beforeValue: parseAuditJson(entry.beforeValueJson),
-      afterValue: parseAuditJson(entry.afterValueJson),
+      beforeValue: redactAuditValueForViewer(entry, parseAuditJson(entry.beforeValueJson), auth.session.role),
+      afterValue: redactAuditValueForViewer(entry, parseAuditJson(entry.afterValueJson), auth.session.role),
       actorId: entry.actorId,
       actorName: entry.actor?.fullName || entry.actorName,
       actorRole: entry.actor?.role || entry.actorRole,

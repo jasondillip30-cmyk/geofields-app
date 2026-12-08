@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
+import { canViewIndividualPay, isPayExpense, redactPayExpenseForViewer } from "@/lib/expense-pay-visibility";
 import { filterRecognizedApprovedExpenses } from "@/lib/financial-expense-recognition";
 import { prisma } from "@/lib/prisma";
 import { buildRecognizedSpendContext } from "@/lib/recognized-spend-context";
@@ -119,7 +120,7 @@ export async function GET(request: NextRequest) {
         drillReport: movement.drillReport,
         maintenanceRequest: movement.maintenanceRequest
       }))
-    })),
+    })).map((item) => hidePayDetailForViewer(item, auth.session.role)),
     meta: {
       total: scopedRows.length,
       recognizedCount: scopedRecognizedCount,
@@ -133,6 +134,22 @@ export async function GET(request: NextRequest) {
       }
     }
   });
+}
+
+// D-031: pay rows keep their amount but lose names, notes and receipt links for roles without finance:edit.
+function hidePayDetailForViewer<T extends {
+  category: string;
+  subcategory: string | null;
+  inventoryMovements: Array<{ notes: string | null; receiptUrl: string | null }>;
+}>(item: T, role: string) {
+  if (canViewIndividualPay(role) || !isPayExpense(item)) {
+    return item;
+  }
+  const redacted = redactPayExpenseForViewer(item, role);
+  return {
+    ...redacted,
+    inventoryMovements: redacted.inventoryMovements.map((movement) => ({ ...movement, notes: null, receiptUrl: null }))
+  };
 }
 
 function nullableFilter(value: string | null) {

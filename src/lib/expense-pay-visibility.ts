@@ -23,10 +23,47 @@ export const PAY_LABEL_LIST: readonly string[] = [
   "labor cost",
   "labour cost"
 ];
-const PAY_LABELS = new Set(PAY_LABEL_LIST);
+// Zero-width and invisible formatting characters that hide a label from an exact match.
+const INVISIBLE = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]/g;
+// Cyrillic and Greek letters that look like Latin ones (applied after lower-casing).
+const LOOKALIKES: Record<string, string> = {
+  "\u0430": "a", "\u0435": "e", "\u043E": "o", "\u0440": "p", "\u0441": "c", "\u0443": "y", "\u0445": "x",
+  "\u0456": "i", "\u0458": "j", "\u0455": "s", "\u04CF": "l", "\u0501": "d", "\u043D": "h", "\u0442": "t",
+  "\u03B1": "a", "\u03BF": "o", "\u03C1": "p", "\u03BD": "v", "\u03B9": "i", "\u03C5": "u"
+};
 
+/** Lower case, NFKC, no invisible characters, look-alike letters folded, punctuation and spaces collapsed to one space. */
+export function normalizePayLabel(value: string) {
+  return value
+    .normalize("NFKC")
+    .replace(INVISIBLE, "")
+    .toLowerCase()
+    .replace(/[\u0400-\u04FF\u0370-\u03FF]/g, (ch) => LOOKALIKES[ch] ?? ch)
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+// Single-word entries of the export list become whole-word matches; multi-word entries become phrases.
+// Known spelling variants of the same words are added (the list itself stays the source).
+const LIST_NORMALIZED = PAY_LABEL_LIST.map(normalizePayLabel);
+const PAY_WORDS = new Set([
+  ...LIST_NORMALIZED.filter((label) => !label.includes(" ")),
+  "labors", "labours", "laborer", "laborers", "labourer", "labourers"
+]);
+const PAY_PHRASES = [...LIST_NORMALIZED.filter((label) => label.includes(" ")), "pay roll"];
+
+/**
+ * A label is pay when, once normalised, it is one of the export's labels, contains one of the pay words as a
+ * whole word ("Wages - Juma", "Casual labour", "Driller salary"), or contains a pay phrase ("crew pay").
+ * Substrings inside other words ("Collaboration") do not count.
+ */
 export function isPayLabel(value: unknown) {
-  return typeof value === "string" && PAY_LABELS.has(value.trim().toLowerCase());
+  if (typeof value !== "string") return false;
+  const label = normalizePayLabel(value);
+  if (!label) return false;
+  if (label.split(" ").some((word) => PAY_WORDS.has(word))) return true;
+  const padded = ` ${label} `;
+  return PAY_PHRASES.some((phrase) => padded.includes(` ${phrase} `));
 }
 
 // Older rows stored the subcategory as a "Subcategory: X" first line of the notes.
@@ -82,4 +119,44 @@ export function redactPayExpenseForViewer<T extends PayRedactable>(expense: T, r
   if ("enteredBy" in output) output.enteredBy = null;
   if ("approvedBy" in output) output.approvedBy = null;
   return output;
+}
+
+/** Labour entries are pay by definition. Hours and rate are hidden with the name, so the cost cannot be turned back into a rate. */
+const LABOR_ENTRY_HIDDEN_FIELDS = ["personLabel", "crewRole", "hoursWorked", "hourlyRate", "notes", "createdBy"] as const;
+
+export function redactLaborEntryForViewer<T extends object>(entry: T, role: string | null | undefined): T {
+  if (canViewIndividualPay(role)) return entry;
+  const output = { ...entry } as Record<string, unknown>;
+  for (const key of LABOR_ENTRY_HIDDEN_FIELDS) {
+    if (key in output) output[key] = null;
+  }
+  return output as T;
+}
+
+const AUDIT_EXPENSE_HIDDEN_FIELDS = ["vendor", "quantity", "unitCost", "notes", "receiptUrl", "receiptFileName", "enteredBy", "approvedBy"] as const;
+
+function redactAuditSnapshot(entityType: string, snapshot: unknown): unknown {
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return snapshot;
+  const record = snapshot as Record<string, unknown>;
+  if (entityType === "project_labor_entry") {
+    return redactLaborEntryForViewer(record, null);
+  }
+  const category = typeof record.category === "string" ? record.category : null;
+  const subcategory = typeof record.subcategory === "string" ? record.subcategory : null;
+  const notes = typeof record.notes === "string" ? record.notes : null;
+  if (!isPayExpense({ category, subcategory, notes })) return snapshot;
+  const output = { ...record };
+  for (const key of AUDIT_EXPENSE_HIDDEN_FIELDS) {
+    if (key in output) output[key] = null;
+  }
+  return output;
+}
+
+/**
+ * Audit history keeps before/after snapshots. For viewers without pay access, labour entries lose person, role,
+ * hours, rate and notes, and any snapshot whose category or subcategory is a pay label loses names and rates.
+ * Amounts, categories and dates stay.
+ */
+export function redactAuditValueForViewer(entry: { entityType: string }, value: unknown, role: string | null | undefined) {
+  return canViewIndividualPay(role) ? value : redactAuditSnapshot(entry.entityType, value);
 }

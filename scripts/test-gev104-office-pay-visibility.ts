@@ -53,7 +53,7 @@ async function main() {
   await make("pay-sub-legacy-note", { category: "Other", subcategory: null, notes: `Subcategory: Salaries\n${NOTE_SECRET}`, vendor: NAMES[1], amount: 800, unitCost: 100 });
   // Not pay: must stay fully visible to Office.
   await make("ok-fuel", { category: "Fuel", subcategory: "Diesel", vendor: "Synthetic Fuel Vendor", amount: 1000, unitCost: 2, quantity: 500, notes: "fuel note" });
-  await make("ok-other-wage-word", { category: "Other", subcategory: "Wage review software", vendor: "Synthetic Software Vendor", amount: 90, unitCost: 9, quantity: 10, notes: "not a pay label" });
+  await make("ok-other-wage-word", { category: "Other", subcategory: "Collaboration software", vendor: "Synthetic Software Vendor", amount: 90, unitCost: 9, quantity: 10, notes: "not a pay label" });
 
   const PAY_IDS = ["pay-cat-labor", "pay-cat-salaries", "pay-cat-wages", "pay-sub-wages", "pay-sub-labour", "pay-sub-payroll-upper", "pay-sub-legacy-note"];
   const OK_IDS = ["ok-fuel", "ok-other-wage-word"];

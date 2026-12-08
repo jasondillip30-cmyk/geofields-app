@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
-import { redactPayExpenseForViewer } from "@/lib/expense-pay-visibility";
+import { canViewIndividualPay, isPayExpense, redactPayExpenseForViewer } from "@/lib/expense-pay-visibility";
 import { isSupportedExpenseCategory } from "@/lib/expense-categories";
 import { PROJECT_OPERATING_COST_SOURCE } from "@/lib/project-operating-cost-policy";
 import { prisma } from "@/lib/prisma";
@@ -94,20 +94,28 @@ export async function PUT(
   const rigId = nullableString(typeof body?.rigId === "string" ? body.rigId : "");
   const isRejectedEdit = existing.approvalStatus === "REJECTED";
 
+  // A viewer without pay access sees blanks for a pay row's name, rate, hours, notes and receipt, so the form sends
+  // blanks. Keep the stored values for those fields, and do not let that viewer relabel the row to unlock it.
+  const keepPayFields = isPayExpense(existing) && !canViewIndividualPay(auth.session.role);
+
   const updated = await prisma.$transaction(async (tx) => {
     const next = await tx.expense.update({
       where: { id: expenseId },
       data: {
         date: new Date(date),
-        category,
-        subcategory: nullableString(typeof body?.subcategory === "string" ? body.subcategory : ""),
         amount: resolvedAmount,
-        quantity,
-        unitCost,
         receiptNumber: nullableString(typeof body?.receiptNumber === "string" ? body.receiptNumber : ""),
-        vendor: nullableString(typeof body?.vendor === "string" ? body.vendor : ""),
-        notes: nullableString(typeof body?.notes === "string" ? body.notes : ""),
-        receiptUrl: nullableString(typeof body?.receiptUrl === "string" ? body.receiptUrl : ""),
+        ...(keepPayFields
+          ? {}
+          : {
+              category,
+              subcategory: nullableString(typeof body?.subcategory === "string" ? body.subcategory : ""),
+              quantity,
+              unitCost,
+              vendor: nullableString(typeof body?.vendor === "string" ? body.vendor : ""),
+              notes: nullableString(typeof body?.notes === "string" ? body.notes : ""),
+              receiptUrl: nullableString(typeof body?.receiptUrl === "string" ? body.receiptUrl : "")
+            }),
         client: validation.value.clientId
           ? { connect: { id: validation.value.clientId } }
           : { disconnect: true },
