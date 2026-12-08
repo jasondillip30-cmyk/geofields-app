@@ -135,16 +135,41 @@ export function redactLaborEntryForViewer<T extends object>(entry: T, role: stri
 
 const AUDIT_EXPENSE_HIDDEN_FIELDS = ["vendor", "quantity", "unitCost", "notes", "receiptUrl", "receiptFileName", "enteredBy", "approvedBy"] as const;
 
-function redactAuditSnapshot(entityType: string, snapshot: unknown): unknown {
+/**
+ * What is known about the expense an audit entry is about, looked up at read time. Expense snapshots carry no notes,
+ * so a pay label that is only the legacy "Subcategory: X" first notes line has to come from the current row.
+ * - missing: the expense was deleted, so its notes are unknown.
+ * - updatedAt: if the expense changed after the audit entry was written, its notes at that time are unknown.
+ */
+export type AuditExpenseLookup = ReadonlyMap<string, { category: string; subcategory: string | null; notes: string | null; updatedAt: Date }>;
+
+function currentRowProvesNotPay(
+  entry: { entityId: string; createdAt: Date },
+  lookup: AuditExpenseLookup | undefined
+) {
+  const current = lookup?.get(entry.entityId);
+  if (!current) return false;
+  if (current.updatedAt.getTime() > entry.createdAt.getTime()) return false;
+  return !isPayExpense(current);
+}
+
+function redactAuditSnapshot(
+  entry: { entityType: string; entityId: string; createdAt: Date },
+  snapshot: unknown,
+  lookup: AuditExpenseLookup | undefined
+): unknown {
   if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return snapshot;
   const record = snapshot as Record<string, unknown>;
-  if (entityType === "project_labor_entry") {
+  if (entry.entityType === "project_labor_entry") {
     return redactLaborEntryForViewer(record, null);
   }
   const category = typeof record.category === "string" ? record.category : null;
   const subcategory = typeof record.subcategory === "string" ? record.subcategory : null;
   const notes = typeof record.notes === "string" ? record.notes : null;
-  if (!isPayExpense({ category, subcategory, notes })) return snapshot;
+  const payBySnapshot = isPayExpense({ category, subcategory, notes });
+  // A snapshot with a subcategory or its own notes can be judged on its own. A null subcategory may hide a legacy note.
+  const undecidable = entry.entityType === "expense" && !payBySnapshot && !subcategory && !notes;
+  if (!payBySnapshot && !(undecidable && !currentRowProvesNotPay(entry, lookup))) return snapshot;
   const output = { ...record };
   for (const key of AUDIT_EXPENSE_HIDDEN_FIELDS) {
     if (key in output) output[key] = null;
@@ -157,6 +182,33 @@ function redactAuditSnapshot(entityType: string, snapshot: unknown): unknown {
  * hours, rate and notes, and any snapshot whose category or subcategory is a pay label loses names and rates.
  * Amounts, categories and dates stay.
  */
-export function redactAuditValueForViewer(entry: { entityType: string }, value: unknown, role: string | null | undefined) {
-  return canViewIndividualPay(role) ? value : redactAuditSnapshot(entry.entityType, value);
+export function redactAuditValueForViewer(
+  entry: { entityType: string; entityId: string; createdAt: Date },
+  value: unknown,
+  role: string | null | undefined,
+  lookup?: AuditExpenseLookup
+) {
+  return canViewIndividualPay(role) ? value : redactAuditSnapshot(entry, value, lookup);
+}
+
+/** Expense ids whose audit snapshots may need the current row to decide (expense entries with a null subcategory). */
+export function auditExpenseIdsNeedingLookup(
+  logs: ReadonlyArray<{ entityType: string; entityId: string; beforeValueJson: string | null; afterValueJson: string | null }>
+) {
+  const ids = new Set<string>();
+  for (const log of logs) {
+    if (log.entityType !== "expense") continue;
+    for (const json of [log.beforeValueJson, log.afterValueJson]) {
+      if (!json) continue;
+      try {
+        const value = JSON.parse(json) as unknown;
+        if (value && typeof value === "object" && !Array.isArray(value) && !(value as Record<string, unknown>).subcategory) {
+          ids.add(log.entityId);
+        }
+      } catch {
+        // Unparseable snapshots are returned as null by parseAuditJson, so there is nothing to redact.
+      }
+    }
+  }
+  return [...ids];
 }

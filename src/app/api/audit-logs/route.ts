@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { getSessionFromRequest } from "@/lib/auth/session";
 import { auditActorFromSession, parseAuditJson, recordAuditLog } from "@/lib/audit";
-import { redactAuditValueForViewer } from "@/lib/expense-pay-visibility";
+import { auditExpenseIdsNeedingLookup, canViewIndividualPay, redactAuditValueForViewer, type AuditExpenseLookup } from "@/lib/expense-pay-visibility";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(request: NextRequest) {
@@ -63,6 +63,20 @@ export async function GET(request: NextRequest) {
     })
   ]);
 
+  // D-031 audit gap: expense snapshots have no notes. For roles without pay access, look up the current expense
+  // so a legacy "Subcategory: Wages" notes line is seen; a deleted or since-edited expense cannot be judged and is redacted.
+  let payLookup: AuditExpenseLookup | undefined;
+  if (!canViewIndividualPay(auth.session.role)) {
+    const ids = auditExpenseIdsNeedingLookup(logs);
+    const rows = ids.length
+      ? await prisma.expense.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, category: true, subcategory: true, notes: true, updatedAt: true }
+        })
+      : [];
+    payLookup = new Map(rows.map((row) => [row.id, row]));
+  }
+
   return NextResponse.json({
     data: logs.map((entry) => ({
       id: entry.id,
@@ -71,8 +85,8 @@ export async function GET(request: NextRequest) {
       entityId: entry.entityId,
       action: entry.action,
       description: entry.description,
-      beforeValue: redactAuditValueForViewer(entry, parseAuditJson(entry.beforeValueJson), auth.session.role),
-      afterValue: redactAuditValueForViewer(entry, parseAuditJson(entry.afterValueJson), auth.session.role),
+      beforeValue: redactAuditValueForViewer(entry, parseAuditJson(entry.beforeValueJson), auth.session.role, payLookup),
+      afterValue: redactAuditValueForViewer(entry, parseAuditJson(entry.afterValueJson), auth.session.role, payLookup),
       actorId: entry.actorId,
       actorName: entry.actor?.fullName || entry.actorName,
       actorRole: entry.actor?.role || entry.actorRole,
