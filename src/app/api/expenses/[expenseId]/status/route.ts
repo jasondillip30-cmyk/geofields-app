@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { canManageExpenseApprovalActions } from "@/lib/auth/approval-policy";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
+import { redactPayExpenseForViewer } from "@/lib/expense-pay-visibility";
 import { PROJECT_OPERATING_COST_SOURCE } from "@/lib/project-operating-cost-policy";
 import { prisma } from "@/lib/prisma";
 
@@ -130,7 +131,7 @@ export async function POST(
     return NextResponse.json({ message: "Expense status update could not be confirmed." }, { status: 500 });
   }
 
-  return NextResponse.json({ data: serializeExpenseForClient(updated) });
+  return NextResponse.json({ data: redactPayExpenseForViewer(serializeExpenseForClient(updated), auth.session.role) });
 }
 
 function parseAction(value: string): StatusAction | null {

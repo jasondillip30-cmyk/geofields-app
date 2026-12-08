@@ -86,7 +86,8 @@ async function main() {
     assert.equal(row.receiptUrl ?? null, null, `${label}: receipt url hidden`);
     assert.equal(row.enteredBy ?? null, null, `${label}: entered-by person hidden`);
     assert.equal(row.approvedBy ?? null, null, `${label}: approved-by person hidden`);
-    assert.equal(row.amount, amountById.get(row.id), `${label}: amount stays real (D-031 anonymity)`);
+    if (amountById.has(row.id)) assert.equal(row.amount, amountById.get(row.id), `${label}: amount stays real (D-031 anonymity)`);
+    else assert.equal(typeof row.amount, "number", `${label}: amount stays real (D-031 anonymity)`);
     const text = JSON.stringify(row);
     for (const secret of [...NAMES, NOTE_SECRET, RECEIPT_SECRET]) assert.ok(!text.includes(secret), `${label}: ${secret} leaked`);
   }

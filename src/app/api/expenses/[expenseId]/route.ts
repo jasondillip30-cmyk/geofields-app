@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
+import { redactPayExpenseForViewer } from "@/lib/expense-pay-visibility";
 import { isSupportedExpenseCategory } from "@/lib/expense-categories";
 import { PROJECT_OPERATING_COST_SOURCE } from "@/lib/project-operating-cost-policy";
 import { prisma } from "@/lib/prisma";
@@ -33,7 +34,7 @@ export async function GET(
     return NextResponse.json({ message: "Expense not found." }, { status: 404 });
   }
 
-  return NextResponse.json({ data: serializeExpenseForClient(expense) });
+  return NextResponse.json({ data: redactPayExpenseForViewer(serializeExpenseForClient(expense), auth.session.role) });
 }
 
 export async function PUT(
@@ -141,7 +142,7 @@ export async function PUT(
     return next;
   });
 
-  return NextResponse.json({ data: serializeExpenseForClient(updated) });
+  return NextResponse.json({ data: redactPayExpenseForViewer(serializeExpenseForClient(updated), auth.session.role) });
 }
 
 export async function DELETE(

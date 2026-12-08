@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireApiPermission } from "@/lib/auth/api-guard";
 import { auditActorFromSession, recordAuditLog } from "@/lib/audit";
 import { isSupportedExpenseCategory } from "@/lib/expense-categories";
+import { redactPayExpenseForViewer } from "@/lib/expense-pay-visibility";
 import { filterRecognizedApprovedExpenses } from "@/lib/financial-expense-recognition";
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
@@ -108,7 +109,7 @@ export async function GET(request: NextRequest) {
   );
 
   return NextResponse.json({
-    data: expenses.map(serializeExpenseForClient),
+    data: expenses.map((expense) => redactPayExpenseForViewer(serializeExpenseForClient(expense), auth.session.role)),
     meta: {
       appliedFilters,
       expenseRecordCount: rawExpenses.length,
@@ -189,7 +190,10 @@ export async function POST(request: NextRequest) {
     return inserted;
   });
 
-  return NextResponse.json({ data: serializeExpenseForClient(created) }, { status: 201 });
+  return NextResponse.json(
+    { data: redactPayExpenseForViewer(serializeExpenseForClient(created), auth.session.role) },
+    { status: 201 }
+  );
 }
 
 async function parseExpenseInput(request: NextRequest, owner: string) {
