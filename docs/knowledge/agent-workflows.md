@@ -15,6 +15,31 @@
 
 Each agent also documents knowledge in its own area: Bore in specs and research, Forge in reports and architecture notes, Scout in `qa/`, Sentinel in `reviews/`, Atlas in `/workspace/finance/` and `strategy/`.
 
+### Design and product-map roles (D-145, Jason, 7 Dec 2026 2:25 PM CST; added 7 Dec 11:55 PM CST)
+
+D-145 phase 4 assigns these roles for the Gevro product map (FigJam) and design documentation (Figma). They add to the table above and do not replace any charter.
+
+| Agent | Design and map role (D-145) |
+|---|---|
+| Bore | Owns product design, workflows and visual documentation: the FigJam master map and the Figma screens and design system. |
+| Frankie | Owns product priorities, requirements and approvals. |
+| Forge | References approved designs during implementation. |
+| Scout | Verifies functionality and design consistency between the design docs and the real app. |
+| Sentinel | Reviews security-sensitive workflows, including role and approver labels in design notes (a wrong approver or Admin-only control drawn on a wider-role screen can cause a server-side gate regression if built from; lesson L-15). |
+| Atlas | Validates relevant financial and accounting workflows. |
+
+### Design and map updated (definition of done, D-145 phase 5; added 7 Dec 11:55 PM CST)
+
+Whenever a feature is added, modified or removed, the corresponding map and design docs are updated. Before an issue is Done:
+
+1. **Bore** updates the FigJam master map and the affected Figma screens, and links the changed nodes on the Linear issue.
+2. The Linear issue links back to the FigJam and Figma nodes it changed.
+3. If nothing on the map or in the designs is affected, the issue says so in a comment.
+
+Canonical files: Figma design file [Gevro design documentation](https://www.figma.com/design/Ny3Fn6qOYaAS1xgrcyeub9) and FigJam board [Gevro product map](https://www.figma.com/board/aOG9EfCPptOpjFJyvbYAqY). Linear stays the source of truth for tasks. The Linear workflow steps are in "How Gevro uses Linear" (mirror of `LINEAR-WORKFLOW.md`).
+
+Maintenance cadence: Frankie checks in the evening wrap-up and in the weekly Sunday review whether shipped changes updated the map.
+
 ## Mandatory context recovery (every agent, every assignment)
 
 Before you start any assignment:

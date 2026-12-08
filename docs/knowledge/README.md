@@ -7,6 +7,7 @@ Each fact has **one canonical home**. The other side links to it and may carry a
 | Subject | Canonical home | Where |
 |---|---|---|
 | Decisions, rules from Jason, approvals, pending questions | Linear | Founder Decision Register, Pending Founder Approvals |
+| GitHub mirror of the decision register (added 7 Dec 2026 11:55 PM CST, GEV-92) | Linear stays canonical | [founder-decision-register.md](founder-decision-register.md) |
 | Tasks, priorities, status, bugs, evidence on issues | Linear | GEV issues and projects |
 | Product vision, requirements, ideas | Linear | Vision, Requirements, Future Ideas |
 | Business, pricing, finance, legal | Linear | Business & Financial Strategy (Atlas) |
