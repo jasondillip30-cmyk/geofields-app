@@ -17,32 +17,17 @@ import {
   roundCurrency
 } from "@/lib/cost-tracking";
 import { buildMaintenanceBreakdownLinkedTotals } from "@/lib/cost-tracking-maintenance-breakdown";
+import {
+  buildProjectRigCostTotals,
+  UNASSIGNED_PROJECT_ID,
+  UNASSIGNED_RIG_ID
+} from "@/lib/cost-tracking-project-rig-totals";
 import { debugLog } from "@/lib/observability";
 import { prisma } from "@/lib/prisma";
 import { buildRecognizedSpendContext } from "@/lib/recognized-spend-context";
 
-const UNASSIGNED_RIG_ID = "__unassigned_rig__";
 const UNASSIGNED_RIG_NAME = "Unassigned Rig";
-const UNASSIGNED_PROJECT_ID = "__unassigned_project__";
 const UNASSIGNED_PROJECT_NAME = "Unassigned Project";
-
-interface RigAccumulator {
-  id: string;
-  name: string;
-  totalRecognizedCost: number;
-  maintenanceCost: number;
-  inventoryPartsCost: number;
-  otherExpenseCost: number;
-}
-
-interface ProjectAccumulator {
-  id: string;
-  name: string;
-  totalRecognizedCost: number;
-  maintenanceLinkedCost: number;
-  inventoryPurchaseCost: number;
-  expenseOnlyCost: number;
-}
 
 interface TrendAccumulator {
   bucketStart: string;
@@ -133,8 +118,7 @@ export async function GET(request: NextRequest) {
   const projectNameById = new Map(linkedProjects.map((entry) => [entry.id, entry.name]));
   const rigCodeById = new Map(linkedRigs.map((entry) => [entry.id, entry.rigCode]));
 
-  const rigMap = new Map<string, RigAccumulator>();
-  const projectMap = new Map<string, ProjectAccumulator>();
+  const { projects, rigs } = buildProjectRigCostTotals(classifiedRows);
   const maintenanceBreakdownMap = buildMaintenanceBreakdownLinkedTotals(classifiedRows);
   const trendMap = new Map<string, TrendAccumulator>();
 
@@ -147,48 +131,6 @@ export async function GET(request: NextRequest) {
   });
 
   for (const row of classifiedRows) {
-    const rigKey = row.linkedRigId || UNASSIGNED_RIG_ID;
-    const rigName = row.linkedRigId ? rigCodeById.get(row.linkedRigId) || row.linkedRigId : UNASSIGNED_RIG_NAME;
-    const rigEntry = rigMap.get(rigKey) || {
-      id: rigKey,
-      name: rigName,
-      totalRecognizedCost: 0,
-      maintenanceCost: 0,
-      inventoryPartsCost: 0,
-      otherExpenseCost: 0
-    };
-    rigEntry.totalRecognizedCost += row.amount;
-    if (row.purposeBucket === "MAINTENANCE_COST" || row.purposeBucket === "BREAKDOWN_COST") {
-      rigEntry.maintenanceCost += row.amount;
-    } else if (row.purposeBucket === "STOCK_REPLENISHMENT") {
-      rigEntry.inventoryPartsCost += row.amount;
-    } else {
-      rigEntry.otherExpenseCost += row.amount;
-    }
-    rigMap.set(rigKey, rigEntry);
-
-    const projectKey = row.linkedProjectId || UNASSIGNED_PROJECT_ID;
-    const projectName = row.linkedProjectId
-      ? projectNameById.get(row.linkedProjectId) || row.linkedProjectId
-      : UNASSIGNED_PROJECT_NAME;
-    const projectEntry = projectMap.get(projectKey) || {
-      id: projectKey,
-      name: projectName,
-      totalRecognizedCost: 0,
-      maintenanceLinkedCost: 0,
-      inventoryPurchaseCost: 0,
-      expenseOnlyCost: 0
-    };
-    projectEntry.totalRecognizedCost += row.amount;
-    if (row.purposeBucket === "MAINTENANCE_COST" || row.purposeBucket === "BREAKDOWN_COST") {
-      projectEntry.maintenanceLinkedCost += row.amount;
-    } else if (row.purposeBucket === "STOCK_REPLENISHMENT") {
-      projectEntry.inventoryPurchaseCost += row.amount;
-    } else {
-      projectEntry.expenseOnlyCost += row.amount;
-    }
-    projectMap.set(projectKey, projectEntry);
-
     const parsedDate = new Date(row.date);
     if (!Number.isNaN(parsedDate.getTime())) {
       const trendKey = buildTrendBucketKey(parsedDate, trendGranularity);
@@ -220,10 +162,10 @@ export async function GET(request: NextRequest) {
     purposeTotals.operatingCost + purposeTotals.otherUnlinkedCost
   );
 
-  const costByRig: CostByRigRow[] = Array.from(rigMap.values())
-    .map((entry) => ({
-      id: entry.id,
-      name: entry.name,
+  const costByRig: CostByRigRow[] = Array.from(rigs)
+    .map(([id, entry]) => ({
+      id,
+      name: id === UNASSIGNED_RIG_ID ? UNASSIGNED_RIG_NAME : rigCodeById.get(id) || id,
       totalRecognizedCost: roundCurrency(entry.totalRecognizedCost),
       maintenanceCost: roundCurrency(entry.maintenanceCost),
       inventoryPartsCost: roundCurrency(entry.inventoryPartsCost),
@@ -232,10 +174,10 @@ export async function GET(request: NextRequest) {
     }))
     .sort((a, b) => b.totalRecognizedCost - a.totalRecognizedCost);
 
-  const costByProject: CostByProjectRow[] = Array.from(projectMap.values())
-    .map((entry) => ({
-      id: entry.id,
-      name: entry.name,
+  const costByProject: CostByProjectRow[] = Array.from(projects)
+    .map(([id, entry]) => ({
+      id,
+      name: id === UNASSIGNED_PROJECT_ID ? UNASSIGNED_PROJECT_NAME : projectNameById.get(id) || id,
       totalRecognizedCost: roundCurrency(entry.totalRecognizedCost),
       maintenanceLinkedCost: roundCurrency(entry.maintenanceLinkedCost),
       inventoryPurchaseCost: roundCurrency(entry.inventoryPurchaseCost),
