@@ -97,7 +97,19 @@ export async function GET(request: NextRequest) {
   }
   const { classifiedRows } = spendContext;
   const names = await loadProjectRigNames(classifiedRows, { projects: knownProjects, rigs: knownRigs });
-  const { spendByProject, spendByRig } = buildBudgetSpendByProjectAndRig(classifiedRows, names);
+  const { spendByProject, spendByRig } = buildBudgetSpendByProjectAndRig(classifiedRows, names, {
+    recognizedExpenses: expenses.map(({ id, amount, projectId, rigId }) => ({ id, amount, projectId, rigId })),
+    movements: spendContext.movements.map((entry) => ({
+      id: entry.id,
+      expenseId: entry.expenseId,
+      movementType: entry.movementType,
+      maintenanceRequestId: entry.maintenanceRequestId,
+      breakdownReportId: entry.breakdownReportId,
+      projectId: entry.projectId,
+      rigId: entry.rigId
+    })),
+    requisitionContexts: spendContext.requisitionContexts
+  });
   const totalRecognizedSpend = expenses.reduce((total, expense) => total + expense.amount, 0);
 
   const budgetByRig = new Map<string, { id: string; name: string; budget: number }>();
