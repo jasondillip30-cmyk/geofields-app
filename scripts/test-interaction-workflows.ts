@@ -1,12 +1,12 @@
 import { PrismaClient } from "@prisma/client";
 import { chromium, type BrowserContext, type Page } from "playwright";
+import { requireQaEnv } from "./lib/qa-credentials";
 
 const prisma = new PrismaClient();
 
 const SESSION_COOKIE_NAME = "gf_session";
 const DEFAULT_BASE_URL = "http://127.0.0.1:3000";
 const DEFAULT_ADMIN_EMAIL = "admin@geofields.co.tz";
-const DEFAULT_ADMIN_PASSWORD = "Admin123!";
 const DEFAULT_VIEWPORT = { width: 1365, height: 900 };
 
 interface InteractionFixtures {
@@ -33,7 +33,7 @@ async function main() {
 
   const baseUrl = (process.env.INTERACTION_BASE_URL || process.env.SMOKE_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, "");
   const adminEmail = process.env.SMOKE_ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL;
-  const adminPassword = process.env.SMOKE_ADMIN_PASSWORD || DEFAULT_ADMIN_PASSWORD;
+  const adminPassword = requireQaEnv("SMOKE_ADMIN_PASSWORD");
   const runToken = `interaction-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const viewport = resolveInteractionViewport();
 
@@ -81,7 +81,7 @@ async function main() {
       const managerCookie = await loginAndGetCookie(
         baseUrl,
         process.env.SMOKE_MANAGER_EMAIL || "manager@geofields.co.tz",
-        process.env.SMOKE_MANAGER_PASSWORD || "Manager123!"
+        requireQaEnv("SMOKE_MANAGER_PASSWORD")
       );
       await setSessionCookie(context!, baseUrl, managerCookie);
       try {
